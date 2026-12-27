@@ -41,6 +41,7 @@ export async function launchTauri(
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
         '--remote-debugging-address=127.0.0.1 --remote-debugging-port=' +
         port +
+        (process.env.GITHUB_ACTIONS ? ' --disable-gpu' : '') +
         ' --disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows',
     },
   })
@@ -64,22 +65,37 @@ export async function launchTauri(
   try {
     const end = Date.now() + 35000
     const addr = 'http://127.0.0.1:' + port
+    let status = {}
     while (Date.now() < end) {
       if (proc.exitCode !== null)
         throw Error('Tauri startup failed ' + proc.exitCode + ' ' + stderr.replace(/#session=[^ ]+/g, ''))
-      if (!browser) {
-        const res = await fetch(addr + '/json/version').catch(() => null)
-        if (res?.ok) browser = await chromium.connectOverCDP(addr, { timeout: 9000 })
-      }
       const endpoint = await readFile(join(home, 'endpoint.json'), 'utf8')
         .then(JSON.parse)
         .catch(() => null)
+      // WebView2 initially exposes about:blank. Connect only after the gateway
+      // and its matching target are both ready, including on cold CI desktops.
+      const origin = endpoint && 'http://127.0.0.1:' + endpoint.port
+      if (!browser) {
+        const targets = await fetch(addr + '/json/list', { signal: AbortSignal.timeout(1200) })
+          .then((res) => res.json())
+          .catch(() => null)
+        const matches = Array.isArray(targets) && origin &&
+          targets.some((target) => target.url?.startsWith(origin + '/'))
+        status = {
+          gateway: Boolean(endpoint),
+          debug: Array.isArray(targets),
+          targets: targets?.length ?? 0,
+          blank: targets?.some?.((t) => t.url === 'about:blank') ?? false,
+          localPage: Boolean(matches),
+        }
+        if (matches) browser = await chromium.connectOverCDP(addr, { timeout: 9000 })
+      }
       const page =
         endpoint &&
         browser
           ?.contexts()
           .flatMap((c) => c.pages())
-          .find((p) => p.url().startsWith('http://127.0.0.1:' + endpoint.port + '/'))
+          .find((p) => p.url().startsWith(origin + '/'))
       if (page) {
         page.setDefaultTimeout(11500)
         await page.locator('.projectSwitch,.launchHome').first().waitFor({ timeout: 18000 })
@@ -92,7 +108,7 @@ export async function launchTauri(
       }
       await delay(120)
     }
-    throw Error('Timed out waiting for the isolated local webview')
+    throw Error('Timed out waiting for the isolated local webview ' + JSON.stringify(status))
   } catch (e) {
     await close().catch(() => {})
     throw e

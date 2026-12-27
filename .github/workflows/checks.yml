@@ -94,13 +94,20 @@ jobs:
       - run: cargo --version
       - run: npm ci
       - run: npm run package
-      - run: npm run verify:release -- --try
-      - run: npm run smoke:handoff
-      - run: npm run smoke:island
-      - run: npm run smoke:knowledge
-      - run: npm run smoke:decision
-      - run: npm run smoke
-      - run: npm run smoke:team -- --packaged --mixed
+      - id: archives
+        run: npm run verify:release -- --try
+      - if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        run: npm run smoke:handoff
+      - if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        run: npm run smoke:island
+      - if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        run: npm run smoke:knowledge
+      - if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        run: npm run smoke:decision
+      - if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        run: npm run smoke
+      - if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        run: npm run smoke:team -- --packaged --mixed
       - name: Build third-party driver SDK
         if: github.event_name == 'workflow_dispatch'
         run: npm run package:sdk

@@ -29,6 +29,7 @@ const args = [
   '--disable-renderer-backgrounding',
   '--disable-background-timer-throttling',
 ]
+if (process.env.GITHUB_ACTIONS) args.push('--disable-gpu')
 if (['1', '1.25', '1.5', '2'].includes(process.env.ISLAND_TEST_SCALE))
   args.push('--force-device-scale-factor=' + process.env.ISLAND_TEST_SCALE)
 let browser,
