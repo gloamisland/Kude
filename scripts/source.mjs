@@ -79,7 +79,7 @@ export const sources = [
   'scripts/benchmark-processes.ps1',
   'scripts/tauri-island-smoke.mjs',
   'scripts/tauri-test.mjs',
-  'scripts/ci-desktop.ps1',
+  'scripts/desktop-check.mjs',
   'scripts/desktop.mjs',
   'desktop/attention.png',
   'desktop/icon.png',

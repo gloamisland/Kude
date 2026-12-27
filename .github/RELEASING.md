@@ -9,6 +9,12 @@ Run **Release Kude → Run workflow** for a private rehearsal. On Windows x64 wi
 3. For stable releases only, set the repository Actions variable `KUDE_UPDATE_PUBLIC_KEY` to the single line in the generated public key file. In the **release-signing** environment restrict deployments to protected release tags, require review where available, and add environment secrets `TAURI_SIGNING_PRIVATE_KEY` (file contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Avoid repository-wide secrets. The update signature covers the ZIP and version. Windows Authenticode signing requires a separate certificate.
 4. Pick a higher three-part version than any previous local or public distribution. Align npm, Cargo, Tauri, website, changelog, READMEs and guides. Run **Verify Kude** and rehearse from the reviewed commit. A portable or offline client must run the first online installer once.
 
+## Windows desktop checks
+
+Hosted runners start both editions, verify single-instance behavior, require a renderer-confirmed idle handoff and exercise a portable client over WSS. They do not require a WebView2 debug listener.
+
+Before tagging, build the same revision on a Windows desktop with WebView2. Run `npm run smoke:handoff`, `npm run smoke:island`, `npm run smoke` and `npm run smoke:team -- --packaged --mixed`. Record the results on the PR. These interactive checks require a temporary WebView2 profile with a working loopback CDP endpoint. A hosted handoff check alone does not cover the UI interactions.
+
 ## Choose a channel
 
 Use a protected `preview-vX.Y.Z` tag for a manual-update GitHub prerelease. It ships seven archives/installers and SHA-256 checksums, skips the signing environment and never publishes update manifests or replaces Latest. Stable clients only follow `vX.Y.Z` releases. Use a higher, distinct version for the next stable build. A previously installed directory cannot be replaced with a different build of the same version.

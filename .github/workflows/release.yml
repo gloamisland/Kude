@@ -56,11 +56,12 @@ jobs:
           }
           if ($LASTEXITCODE) { throw 'Package failed' }
           npm run verify:release -- --try
-      - name: Exercise the packaged desktop as a standard user
+      - name: Check both packaged renderers and idle handoff without a debug port
         if: github.event_name == 'push'
-        env:
-          KUDE_RUNNER: ${{ runner.environment }}
-        run: ./scripts/ci-desktop.ps1
+        run: node scripts/desktop-check.mjs
+      - name: Verify portable enrollment and WSS delivery after build
+        if: github.event_name == 'push'
+        run: node --test test/lan-trial.test.mjs
       - name: Verify and stage release files
         if: github.event_name == 'push'
         run: node scripts/release-channel.mjs stage
