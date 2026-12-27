@@ -9,6 +9,12 @@ Run **Release Kude → Run workflow** for a private rehearsal. On Windows x64 wi
 3. Before the first signed release, set the repository Actions variable `KUDE_UPDATE_PUBLIC_KEY` to the single line in the generated public key file. In the **release-signing** environment restrict deployments to protected release tags, require review where available, and add environment secrets `TAURI_SIGNING_PRIVATE_KEY` (file contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Avoid repository-wide secrets. The update signature covers the ZIP and version. Windows Authenticode signing requires a separate certificate.
 4. Pick a higher three-part version than any previous local or public distribution. Align npm, Cargo, Tauri, website, changelog, READMEs and guides. Run **Verify Kude** and rehearse from the reviewed commit. A portable or offline client must run the first online installer once.
 
+## Documentation and website changes
+
+Keep the desktop version unchanged for updates to the website, READMEs and online guides. Merge through a pull request and run **Publish website** on main. Check the live site and its download links. No release tag or updater signing key is needed. Offline guides remain fixed in existing downloads until the next desktop release.
+
+**Verify Kude** always checks the project source and the bilingual site. For a documentation-only change, the desktop gate checks that the site tests passed and the four Windows build and test jobs were skipped. Changes to the application, packaging, dependencies or workflows run the full checks. Manual runs also run the full suite.
+
 ## Windows desktop checks
 
 Hosted runners start both editions, verify single-instance behavior, require a renderer-confirmed idle handoff and exercise a portable client over WSS. They do not require a WebView2 debug listener.

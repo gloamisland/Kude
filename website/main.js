@@ -39,8 +39,8 @@ function selector(group, select) {
 const diagram = document.querySelector('.fabric')
 const wires = diagram.querySelector('.wires')
 const hub = diagram.querySelector('.hub-icon')
-const routes = [...diagram.querySelectorAll('.destinations button')]
-const sources = [...diagram.querySelectorAll('.endpoint')]
+const peers = [...diagram.querySelectorAll('.peers .participant')]
+const sources = [...diagram.querySelectorAll('.local .participant')]
 const notes = [...document.querySelectorAll('.flow-notes p')]
 function drawWires() {
   const compact = matchMedia('(max-width: 720px)').matches
@@ -51,7 +51,7 @@ function drawWires() {
       ? [rect.left + rect.width / 2 - area.left, (end ? rect.bottom : rect.top) - area.top]
       : [(end ? rect.right : rect.left) - area.left, rect.top + rect.height / 2 - area.top]
   const links = document.createDocumentFragment()
-  for (const [index, node] of [...sources, ...routes].entries()) {
+  for (const [index, node] of [...sources, ...peers].entries()) {
     const incoming = index < sources.length
     const edge = node.getBoundingClientRect()
     const [x, y] = point(incoming ? edge : center, true)
@@ -75,7 +75,7 @@ function drawWires() {
   wires.replaceChildren(links)
 }
 const observer = new ResizeObserver(drawWires)
-for (const item of [diagram, hub, ...sources, ...routes]) observer.observe(item)
+for (const item of [diagram, hub, ...sources, ...peers]) observer.observe(item)
 drawWires()
 selector('.destinations', (index) => {
   diagram.dataset.route = String(index)
