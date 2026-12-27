@@ -77,7 +77,7 @@ export function publish(run, dir, repo, sha, config) {
         '- Lite 需本机已安装 Node.js 24+。两版均需 WebView2。 / Lite requires Node.js 24+. Both editions require WebView2.',
         '- 自托管团队服务请下载 relay.zip。 / Download the relay ZIP for self-hosting.',
         'Windows 程序未签名，可能出现 SmartScreen 提示。请核对 SHA256SUMS。 / Windows binaries are unsigned. SmartScreen may warn. Check SHA256SUMS.',
-        ...(preview ? ['预览版仅支持手动更新，请先使用非敏感项目试用。 / Manual updates only. Use a non-sensitive project for this preview.'] : []),
+        ...(preview ? ['从 0.76.2 或更早版本升级时，请先安装一次。新版安装后自动检查并验证预览更新，确认后重启。便携版仍需手动更新。 / Install once if upgrading from 0.76.2 or earlier. Installed previews check for signed updates automatically. Portable copies update manually.'] : []),
       ].join('\n\n'),
       ...(preview ? ['--prerelease'] : []),
       ...assets.map((name) => join(dir, name)),
@@ -102,10 +102,9 @@ export function publish(run, dir, repo, sha, config) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   requirePublication()
   publish(gh, folder, process.env.GITHUB_REPOSITORY, process.env.GITHUB_SHA, settings())
-  if (preview) process.exit(0)
   validate()
   for (const { feed: name } of editions) {
-    const feed = new URL(name, settings().feed).href
+    const feed = new URL(name, preview ? settings().url : settings().feed).href
     for (let i = 0; i < 6; i++) {
       try {
         const res = await fetch(feed, { signal: AbortSignal.timeout(15000), cache: 'no-store' })

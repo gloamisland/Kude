@@ -266,6 +266,8 @@ async fn desktop_action(
         }
         #[cfg(feature = "online-updates")]
         "check-online" => return channel::check(app).await,
+        #[cfg(feature = "online-updates")]
+        "set-update-track" => return channel::select_track(app, data["stable"].as_bool().ok_or("无效通道")?),
         "launch-installed" => {
             if !window.is_visible().unwrap_or(false) || !window.is_focused().unwrap_or(false) {
                 return Err("请在 Kude 中确认更新。".into());
@@ -325,7 +327,7 @@ fn initialize(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     #[cfg(feature = "online-updates")]
-    channel::configure(&handle)?;
+    channel::configure(&handle, &paths.home)?;
     // Create the WebView in parallel with the local service. Until the pipe
     // returns the authenticated origin the hidden window can load only about:blank.
     let child_paths = paths.clone();

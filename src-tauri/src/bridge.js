@@ -71,6 +71,7 @@
       }))
       checking = false
       if (status?.online !== undefined || !online) root.dataset.onlineUpdates = String(!!status?.online)
+      if (status?.track) root.dataset.updateTrack = status.track
       if (typeof status?.installed === 'boolean') root.dataset.appInstalled = String(status.installed)
       if (typeof status?.lite === 'boolean') root.dataset.liteEdition = String(status.lite)
       root.dataset.installedVersion = status?.version || ''
@@ -98,6 +99,20 @@
         if (desktopAction === 'open-data' || desktopAction === 'manage-installation') {
           const ok=await invoke(desktopAction).catch(()=>false)
           if (button.isConnected) dispatch('manage-result',ok?'':desktopAction==='open-data'?'无法打开本机数据目录。':'请在 Windows 设置中打开「应用 → 已安装的应用」。')
+        } else if (desktopAction === 'switch-track') {
+          if (applying || checking || !root.dataset.updateTrack) return
+          checking = true
+          phase('checking')
+          try {
+            await invoke('set-update-track', { stable: root.dataset.updateTrack === 'preview' })
+          } catch (error) {
+            root.dataset.updateError = String(error).slice(0, 120)
+            phase('')
+            return
+          } finally {
+            checking = false
+          }
+          await refreshUpdates()
         } else if (desktopAction === 'check-online') {
           if (root.dataset.onlineUpdates === 'true') await installed(true)
         } else if (desktopAction === 'launch-installed') {

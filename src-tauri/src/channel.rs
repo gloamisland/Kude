@@ -19,6 +19,8 @@ use tempfile::NamedTempFile;
 
 struct Channel {
     endpoint: Url,
+    preview: bool,
+    stable: AtomicBool,
     lite: bool,
     checking: AtomicBool,
     staged: Mutex<Option<(Update, NamedTempFile)>>,
@@ -34,7 +36,10 @@ fn secure(url: &Url) -> bool {
         && url.password().is_none()
 }
 
-pub fn configure(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+pub fn configure(
+    app: &AppHandle,
+    home: &std::path::Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let (Some(feed), Some(key)) = (
         option_env!("WORKSPACE_UPDATE_URL"),
         option_env!("WORKSPACE_UPDATE_PUBKEY"),
@@ -52,7 +57,8 @@ pub fn configure(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let Ok(mut endpoint) = Url::parse(feed) else {
         return Ok(());
     };
-    if lite {
+    let preview = endpoint.host_str() == Some("api.github.com");
+    if lite && !preview {
         endpoint = endpoint.join("latest-lite.json")?;
     }
     if !secure(&endpoint) || key.trim().is_empty() {
@@ -67,6 +73,8 @@ pub fn configure(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     )?;
     app.manage(Channel {
         endpoint,
+        preview,
+        stable: AtomicBool::new(window::read(&home.join("update-track.json"))["stable"] == true),
         lite,
         checking: AtomicBool::new(false),
         staged: Mutex::new(None),
@@ -77,12 +85,173 @@ pub fn configure(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 pub fn status(app: &AppHandle, result: &mut Value) {
     if let Some(channel) = app.try_state::<Channel>() {
         result["online"] = json!(true);
+        if channel.preview {
+            result["track"] = json!(if channel.stable.load(Ordering::Acquire) {
+                "stable"
+            } else {
+                "preview"
+            });
+        }
         if result.get("version").is_none() && result.get("error").is_none() {
             if let Some((package, _)) = channel.staged.lock().unwrap().as_ref() {
                 result["version"] = json!(package.version);
             }
         }
     }
+}
+
+// Only select a tag from the list. Never follow an arbitrary asset link.
+fn candidate(
+    list: &Value,
+    stable: bool,
+    lite: bool,
+    current: &str,
+) -> Result<Option<(String, String)>, String> {
+    let prefix = if stable { "v" } else { "preview-v" };
+    let mut selected: Option<(String, String)> = None;
+    let suffix = if lite { "-lite" } else { "" };
+    for release in list.as_array().ok_or(NETWORK)? {
+        if release["draft"] != false || release["prerelease"] != !stable {
+            continue;
+        }
+        let Some(tag) = release["tag_name"].as_str() else {
+            continue;
+        };
+        let Some(v) = tag.strip_prefix(prefix) else {
+            continue;
+        };
+        if !v
+            .split('.')
+            .all(|p| p.parse::<u32>().is_ok_and(|n| n.to_string() == p))
+            || !update::newer(v, current)
+            || selected
+                .as_ref()
+                .is_some_and(|(_, highest)| !update::newer(v, highest))
+        {
+            continue;
+        }
+        let Some(assets) = release["assets"].as_array() else {
+            continue;
+        };
+        let zip = format!("Kude-{v}-win-x64{suffix}.zip");
+        if [format!("latest{suffix}.json"), format!("{zip}.sig"), zip]
+            .iter()
+            .all(|name| {
+                assets
+                    .iter()
+                    .any(|a| a["name"].as_str() == Some(name.as_str()) && a["state"] == "uploaded")
+            })
+        {
+            selected = Some((tag.into(), v.into()));
+        }
+    }
+    Ok(selected)
+}
+
+async fn resolve_feed(channel: &Channel) -> Result<Option<(Url, Option<(String, Url)>)>, String> {
+    let url = &channel.endpoint;
+    if !channel.preview {
+        return Ok(Some((url.clone(), None)));
+    }
+    let repo = url
+        .path()
+        .strip_prefix("/repos/")
+        .and_then(|p| p.strip_suffix("/releases"))
+        .ok_or(NETWORK)?;
+    let mut index = url.clone();
+    index.set_query(Some("per_page=100"));
+    let list = reqwest::Client::builder()
+        .user_agent(concat!("Kude/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|_| NETWORK)?
+        .get(index)
+        .header("Cache-Control", "no-cache")
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|_| NETWORK)?
+        .bytes()
+        .await
+        .map_err(|_| NETWORK)?;
+    let releases = serde_json::from_slice(&list).map_err(|_| NETWORK)?;
+    let Some((tag, version)) = candidate(
+        &releases,
+        channel.stable.load(Ordering::Acquire),
+        channel.lite,
+        VERSION,
+    )?
+    else {
+        return Ok(None);
+    };
+    let base = Url::parse(&format!(
+        "https://github.com/{repo}/releases/download/{tag}/"
+    ))
+    .map_err(|_| NETWORK)?;
+    let suffix = if channel.lite { "-lite" } else { "" };
+    let manifest = base
+        .join(&format!("latest{suffix}.json"))
+        .map_err(|_| NETWORK)?;
+    let archive = base
+        .join(&format!("Kude-{version}-win-x64{suffix}.zip"))
+        .map_err(|_| NETWORK)?;
+    Ok(Some((manifest, Some((version, archive)))))
+}
+
+pub fn select_track(app: &AppHandle, stable: bool) -> Result<Value, String> {
+    let channel = app.try_state::<Channel>().ok_or(NETWORK)?;
+    if !channel.preview || channel.checking.swap(true, Ordering::AcqRel) {
+        return Err("请等当前检查结束后再切换。".into());
+    }
+    let file = app
+        .state::<crate::Desktop>()
+        .gateway
+        .paths
+        .home
+        .join("update-track.json");
+    let saved = window::write(&file, json!({"stable":stable}));
+    if saved {
+        channel.stable.store(stable, Ordering::Release);
+        channel.staged.lock().unwrap().take();
+    }
+    channel.checking.store(false, Ordering::Release);
+    if !saved {
+        return Err("无法保存更新通道。".into());
+    }
+    Ok(Value::Null)
+}
+
+#[test]
+fn preview_selects_only_complete_newer_signed_editions() {
+    let row = |v: &str, pre: bool| {
+        json!({
+            "tag_name": format!("{}{}", if pre {"preview-v"} else {"v"},v),
+            "prerelease":pre, "draft":false,
+            "assets": (["latest.json".to_string(),format!("Kude-{v}-win-x64.zip"),format!("Kude-{v}-win-x64.zip.sig")].map(|name| json!({"name":name,"state":"uploaded"})))
+        })
+    };
+    let mut partial = row("1.9.2", true);
+    partial["assets"][2]["state"] = json!("new");
+    let mut draft = row("1.9.1", true);
+    draft["draft"] = json!(true);
+    let list = json!([
+        row("1.2.0", false),
+        row("1.1.12", true),
+        row("1.1.9", true),
+        row("2.0.0/other", true),
+        partial,
+        draft
+    ]);
+    assert_eq!(
+        candidate(&list, false, false, "1.0.0").unwrap().unwrap().1,
+        "1.1.12"
+    );
+    assert_eq!(
+        candidate(&list, true, false, "1.0.0").unwrap().unwrap().1,
+        "1.2.0"
+    );
+    assert!(candidate(&list, false, true, "1.0.0").unwrap().is_none());
+    assert!(candidate(&list, false, false, "1.1.12").unwrap().is_none());
 }
 
 pub async fn check(app: &AppHandle) -> Result<Value, String> {
@@ -102,9 +271,12 @@ pub async fn check(app: &AppHandle) -> Result<Value, String> {
     if result["version"].is_string() || result["error"].is_string() {
         return Ok(result);
     }
+    let Some((endpoint, expected)) = resolve_feed(&channel).await? else {
+        return Ok(result);
+    };
     let client = app
         .updater_builder()
-        .endpoints(vec![channel.endpoint.clone()])
+        .endpoints(vec![endpoint])
         .map_err(|_| NETWORK)?
         .timeout(Duration::from_secs(20))
         .build()
@@ -112,7 +284,10 @@ pub async fn check(app: &AppHandle) -> Result<Value, String> {
     let Some(mut package) = client.check().await.map_err(|_| NETWORK)? else {
         return Ok(result);
     };
-    if !secure(&package.download_url) || !update::newer(&package.version, VERSION) {
+    if expected.is_some_and(|(v, url)| v != package.version || url != package.download_url)
+        || !secure(&package.download_url)
+        || !update::newer(&package.version, VERSION)
+    {
         return Err(DOWNLOAD.into());
     }
     package.timeout = Some(Duration::from_secs(240));
@@ -175,7 +350,11 @@ fn unpack_verified(
             "KudeSetup.exe",
             "Kude.exe",
             "resources/app/dist/index.html",
-            if lite { "resources/runtime/system-node" } else { "resources/runtime/node.exe" },
+            if lite {
+                "resources/runtime/system-node"
+            } else {
+                "resources/runtime/node.exe"
+            },
             "resources/app/gateway/tauri-service.mjs",
         ]
         .iter()
@@ -266,7 +445,8 @@ fn signed_release_over_https() {
         assert!(secure(&release.download_url));
         let mut bytes = release.download(|_, _| {}, || {}).await.unwrap();
         release.verify(&bytes).unwrap();
-        let (_dir, source) = unpack_verified(&bytes, VERSION, endpoint.ends_with("latest-lite.json")).unwrap();
+        let (_dir, source) =
+            unpack_verified(&bytes, VERSION, endpoint.ends_with("latest-lite.json")).unwrap();
         assert!(source.join("KudeSetup.exe").is_file());
         let mut fake = release.raw_json.clone();
         fake["version"] = json!("999.999.999");

@@ -1,6 +1,6 @@
 {
   "productName": "Kude",
-  "version": "0.76.2",
+  "version": "0.76.3",
   "identifier": "app.kude.desktop",
   "plugins": {
     "updater": { "pubkey": "", "requireSignedVersion": true }

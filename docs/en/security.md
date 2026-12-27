@@ -1,6 +1,6 @@
 # Report a vulnerability
 
-The Windows preview is unsigned and hasn’t undergone an independent security audit. Use trusted devices, trusted relays and non-sensitive material while evaluating a deployment.
+Windows executables lack Authenticode signatures. Installed builds from 0.76.3 verify the update archive and version signatures. Kude has not undergone an independent security audit. Use trusted devices, trusted relays and non-sensitive material while evaluating a deployment.
 
 ## Contact the maintainers privately
 
