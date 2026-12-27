@@ -67,14 +67,17 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     assert.equal(await page.locator('[data-target=download]').isVisible(), false)
     for (const w of [320, 390, 770, 980, 1440]) await width(w)
     assert.equal((await page.locator('.sessions .endpoint').last().innerText()).trim(), en ? 'Other agents' : '其他 Agent')
+    assert.equal(await page.locator('.sessions').count(), 2)
+    assert.equal(await page.locator('.local .endpoint').count(), 2)
+    assert.equal(await page.locator('.peers .endpoint').count(), 2)
     const paths = page.locator('.destinations button')
     for (const w of [320, 720, 721, 1440]) {
       await width(w)
       await page.locator('.wires .rail').first().waitFor({ state: 'attached' })
-      assert.equal(await page.locator('.wires .rail').count(), 6)
+      assert.equal(await page.locator('.wires .rail').count(), 4)
       await page.waitForFunction(() => {
         const vertical = matchMedia('(max-width: 720px)').matches
-        const nodes = document.querySelectorAll('.destinations button')
+        const nodes = document.querySelectorAll('.peers .endpoint')
         return [...document.querySelectorAll('.wires .to-team.rail')].every((path, i) => {
           const line = path.getBoundingClientRect(),
             button = nodes[i].getBoundingClientRect()

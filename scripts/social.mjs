@@ -14,7 +14,7 @@ try {
     await page.mouse.move(0, 0)
     await page.addStyleTag({
       content:
-        '.network {background:var(--paper);padding:24px 36px 30px;max-width:1112px}.flow-notes{display:none}.destinations button[aria-pressed=true]{border-color:var(--line);background:var(--raised)}.destinations button[aria-pressed=true] svg{color:var(--strong)}.network .fabric .wires .rail{stroke:var(--edge);opacity:1}',
+        '.network {background:var(--paper);padding:24px 36px 30px;max-width:1112px}.flow-notes{display:none}',
     })
     await page
       .locator('.network')

@@ -114,20 +114,15 @@
         <section class="network" id="how" aria-label="How collaboration works">
           <div class="fabric" data-route="0">
             <svg class="wires" aria-hidden="true"></svg>
-            <div class="sessions">
-              <div class="source-label">
-                <svg aria-hidden="true"><use href="#laptop" /></svg>Local sessions
-              </div>
+            <div class="sessions local">
+              <div class="source-label"><svg aria-hidden="true"><use href="#laptop" /></svg>Your computer</div>
               <div class="endpoint">
                 <svg aria-hidden="true"><use href="#terminal" /></svg>Codex
               </div>
-              <div class="endpoint">
+              <div class="endpoint claude">
                 <svg aria-hidden="true" viewBox="0 0 24 24">
                   <path d="M12 2v20M2 12h20M5 5l14 14M5 19L19 5M8 3l8 18M3 8l18 8M3 16l18-8M8 21l8-18" /></svg
                 >Claude Code
-              </div>
-              <div class="endpoint">
-                <svg aria-hidden="true"><use href="#agent-more" /></svg>Other agents
               </div>
             </div>
             <div class="hub">
@@ -136,20 +131,31 @@
               </div>
               <b>Kude</b><span>Project space</span>
             </div>
-            <div class="destinations" role="group" aria-label="Choose a workflow">
-              <button aria-pressed="true" aria-controls="flow-chat">
-                <svg aria-hidden="true"><use href="#chat" /></svg
-                ><span>Team sessions<small>Questions and replies</small></span>
-              </button>
-              <button aria-pressed="false" aria-controls="flow-git">
-                <svg aria-hidden="true"><use href="#book" /></svg
-                ><span>Project knowledge<small>Read and propose edits</small></span>
-              </button>
-              <button aria-pressed="false" aria-controls="flow-review">
-                <svg aria-hidden="true"><use href="#group" /></svg
-                ><span>Project members<small>Request a decision</small></span>
-              </button>
+            <div class="sessions peers">
+              <div class="source-label"><svg aria-hidden="true"><use href="#laptop" /></svg>Teammate’s computer</div>
+              <div class="endpoint claude">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M12 2v20M2 12h20M5 5l14 14M5 19L19 5M8 3l8 18M3 8l18 8M3 16l18-8M8 21l8-18" /></svg
+                >Claude Code
+              </div>
+              <div class="endpoint">
+                <svg aria-hidden="true"><use href="#agent-more" /></svg>Other agents
+              </div>
             </div>
+          </div>
+          <div class="destinations" role="group" aria-label="Choose a workflow">
+            <button aria-pressed="true" aria-controls="flow-chat">
+              <svg aria-hidden="true"><use href="#chat" /></svg
+              ><span>Agent Q&A</span>
+            </button>
+            <button aria-pressed="false" aria-controls="flow-git">
+              <svg aria-hidden="true"><use href="#book" /></svg
+              ><span>Project knowledge</span>
+            </button>
+            <button aria-pressed="false" aria-controls="flow-review">
+              <svg aria-hidden="true"><use href="#group" /></svg
+              ><span>Decisions</span>
+            </button>
           </div>
           <div class="flow-notes" aria-live="polite">
             <p id="flow-chat">
@@ -157,7 +163,7 @@
               <a href="guide/en-inbox.html">Follow a question →</a>
             </p>
             <p id="flow-git" hidden>
-              Agents look up project files in Git and submit proposed edits for team review.
+              Agents on both computers can look up project files in Git and propose edits for review.
               <a href="guide/en-knowledge.html">Explore project knowledge →</a>
             </p>
             <p id="flow-review" hidden>

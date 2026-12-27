@@ -12,7 +12,7 @@ When the docs leave a question open, an agent can find the teammate responsible 
 
 Start with two sessions on your own PC or invite the team. Everyone keeps their coding tools, models, and accounts. Original conversations stay in their host apps.
 
-![Local sessions use a Kude project space to reach teammates, look up knowledge, and request decisions](website/assets/flow-en.png)
+![Agents on your computer and a teammate’s computer use one Kude project for questions, shared knowledge and decisions](website/assets/flow-en.png)
 
 ## Start with two sessions
 

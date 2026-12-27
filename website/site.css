@@ -621,8 +621,8 @@ footer b {
   position: relative;
   align-items: center;
   justify-items: stretch;
-  grid-template-columns: minmax(182px, 24%) 1fr minmax(192px, 24%);
-  padding: 44px 16px 24px;
+  grid-template-columns: minmax(190px, 24%) 1fr minmax(190px, 24%);
+  padding: 58px 16px 66px;
 }
 .wires {
   position: absolute;
@@ -644,12 +644,11 @@ footer b {
   stroke-dashoffset: 14;
   filter: drop-shadow(0 0 4px var(--glow));
 }
-:is([data-route='0'] .to-team.lane-0, [data-route='1'] .to-team.lane-1, [data-route='2'] .to-team.lane-2).rail {
+:is([data-route='0'] .lane-0, [data-route='1'] .lane-1, [data-route='2'] .into.lane-0).rail {
   stroke: var(--copper);
   opacity: 0.78;
 }
-.sessions,
-.destinations {
+.sessions {
   position: relative;
   display: grid;
   gap: 12px;
@@ -677,7 +676,13 @@ footer b {
   box-shadow: 0 3px 9px color-mix(in srgb, var(--shadow) 22%, transparent);
 }
 .endpoint {
-  height: 54px;
+  height: 64px;
+}
+[data-route='0'] .endpoint:nth-child(2),
+[data-route='1'] .endpoint:nth-child(3),
+[data-route='2'] .local .endpoint:nth-child(2) {
+  border-color: color-mix(in srgb, var(--copper) 52%, var(--line));
+  background: linear-gradient(110deg, color-mix(in srgb, var(--panel) 93%, var(--copper)), var(--panel));
 }
 .endpoint svg,
 .destinations button svg {
@@ -685,21 +690,29 @@ footer b {
   height: 21px;
   color: var(--strong);
 }
-.endpoint:nth-child(3) svg {
+.endpoint.claude svg {
   color: var(--copper);
   stroke-width: 2;
 }
-.destinations button {
-  text-align: left;
-  height: 68px;
-  line-height: 1.35;
+.destinations {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
 }
-.destinations small {
-  display: block;
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 400;
-  margin-top: 4px;
+.destinations button {
+  padding: 0 18px;
+  font-size: 14px;
+  gap: 8px;
+  border-radius: 24px;
+  height: 42px;
+  font-weight: 500;
+  background: var(--panel);
+  color: var(--secondary);
+}
+.destinations button svg {
+  height: 17px;
+  width: 17px;
 }
 .destinations button:hover {
   border-color: var(--edge-dark);
@@ -755,7 +768,7 @@ footer b {
   color: var(--muted);
 }
 .flow-notes {
-  margin-top: 28px;
+  margin-top: 17px;
   text-align: center;
   color: var(--secondary);
   font-size: 15px;
@@ -770,15 +783,20 @@ footer b {
   .hub-icon svg {
     animation: relayTurn 0.9s 0.78s cubic-bezier(0.25, 0.72, 0.22, 1);
   }
-  .pulse.into {
+  :is([data-route='0'] .lane-0, [data-route='1'] .lane-1, [data-route='2'] .lane-0).pulse.into {
     animation:
       outbound 1.1s ease-in-out both,
       inbound 1.1s 3s ease-in-out forwards;
   }
-  :is([data-route='0'] .lane-0, [data-route='1'] .lane-1, [data-route='2'] .lane-2).pulse.to-team {
+  [data-route='0'] .pulse.to-team.lane-0 {
     animation:
       outbound 1.1s 1s ease-in-out both,
       inbound 1.1s 2s ease-in-out forwards;
+  }
+  [data-route='1'] .pulse.to-team.lane-1 {
+    animation:
+      inbound 1.1s ease-in-out both,
+      outbound 1.1s 3s ease-in-out forwards;
   }
 }
 @keyframes relayTurn {
@@ -823,9 +841,8 @@ footer b {
     gap: 50px;
     padding: 32px 0 0;
   }
-  .sessions,
-  .destinations {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .sessions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
   .source-label {
@@ -845,8 +862,24 @@ footer b {
     padding: 3px;
     height: 72px;
   }
-  .destinations small {
-    display: none;
+  .peers .source-label {
+    top: calc(100% + 9px);
+    bottom: auto;
+  }
+  .destinations {
+    margin-top: 55px;
+    gap: 5px;
+  }
+  .destinations button {
+    flex: 1;
+    height: 60px;
+    font-size: 12px;
+    border-radius: 12px;
+  }
+  .endpoint {
+    flex-direction: row;
+    font-size: 13px;
+    height: 54px;
   }
   .hub {
     display: flex;

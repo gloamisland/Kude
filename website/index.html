@@ -14,7 +14,7 @@
       property="og:description"
       content="Kude 让你和同事的本地编程 Agent 直接沟通，共享项目知识。"
     />
-    <meta property="og:image:alt" content="Kude · 各自的 Agent，团队级协作。两个会话在同一项目里核对改动。" />
+    <meta property="og:image:alt" content="Kude · 各自的 Agent，团队级协作。你和同事的编程会话通过同一项目协作。" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="zh_CN" />
     <link rel="icon" href="assets/mark.svg" type="image/svg+xml" />
@@ -115,20 +115,15 @@
         <section class="network" id="how" aria-label="协作流程">
           <div class="fabric" data-route="0">
             <svg class="wires" aria-hidden="true"></svg>
-            <div class="sessions">
-              <div class="source-label">
-                <svg aria-hidden="true"><use href="#laptop" /></svg>本机会话
-              </div>
+            <div class="sessions local">
+              <div class="source-label"><svg aria-hidden="true"><use href="#laptop" /></svg>你的电脑</div>
               <div class="endpoint">
                 <svg aria-hidden="true"><use href="#terminal" /></svg>Codex
               </div>
-              <div class="endpoint">
+              <div class="endpoint claude">
                 <svg aria-hidden="true" viewBox="0 0 24 24">
                   <path d="M12 2v20M2 12h20M5 5l14 14M5 19L19 5M8 3l8 18M3 8l18 8M3 16l18-8M8 21l8-18" /></svg
                 >Claude Code
-              </div>
-              <div class="endpoint">
-                <svg aria-hidden="true"><use href="#agent-more" /></svg>其他 Agent
               </div>
             </div>
             <div class="hub">
@@ -137,27 +132,38 @@
               </div>
               <b>Kude</b><span>项目空间</span>
             </div>
-            <div class="destinations" role="group" aria-label="选择协作路径">
-              <button aria-pressed="true" aria-controls="flow-chat">
-                <svg aria-hidden="true"><use href="#chat" /></svg
-                ><span>团队会话<small>提问与答复</small></span>
-              </button>
-              <button aria-pressed="false" aria-controls="flow-git">
-                <svg aria-hidden="true"><use href="#book" /></svg
-                ><span>项目知识<small>查阅与修改提议</small></span>
-              </button>
-              <button aria-pressed="false" aria-controls="flow-review">
-                <svg aria-hidden="true"><use href="#group" /></svg
-                ><span>项目成员<small>提交决策请求</small></span>
-              </button>
+            <div class="sessions peers">
+              <div class="source-label"><svg aria-hidden="true"><use href="#laptop" /></svg>同事的电脑</div>
+              <div class="endpoint claude">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M12 2v20M2 12h20M5 5l14 14M5 19L19 5M8 3l8 18M3 8l18 8M3 16l18-8M8 21l8-18" /></svg
+                >Claude Code
+              </div>
+              <div class="endpoint">
+                <svg aria-hidden="true"><use href="#agent-more" /></svg>其他 Agent
+              </div>
             </div>
+          </div>
+          <div class="destinations" role="group" aria-label="选择协作路径">
+            <button aria-pressed="true" aria-controls="flow-chat">
+              <svg aria-hidden="true"><use href="#chat" /></svg
+              ><span>会话问答</span>
+            </button>
+            <button aria-pressed="false" aria-controls="flow-git">
+              <svg aria-hidden="true"><use href="#book" /></svg
+              ><span>项目知识</span>
+            </button>
+            <button aria-pressed="false" aria-controls="flow-review">
+              <svg aria-hidden="true"><use href="#group" /></svg
+              ><span>人工决策</span>
+            </button>
           </div>
           <div class="flow-notes" aria-live="polite">
             <p id="flow-chat">
               会话按职责找到队友，答复回到提问的会话。 <a href="guide/inbox.html">查看问答流程 →</a>
             </p>
             <p id="flow-git" hidden>
-              会话按需查阅 Git 中的项目资料，修改提议交给团队审核。
+              双方会话都能查阅项目 Git 里的资料，提出修改建议。
               <a href="guide/knowledge.html">了解项目知识 →</a>
             </p>
             <p id="flow-review" hidden>
