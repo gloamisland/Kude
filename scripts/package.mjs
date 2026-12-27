@@ -5,7 +5,8 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 
-// Include the license material shipped with the pinned, platform-specific crates.
+// Metadata also needs locked dev dependencies that cargo build skips on a fresh runner.
+// Let Cargo populate its cache while --locked prevents dependency drift.
 async function rustNotices() {
   const metadata = JSON.parse(
     execFileSync(
@@ -18,7 +19,6 @@ async function rustNotices() {
         '--format-version',
         '1',
         '--locked',
-        '--offline',
         ...(process.argv.includes('--online') ? ['--features', 'online-updates'] : []),
         '--filter-platform',
         'x86_64-pc-windows-msvc',

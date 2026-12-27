@@ -32,7 +32,41 @@ jobs:
       - run: node scripts/prepare-repo.mjs
       - run: npm run site
       - run: npm run build
-  desktop:
+  windows-tests:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm test
+      - run: npm run smoke:tls
+  interface:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run smoke:ui
+      - run: node --test test/journey-ui.mjs
+      - run: node --test test/welcome-ui.mjs
+      - run: npm run smoke:overview
+      - run: npm run smoke:inbox
+      - run: node --test test/relay-followup-ui.mjs
+      - run: npm run smoke:live
+      - run: npm run smoke:picker
+      - run: node --test test/plugin-directory-ui.mjs test/workspace-update-ui.mjs
+      - run: npm run smoke:site
+  native-tests:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -44,38 +78,32 @@ jobs:
           node-version: '24'
       - run: cargo --version
       - run: npm ci
-      - run: npm test
-      - run: npm run smoke:tls
-      - run: npm run smoke:ui
-      - run: node --test test/journey-ui.mjs
-      - run: node --test test/welcome-ui.mjs
-      - run: npm run smoke:overview
-      - run: npm run smoke:inbox
-      - run: node --test test/relay-followup-ui.mjs
-      - run: npm run smoke:live
-      - run: npm run smoke:picker
-      - run: node --test test/plugin-directory-ui.mjs test/workspace-update-ui.mjs
-      - run: npm run package:folder
+      - run: npm run build
       - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml
       - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --features online-updates
+  windows-package:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: cargo --version
+      - run: npm ci
+      - run: npm run package
+      - run: npm run verify:release -- --try
       - run: npm run smoke:handoff
       - run: npm run smoke:island
       - run: npm run smoke:knowledge
       - run: npm run smoke:decision
       - run: npm run smoke
-      - run: npm run smoke:site
-      - name: Bundle Windows, relay, website and source
-        if: github.event_name == 'workflow_dispatch'
-        run: npm run package
+      - run: npm run smoke:team -- --packaged --mixed
       - name: Build third-party driver SDK
         if: github.event_name == 'workflow_dispatch'
         run: npm run package:sdk
-      - name: Verify release archives
-        if: github.event_name == 'workflow_dispatch'
-        run: node scripts/verify-release.mjs --try
-      - name: Check two independent desktops against the packaged relay
-        if: github.event_name == 'workflow_dispatch'
-        run: npm run smoke:team -- --packaged --mixed
       - uses: actions/upload-artifact@v6
         if: github.event_name == 'workflow_dispatch'
         with:
@@ -87,3 +115,14 @@ jobs:
             release/*-SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
+
+  desktop:
+    needs: [windows-tests, interface, native-tests, windows-package]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every Windows job to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ',') }}
+        run: test "$RESULTS" = "success,success,success,success"

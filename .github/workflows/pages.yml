@@ -8,6 +8,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    permissions:
+      contents: read
+      pages: read
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -24,13 +27,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(node -p 'require("./package.json").version')
-          if files=$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json assets,isDraft --jq 'select(.isDraft==false) | .assets[] | select(.size>0) | .name'); then
-            for type in win-x64-setup.exe win-x64-lite-setup.exe relay.zip source.zip; do
-              grep -Fxq "Kude-$version-$type" <<<"$files" || exit 0
-            done
-            echo "WORKSPACE_RELEASE=v$version" >> "$GITHUB_ENV"
-          fi
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp |
+            node --input-type=module -e '
+              import { readFileSync } from "node:fs"
+              import { publishedTag } from "./scripts/site.mjs"
+              const tag = publishedTag(JSON.parse(readFileSync(0, "utf8")).flat())
+              if (tag) console.log("WORKSPACE_RELEASE=" + tag)
+            ' >> "$GITHUB_ENV"
       - uses: actions/configure-pages@v5
         id: settings
       - run: npm run site -- --pages
