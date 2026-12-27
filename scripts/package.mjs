@@ -11,6 +11,7 @@ async function rustNotices() {
     execFileSync(
       'cargo',
       [
+        '+1.90.0-x86_64-pc-windows-msvc',
         'metadata',
         '--manifest-path',
         'src-tauri/Cargo.toml',

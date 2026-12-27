@@ -4,6 +4,10 @@
 
 建议先用两个临时会话重现问题。请使用演示项目、测试 Git 仓库与独立的 `TANDEM_HOME`，避免把真实项目截图或凭据带进工单。
 
+## 提交改动
+
+从最新的 `main` 创建短期分支。有写权限的维护者可在主仓开分支，其他贡献者请先 fork 到自己的账号。将改动推到分支后，向 `gloamisland/Kude` 的 `main` 提交 Pull Request，说明改动和测试结果。合并前请确认自动检查通过。
+
 ## 本地运行
 
 使用 Node.js 24+ 和 Git。在 Windows x64 上运行桌面验证需要 Edge 和 PowerShell。[桌面构建](docs/desktop.md)还需 WebView2、Rust 1.90+、MSVC 与 Windows SDK，首次构建需要联网获取依赖。新增手册页面时请同时提供 docs/en 下的对应页面，并在 scripts/site.mjs 登记标题。

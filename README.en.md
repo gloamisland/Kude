@@ -17,7 +17,7 @@ Kude is a desktop app that connects local coding sessions in a shared project. A
 
 ## Quick start
 
-[**Windows x64 preview**](https://github.com/gloamisland/Kude/releases)　Run `Kude-0.76.1-win-x64-setup.exe` or choose Lite if Node.js 24+ is on PATH. Both require WebView2. The desktop UI is in Chinese. [Installation](docs/en/upgrade.md) · [Self-host a relay](docs/en/relay.md)
+[**Windows x64 preview**](https://github.com/gloamisland/Kude/releases)　Run `Kude-0.76.2-win-x64-setup.exe` or choose Lite if Node.js 24+ is on PATH. Both require WebView2. The desktop UI is in Chinese. [Installation](docs/en/upgrade.md) · [Self-host a relay](docs/en/relay.md)
 
 Create a project, connect two local sessions in the same space and confirm delivery. If a teammate invited you, choose **加入项目** (Join project). [First collaboration](docs/en/quickstart.md) · [Invite or join](docs/en/joining.md)
 

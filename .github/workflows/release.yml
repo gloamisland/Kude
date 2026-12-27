@@ -36,6 +36,7 @@ jobs:
           git merge-base --is-ancestor "$env:GITHUB_SHA" "refs/remotes/origin/$env:DEFAULT_BRANCH"
           if ($LASTEXITCODE) { throw 'Tag must be on the default branch' }
           node scripts/release-channel.mjs preflight
+      - run: cargo --version
       - run: npm ci --ignore-scripts
       - run: npm run check:docs
       - run: npm test

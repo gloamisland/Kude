@@ -1,6 +1,7 @@
 name: Verify Kude
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -41,6 +42,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - run: cargo --version
       - run: npm ci
       - run: npm test
       - run: npm run smoke:tls

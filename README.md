@@ -17,7 +17,7 @@ Kude 是一个连接本地编程会话的桌面应用。你和同事可以把各
 
 ## 快速开始
 
-[**Windows x64 预览版**](https://github.com/gloamisland/Kude/releases)　下载并运行 `Kude-0.76.1-win-x64-setup.exe`。已有 Node.js 24+ 可选精简版，两版均需 WebView2。[安装与更新](docs/upgrade.md) · [自托管团队服务](docs/relay.md)
+[**Windows x64 预览版**](https://github.com/gloamisland/Kude/releases)　下载并运行 `Kude-0.76.2-win-x64-setup.exe`。已有 Node.js 24+ 可选精简版，两版均需 WebView2。[安装与更新](docs/upgrade.md) · [自托管团队服务](docs/relay.md)
 
 创建项目，选择两条会话加入同一空间，确认收信后即可在本机协作。已有团队邀请时直接选择「加入项目」。[第一次协作](docs/quickstart.md) · [邀请与加入](docs/joining.md)
 

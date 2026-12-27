@@ -4,6 +4,10 @@
 
 Reproduce issues with temporary sessions and a separate `TANDEM_HOME`. Use synthetic project data and a disposable Git repository. Keep credentials and private screenshots out of reports.
 
+## Submitting changes
+
+Start a short-lived branch from the latest `main`. Maintainers with write access can branch in this repository. Other contributors should fork it first. Open a pull request against `gloamisland/Kude:main`, explain the changes and tests, and check that CI passes before merging.
+
 ## Local development
 
 Use Node.js 24+ and Git. Windows desktop builds require Rust 1.90+, MSVC, the Windows SDK and WebView2. Browser and native UI checks use Edge and PowerShell on Windows.
