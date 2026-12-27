@@ -6,11 +6,11 @@ if ($Worker) {
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Expected a standard user' }
     $env:Path = "$NodeDirectory;$env:Path"
-    $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
-    $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
-    $env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
-    $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
-    New-Item -Force -ItemType Directory $env:TEMP | Out-Null
+    # The hosted runner's own temp directory is private to runneradmin.
+    # Keep disposable WebView2 test data inside the worker's writable output folder.
+    $scratch = Join-Path (Get-Location) ('artifacts/qa-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory $scratch | Out-Null
+    $env:TEMP = $env:TMP = $scratch
     $env:GITHUB_ACTIONS = 'true'
     $env:CI = 'true'
     node.exe --version
