@@ -60,6 +60,13 @@ function Wait-KudeButton($process, $pattern, $seconds) {
 }
 
 function Invoke-KudeButton($button) {
+    $name = $button.Current.Name
+    $pattern = $null
+    if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+        Write-Host "Invoking $name"
+        $pattern.Invoke()
+        return
+    }
     $button.SetFocus()
     # A WebView2 popover trigger may expose ExpandCollapse instead of Invoke.
     # Use normal keyboard activation only after this exact button has focus.
@@ -72,7 +79,7 @@ function Invoke-KudeButton($button) {
             return
         }
     }
-    throw "Could not focus $($button.Current.Name)"
+    throw "Could not focus $name"
 }
 
 Assert-KudeInstall $old
@@ -86,7 +93,10 @@ Assert-KudeInstall $old
 if ((Read-KudeRecord 'data\desktop-owner.json').pid -ne $client.Id) { throw 'Initial owner mismatch' }
 Write-Host "Update $next is ready. Confirming restart."
 Invoke-KudeButton $button
-Invoke-KudeButton (Wait-KudeButton $client '^重启更新$' 20)
+$null = Wait-KudeButton $client '^重启更新$' 20
+# Resolve the button again after the WebView2 popover finishes opening.
+Start-Sleep -Milliseconds 500
+Invoke-KudeButton (Wait-KudeButton $client '^重启更新$' 10)
 $end = [DateTime]::UtcNow.AddSeconds(100)
 do {
     Start-Sleep -Milliseconds 700
