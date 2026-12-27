@@ -30,7 +30,7 @@ try {
     })
     await page.addStyleTag({
       content:
-        'body{width:1280px;height:640px;overflow:hidden} main{display:flex;flex-direction:column;align-items:center;padding-top:24px}.brand{font-size:32px}.brand svg{width:38px;height:38px}h1{margin:16px 0 10px;font-size:68px}main>p{font-size:19px;line-height:1.65;color:var(--secondary);text-align:center}.network{width:1080px;margin:4px auto 0;padding-block:12px}',
+        'body{width:1280px;height:640px;overflow:hidden} main{display:flex;flex-direction:column;align-items:center;padding-top:24px}.brand{font-size:32px}.brand svg{width:38px;height:38px}h1{margin:16px 0 10px;font-size:68px}html:lang(en) h1{font-size:54px}main>p{font-size:19px;line-height:1.65;color:var(--secondary);text-align:center}.network{width:1080px;margin:4px auto 0;padding-block:12px}',
     })
     await page.evaluate(() => Promise.all(Array.from(document.images, (i) => i.decode())))
     const output = en ? 'website/assets/social-en.png' : 'website/assets/social.png'
