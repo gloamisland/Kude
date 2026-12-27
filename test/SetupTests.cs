@@ -59,6 +59,7 @@ class SetupTests {
         timer.Start();
         bool? result=w.ShowDialog();
         timer.Stop();
+        if(setup.LastInstallError!=null)throw new Exception(setup.LastInstallError.ToString());
         Check(error==null && (result==true)==(selection!=null),error??"Incorrect dialog outcome");
     }
     [STAThread]
@@ -92,6 +93,8 @@ class SetupTests {
         Check(File.Exists(Path.Combine(selected,version,"Kude.exe")),"Missing installed app");
         Check(File.Exists(Path.Combine(sandbox,"new","desktop","Kude.lnk")),"Missing desktop link");
         Check(File.Exists(Path.Combine(sandbox,"new","menu","Kude.lnk")),"Missing menu link");
+        foreach(var dir in new[]{"desktop","menu"})
+            Check(Setup.ShortcutTarget(Path.Combine(sandbox,"new",dir,"Kude.lnk"))==Path.Combine(selected,version,"Kude.exe"),"Wrong Unicode shortcut target");
         var payload=Path.Combine(selected,"data","keep.txt");
         Check(!Directory.Exists(alias) && Directory.Exists(Path.GetDirectoryName(payload)),"Wrong profile location");
         File.WriteAllText(payload,"persist");
