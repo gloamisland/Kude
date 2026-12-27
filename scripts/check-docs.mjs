@@ -57,12 +57,14 @@ for (const [, key] of homepage.matchAll(/data-target="([^"]+)"/g))
 const handbook = new Set(pages.map(([, slug]) => 'guide/' + slug + '.html'))
 for (const target of Object.values(siteLinks()))
   assert.ok(handbook.has(target), 'Missing handbook target ' + target)
-const headline = homepage
-  .match(/<h1 id="intro">([\s\S]*?)<\/h1>/)[1]
-  .replace(/<[^>]+>/g, '')
-  .trim()
-for (const file of ['README.md', 'scripts/package.mjs'])
-  assert.ok((await read(file)).includes(headline), 'Headline drift: ' + file)
+for (const [site, readme] of [[homepage, 'README.md'], [await read('website/en.html'), 'README.en.md']]) {
+  const headline = site
+    .match(/<h1 id="intro">([\s\S]*?)<\/h1>/)[1]
+    .replace(/<[^>]+>/g, '')
+    .trim()
+  for (const file of [readme, 'scripts/package.mjs'])
+    assert.ok((await read(file)).includes(headline), 'Headline drift: ' + file)
+}
 for (const file of sources) {
   if (file.endsWith('.png')) continue
   const body = await read(file)

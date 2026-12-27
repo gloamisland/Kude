@@ -38,6 +38,8 @@ export const sources = [
   '.github/PULL_REQUEST_TEMPLATE.md',
   '.github/workflows/checks.yml',
   '.github/workflows/pages.yml',
+  '.github/workflows/installed-update.yml',
+  'scripts/installed-update.ps1',
   'deploy/.env.example',
   'deploy/Caddyfile',
   'deploy/kude-relay.service',
