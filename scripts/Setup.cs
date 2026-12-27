@@ -62,6 +62,53 @@ public sealed class Setup {
     readonly string source, previous, profile, data, preference, legacyRoot;
     readonly bool external, existingData;
     readonly string[] links;
+    // Use Unicode shell links, including when the system code page cannot represent the chosen folder.
+    [ComImport,Guid("00021401-0000-0000-C000-000000000046")]
+    class ShellLink {}
+    [ComImport,Guid("000214F9-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkW {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder path,int count,IntPtr data,uint flags);
+        void GetIDList(out IntPtr id);
+        void SetIDList(IntPtr id);
+        void GetDescription(IntPtr text,int length);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void GetWorkingDirectory(IntPtr text,int length);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string directory);
+        void GetArguments(IntPtr text,int length);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string arguments);
+        void GetHotkey(out short key);
+        void SetHotkey(short key);
+        void GetShowCmd(out int command);
+        void SetShowCmd(int command);
+        void GetIconLocation(IntPtr text,int length,out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path,int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path,uint reserved);
+        void Resolve(IntPtr window,uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
+    }
+    public static string ShortcutTarget(string file) {
+        Plain(file);
+        var link=(IShellLinkW)new ShellLink();
+        try {
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(file,0);
+            var path=new System.Text.StringBuilder(32768);
+            link.GetPath(path,path.Capacity,IntPtr.Zero,4);
+            if(path.Length==0)throw new IOException(T("无法确认快捷方式的目标。","Could not check shortcut target."));
+            return path.ToString();
+        } finally { Marshal.FinalReleaseComObject(link); }
+    }
+    static void WriteShortcut(string file,string program) {
+        Plain(file);
+        var link=(IShellLinkW)new ShellLink();
+        try {
+            link.SetPath(program);
+            link.SetWorkingDirectory(Path.GetDirectoryName(program));
+            link.SetIconLocation(program,0);
+            link.SetDescription("Kude "+VersionText);
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Save(file,true);
+        } finally { Marshal.FinalReleaseComObject(link); }
+    }
+    public Exception LastInstallError { get; private set; }
     public string InstalledProgram { get; private set; }
     public Setup(string folder,string local,string home,string desktop,string programs,string custom) {
         source=Full(folder);
@@ -160,11 +207,10 @@ public sealed class Setup {
                   && !(File.Exists(preference) && Same(previous,root) && existingData)) {
             throw new IOException(T("请选择空文件夹或现有 Kude 安装目录。","Choose an empty folder or an existing Kude installation."));
         }
-        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
         foreach(string location in links) {
             var link=Path.Combine(location,"Kude.lnk");
             if(!File.Exists(link))continue;
-            string old=shell.CreateShortcut(link).TargetPath;
+            string old=ShortcutTarget(link);
             if(!Within(previous,old)||!String.Equals(Path.GetFileName(old),"Kude.exe",StringComparison.OrdinalIgnoreCase))
                 throw new IOException(T("已有同名快捷方式属于其他应用。","Existing shortcut belongs to another application."));
         }
@@ -179,17 +225,11 @@ public sealed class Setup {
             string link=Path.Combine(location,"Kude.lnk");
             string prior=Path.Combine(location,"\u534f\u4f5c\u5de5\u4f5c\u53f0.lnk");
             if(!File.Exists(link) && File.Exists(prior)){
-                string old=shell.CreateShortcut(prior).TargetPath;
+                string old=ShortcutTarget(prior);
                 if(!String.IsNullOrEmpty(old) && Within(legacyRoot,old) && Path.GetFileName(old)=="AgentWorkspace.exe")
                     File.Move(prior,link);
             }
-            dynamic shortcut=shell.CreateShortcut(link);
-            shortcut.TargetPath=program;
-            shortcut.Arguments="";
-            shortcut.WorkingDirectory=target;
-            shortcut.IconLocation=program+",0";
-            shortcut.Description="Kude "+VersionText;
-            shortcut.Save();
+            WriteShortcut(link,program);
         }
         Record(preference,new { root=root, data=external?Field(preference,"data"):nextData });
         Record(marker,new { version=VersionText });
@@ -254,10 +294,9 @@ public sealed class Setup {
             }
             remove.Add(receipt);
         }
-        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
         foreach(var location in links){
             string link=Path.Combine(location,"Kude.lnk");
-            if(File.Exists(link) && Same(shell.CreateShortcut(link).TargetPath,Path.Combine(previous,VersionText,"Kude.exe")))
+            if(File.Exists(link) && Same(ShortcutTarget(link),Path.Combine(previous,VersionText,"Kude.exe")))
                 File.Delete(link);
         }
         foreach(var file in remove)File.Delete(file);
@@ -327,6 +366,7 @@ public sealed class Setup {
                 window.DialogResult=true;
             } catch(Exception ex) {
                 busy=false;
+                LastInstallError=ex;
                 problem.Text=ex.Message;
                 problem.Visibility=Visibility.Visible;
                 window.IsEnabled=true;

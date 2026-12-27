@@ -4,7 +4,7 @@ import { join, dirname, resolve, relative, isAbsolute } from 'node:path'
 import assert from 'node:assert/strict'
 import { parse } from 'yaml'
 import { marked } from 'marked'
-import { buildSite, siteLinks, pages } from './site.mjs'
+import { buildSite, siteLinks, pages, publishedTag } from './site.mjs'
 import { sources } from './source.mjs'
 import { tools } from '../gateway/tools.mjs'
 
@@ -14,6 +14,10 @@ const lock = JSON.parse(await read('package-lock.json'))
 assert.equal(manifest.license, 'MIT')
 for (const file of ['sdk/LICENSE', 'website/LICENSE.txt'])
   assert.equal(await read('LICENSE'), await read(file))
+const rustVersion = (await read('rust-toolchain.toml')).match(/^channel = "(\d+\.\d+\.\d+)"$/m)?.[1]
+assert.ok(rustVersion, 'rustup requires a channel without the host triple in rust-toolchain.toml')
+for (const f of ['package.json', 'scripts/package.mjs', 'scripts/verify-channel.mjs'])
+  assert.ok((await read(f)).includes('+' + rustVersion + '-x86_64-pc-windows-msvc'), f + ' Rust version')
 assert.equal(manifest.version, lock.version)
 assert.equal(manifest.name, lock.name)
 assert.equal(manifest.name, lock.packages[''].name)
@@ -38,8 +42,14 @@ const homepage = await read('website/index.html')
 for (const file of ['README.md', 'README.en.md', 'website/index.html', 'website/en.html']) {
   const body = await read(file)
   const downloads = '](https://github.com/gloamisland/Kude/releases)'
-  if (file.startsWith('README')) assert.ok(body.includes(downloads), file + ' release link')
-  assert.doesNotMatch(file.startsWith('README') ? body.replace(downloads, '') : body, /(?:\]\(|(?:href|src)=["'])https?:\/\//i, file + ' external link')
+  const home = '](https://gloamisland.github.io/Kude/' + (file === 'README.en.md' ? 'en.html' : '') + ')'
+  if (file.startsWith('README')) {
+    for (const link of [downloads, home]) assert.ok(body.includes(link), file + ' missing ' + link)
+    for (const asset of ['mark.svg', 'island.png']) {
+      assert.ok(body.includes('src="website/assets/' + asset + '"') && sources.includes('website/assets/' + asset))
+    }
+  }
+  assert.doesNotMatch(file.startsWith('README') ? body.replace(downloads, '').replace(home, '') : body, /(?:\]\(|(?:href|src)=["'])https?:\/\//i, file + ' external link')
 }
 const destinations = siteLinks({ repo: 'example/demo', release: true })
 for (const [, key] of homepage.matchAll(/data-target="([^"]+)"/g))
@@ -146,6 +156,7 @@ for (const path of sources) {
     }
     if (path.endsWith('pages.yml')) {
       assert.deepEqual(Object.keys(doc.on), ['workflow_dispatch'])
+      assert.equal(doc.jobs.build.permissions.pages, 'read')
       assert.equal(doc.jobs.deploy.permissions.pages, 'write')
       assert.equal(doc.jobs.deploy.needs, 'build')
     }
@@ -159,6 +170,21 @@ assert.match(
   siteLinks({ repo, release: true }).download,
   /^https:\/\/github.com\/example\/demo\/releases\/download\/v[\d.]+\/Kude-[\d.]+-win-x64-setup.exe$/,
 )
+const stable = 'v' + manifest.version
+const preview = 'preview-' + stable
+const previewLinks = siteLinks({ repo, release: preview })
+const assets = ['download', 'lite', 'relay', 'source', 'checksums'].map((key) => {
+  const url = new URL(previewLinks[key])
+  assert.equal(url.origin, 'https://github.com')
+  assert.ok(url.pathname.startsWith('/' + repo + '/releases/download/' + preview + '/Kude-' + manifest.version + '-'))
+  return { name: url.pathname.split('/').at(-1), state: 'uploaded', size: 10 }
+})
+const candidate = { tag_name: preview, prerelease: true, draft: false, assets }
+assert.equal(publishedTag([candidate]), preview)
+assert.equal(publishedTag([candidate, { ...candidate, tag_name: stable, prerelease: false }]), stable)
+for (const change of [{ draft: true }, { prerelease: false }, { assets: assets.slice(1) }, { tag_name: 'preview-v0.0.0' }])
+  assert.equal(publishedTag([{ ...candidate, ...change }]), undefined)
+assert.throws(() => siteLinks({ repo, release: '../bad' }))
 const root = await mkdtemp(join(tmpdir(), 'workspace-pages-'))
 try {
   await buildSite(root)

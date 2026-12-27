@@ -154,6 +154,30 @@ const plain = (s) =>
     .replace(/\s+/g, ' ')
     .trim()
 
+const downloads = {
+  download: 'win-x64-setup.exe',
+  lite: 'win-x64-lite-setup.exe',
+  relay: 'relay.zip',
+  source: 'source.zip',
+  checksums: 'SHA256SUMS.txt',
+}
+
+const stableTag = 'v' + version
+const previewTag = 'preview-' + stableTag
+const packageName = (type) => 'Kude-' + version + '-' + type
+
+// Only link complete, public releases of this version. Never trust an asset URL from metadata.
+export function publishedTag(releases) {
+  return [stableTag, previewTag].find((tag) =>
+    releases.some((r) =>
+      r.tag_name === tag && r.draft === false && r.prerelease === (tag === previewTag) &&
+      Object.values(downloads).every((type) =>
+        r.assets.some((a) => a.name === packageName(type) && a.state === 'uploaded' && a.size > 0),
+      ),
+    ),
+  )
+}
+
 export function siteLinks({ repo, revision, release = false, local = false } = {}) {
   const links = {
     current: 'guide/current.html',
@@ -178,17 +202,14 @@ export function siteLinks({ repo, revision, release = false, local = false } = {
       links.source = links.repo + '/archive/' + revision + '.zip'
   }
   if (release && (!repo || local)) throw Error('需指定唯一的发行仓库')
-  for (const [key, type] of [
-    ['download', 'win-x64-setup.exe'],
-    ['lite', 'win-x64-lite-setup.exe'],
-    ['relay', 'relay'],
-    ['source', 'source'],
-  ]) {
-    const name = 'Kude-' + version + '-' + type + (type.endsWith('.exe') ? '' : '.zip')
+  const tag = release === true ? stableTag : release
+  if (tag && ![stableTag, previewTag].includes(tag)) throw Error('Unknown release tag')
+  for (const [key, type] of Object.entries(downloads)) {
+    const name = packageName(type)
     if (local) {
       if (!existsSync(join('release', name))) throw Error('请先打包 ' + name)
       links[key] = '../../release/' + name
-    } else if (release) links[key] = links.repo + '/releases/download/v' + version + '/' + name
+    } else if (tag) links[key] = links.repo + '/releases/download/' + tag + '/' + name
   }
   return links
 }
@@ -239,6 +260,16 @@ export async function buildSite(out, opts = {}) {
           .replace('</head>', () => meta.join('\n') + '\n</head>'),
       )
     }
+  }
+  if (opts.baseURL) {
+    const home = escape(new URL(opts.baseURL).href.replace(/\/?$/, '/'))
+    await writeFile(join(out, '404.html'), `<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>404 · Kude</title>
+<style>body{color-scheme:light dark;background:Canvas;color:CanvasText;margin:0;display:grid;min-height:100svh;place-items:center;font:1rem/1.7 system-ui}main{padding:2rem}img{vertical-align:middle;margin-right:.6rem}h1{font-size:clamp(1.5rem,5vw,2.4rem)}a{color:inherit;text-underline-offset:.4em;margin-right:1.5rem}a:hover{color:#db712c}</style>
+<main><strong><img src="${home}assets/mark.svg" width="32" height="32" alt="">Kude</strong>
+<h1>404 · 找不到此页面</h1><p lang="en">We couldn’t find this page.</p>
+<a href="${home}">返回首页</a><a href="${home}en.html" lang="en">Home</a></main></html>`)
   }
   await writeFile(join(out, 'config.js'), 'window.WORKSPACE_LINKS = ' + JSON.stringify(links, null, 2) + '\n')
   for (const asset of ['guide.css', 'guide.js']) await copyFile(join('scripts', asset), join(guide, asset))
@@ -389,6 +420,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     revision: pagesMode ? process.env.GITHUB_SHA : undefined,
     baseURL: pagesMode ? process.env.WORKSPACE_BASE_URL : undefined,
     local,
-    release: pagesMode && process.env.WORKSPACE_RELEASE === 'v' + version,
+    release: pagesMode && process.env.WORKSPACE_RELEASE,
   })
 }

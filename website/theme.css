@@ -1,4 +1,5 @@
 header #theme,
+header a.repository,
 header a.language {
   display: inline-grid;
   place-items: center;
@@ -19,7 +20,8 @@ header a.language {
   text-decoration: none;
   white-space: nowrap;
 }
-header #theme {
+header #theme,
+header a.repository {
   width: 36px;
   padding: 0;
 }
@@ -37,11 +39,11 @@ header #theme svg {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-[data-theme='light'] header :is(#theme, a.language) {
+[data-theme='light'] header :is(#theme, a.language, a.repository) {
   color: #3e3e47;
   border-color: #1616212a;
 }
-header :is(#theme, a.language):hover {
+header :is(#theme, a.language, a.repository):hover {
   background: #8b8b961c;
   border-color: #88889399;
 }
@@ -66,5 +68,36 @@ header a.language svg {
   }
   header a.language {
     padding-inline: 7px;
+  }
+}
+
+header a.repository svg {
+  fill: currentColor;
+  stroke: none;
+  width: 19px;
+  height: 19px;
+}
+header a.repository:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+header .head-end {
+  gap: 9px;
+}
+@media (max-width: 390px) {
+  header .head, header .head-end {
+    gap: 5px;
+  }
+  header .head .brand svg {
+    width: 25px;
+  }
+  header .head nav a {
+    font-size: 13px;
+  }
+  header .head a.language {
+    padding-inline: 6px;
+  }
+  header .search input {
+    padding-inline: 5px;
   }
 }

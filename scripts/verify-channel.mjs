@@ -33,6 +33,7 @@ for (const { file: zip, feed } of editions) {
     // Replace only the download origin in memory. Keep the release ZIP and its signature intact.
     manifest.platforms['windows-x86_64'].url = base + '/' + zip
     const args = [
+      '+1.90.0-x86_64-pc-windows-msvc',
       'test',
       '--release',
       '--locked',

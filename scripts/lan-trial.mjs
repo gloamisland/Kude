@@ -84,9 +84,11 @@ const command = [
   'setlocal DisableDelayedExpansion',
   'set "NODE_OPTIONS="',
   'set "NODE_USE_ENV_PROXY="',
-  'set "NODE_EXTRA_CA_CERTS=%~dp0trial-ca.pem"',
+  'pushd "%~dp0" || exit /b 1',
+  'set "NODE_EXTRA_CA_CERTS=trial-ca.pem"',
   '"%~dp0node.exe" "%~dp0scripts\\lan-guest.mjs"',
   'if errorlevel 1 pause',
+  'popd',
   'endlocal',
   '',
 ].join('\r\n')
@@ -140,8 +142,8 @@ async function makeZip(dir, ticket, ca) {
     await generate('invitation.json', JSON.stringify(ticket))
     await promisify(execFile)(
       join(process.env.SystemRoot, 'System32', 'tar.exe'),
-      ['-a', '-cf', zip, '-C', stage, ...entries],
-      { windowsHide: true, timeout: 120000 },
+      ['-a', '-cf', '../Kude-laptop.zip', ...entries],
+      { cwd: stage, windowsHide: true, timeout: 120000 },
     )
     return zip
   } finally {

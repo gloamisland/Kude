@@ -1830,7 +1830,7 @@ dependencies = [
 
 [[package]]
 name = "kude"
-version = "0.76.1"
+version = "0.76.2"
 dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",

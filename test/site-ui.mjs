@@ -50,6 +50,9 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     await page.goto(
       pathToFileURL(join(home, en ? 'en.html' : 'index.html')).href + '?lang=' + (en ? 'en' : 'zh-CN'),
     )
+    const github = page.locator('header a.repository')
+    assert.equal(await github.getAttribute('href'), 'https://github.com/gloamisland/Kude')
+    assert.ok(await github.locator('svg').isVisible())
     const theme = page.locator('#theme')
     const toggle = page.locator('a.language')
     const mode = () => page.locator('html').getAttribute('data-theme')
@@ -159,6 +162,7 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     )
     await page.locator('main h1').first().waitFor()
     assert.equal(await page.locator('#chapters [aria-current]').count(), 1, slug)
+    assert.ok(await page.locator('header a.repository svg').isVisible(), slug)
     await width(320)
     await width(390)
     await width(1440)
@@ -171,6 +175,7 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
   })
   await open()
   assert.equal(await page.locator('#source-hint').isVisible(), false)
+  assert.equal(await page.locator('header a.repository').getAttribute('href'), 'https://github.com/example/workspace')
   assert.equal(
     await page.locator('meta[property="og:image"]').getAttribute('content'),
     'https://example.org/workspace/assets/social.png',

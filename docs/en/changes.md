@@ -2,7 +2,7 @@
 
 [Install or update](upgrade.md) · [Desktop and Island](desktop.md)
 
-## 0.76.1
+## 0.76.2
 
 Review reminders for your own @mentions when connecting a session. See per-session retrieval status and request a reminder for a single older post. Open the data folder and Windows uninstall settings from Version and updates. Kude now uses the MIT license.
 
