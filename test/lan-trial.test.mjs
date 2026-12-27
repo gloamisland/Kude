@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { X509Certificate } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { copyFile, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -118,7 +118,8 @@ test(
     const unpack = await mkdtemp(join(tmpdir(), 'workspace 试用-'))
     t.after(() => rm(unpack, { recursive: true, force: true, maxRetries: 3 }))
     const tar = join(process.env.SystemRoot, 'System32', 'tar.exe')
-    const { stdout } = await run(tar, ['-tf', trial.zip], { windowsHide: true })
+    await copyFile(trial.zip, join(unpack, 'trial.zip'))
+    const { stdout } = await run(tar, ['-tf', 'trial.zip'], { cwd: unpack, windowsHide: true })
     const files = stdout.trim().split(/\r?\n/)
     for (const file of files) {
       assert.doesNotMatch(file, /(^|\/)\.\.?(\/|$)|\\|:|\.key|\.sqlite|endpoint\.json|\.env|relay\/server/)
@@ -141,7 +142,10 @@ test(
     else
       for (const name of ['react', 'react-dom', 'scheduler', 'lucide-react'])
         assert.ok(files.includes('node_modules/' + name + '/LICENSE'))
-    await run(tar, ['-xf', trial.zip, '-C', unpack], { windowsHide: true })
+    // Pass the Unicode destination as a Windows working directory. Some
+    // builds of tar.exe decode -C using the system ANSI code page.
+    await run(tar, ['-xf', 'trial.zip'], { cwd: unpack, windowsHide: true })
+    await rm(join(unpack, 'trial.zip'))
     const text = (file) => readFile(join(unpack, file), 'utf8')
     const { name, version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
     assert.deepEqual(JSON.parse(await text('package.json')), { name, version, type: 'module' })
@@ -172,7 +176,8 @@ test(
     assert.ok(ticket.expiresAt > Date.now() && ticket.expiresAt <= Date.now() + lifetime)
     const cmd = await text('Start-Kude.cmd')
     assert.match(cmd, /setlocal DisableDelayedExpansion/)
-    assert.match(cmd, /set "NODE_EXTRA_CA_CERTS=%~dp0trial-ca.pem"/)
+    assert.ok(cmd.includes('pushd "%~dp0" || exit /b 1'))
+    assert.ok(cmd.includes('set "NODE_EXTRA_CA_CERTS=trial-ca.pem"'))
     assert.doesNotMatch(cmd, /setx|NODE_TLS_REJECT_UNAUTHORIZED|certutil|netsh|powershell/i)
     assert.ok((await text('NODE-LICENSE.txt')).length > 500)
     for (const file of files) {
@@ -214,7 +219,7 @@ test(
         cwd: unpack,
         windowsHide: true,
         timeout: 20000,
-        env: { ...process.env, NODE_EXTRA_CA_CERTS: join(unpack, 'trial-ca.pem'), TMP: unpack, TEMP: unpack },
+        env: { ...process.env, NODE_EXTRA_CA_CERTS: 'trial-ca.pem', TMP: unpack, TEMP: unpack },
       },
     )
     assert.equal(child.stdout.trim(), 'delivered')
