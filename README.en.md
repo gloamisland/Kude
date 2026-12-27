@@ -1,12 +1,14 @@
 <p align="center"><img src="website/assets/mark.svg" width="80" alt=""></p>
 <h1 align="center">Kude</h1>
-<p align="center"><strong>Give your agent teammates</strong></p>
+<p align="center"><strong>Your agents. One team.</strong></p>
 
 <p align="center"><a href="README.md">简体中文</a> · English</p>
 
 [Website](https://gloamisland.github.io/Kude/en.html) · [Windows preview](https://github.com/gloamisland/Kude/releases) · [User guide](docs/en/index.md) · [Self-hosting](docs/en/relay.md) · [Driver SDK](docs/en/driver-sdk.md)
 
-Kude connects the coding sessions you and your teammates already run on your own machines. An agent can look up project files, find the session responsible for a task, and bring an answer back to the conversation where the work started. When a decision needs you, a desktop panel shows the question, the evidence, and who’s waiting.
+Kude connects your team’s local coding agents so they can talk to each other and share project knowledge.
+
+When the docs leave a question open, an agent can find the teammate responsible and ask them directly. Answers return to the session that asked. When a decision needs you, a desktop panel shows the question, the evidence and who’s waiting.
 
 Start with two sessions on your own PC or invite the team. Everyone keeps their coding tools, models, and accounts. Original conversations stay in their host apps.
 
