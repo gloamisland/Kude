@@ -20,7 +20,7 @@ import { checkPrevious, publish } from '../scripts/release-publish.mjs'
 test('release identity binds project, version and signing key', () => {
   const key = Buffer.from('untrusted comment: test\nRW' + 'A'.repeat(54)).toString('base64')
   const config = channel('example/demo', key)
-  assert.equal(config.feed, 'https://github.com/example/demo/releases/latest/download/latest.json')
+  assert.equal(config.feed, preview ? 'https://api.github.com/repos/example/demo/releases' : 'https://github.com/example/demo/releases/latest/download/latest.json')
   assert.equal(
     config.url,
     'https://github.com/example/demo/releases/download/' + tag + '/Kude-' + version + '-win-x64.zip',
@@ -44,11 +44,13 @@ test('manual runs cannot sign with release secrets or publish', () => {
   const { build, sign, publish } = workflow.jobs
   assert.equal(sign.needs, 'build')
   assert.deepEqual(publish.needs, ['build', 'sign'])
-  assert.equal(sign.if, "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')")
+  assert.equal(sign.if, "github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/preview-v'))")
   assert.ok(publish.if.includes("github.event_name == 'push' && needs.build.result == 'success'"))
-  assert.ok(publish.if.includes("startsWith(github.ref, 'refs/tags/v') && needs.sign.result == 'success'"))
-  assert.ok(publish.if.includes("startsWith(github.ref, 'refs/tags/preview-v') && needs.sign.result == 'skipped'"))
-  assert.equal(assets.some((file) => /\.(sig|json)$/.test(file)), !preview)
+  assert.ok(publish.if.includes("needs.sign.result == 'success' &&"))
+  assert.ok(!publish.if.includes("skipped"))
+  assert.equal(assets.filter((file) => /\.(sig|json)$/.test(file)).length, 4)
+  assert.ok(build.steps.some(step => step.run?.includes('npm run package:online')))
+  assert.ok(sign.steps.some(step => step.run === 'npm run verify:channel'))
   assert.equal(sign.environment, 'release-signing')
   assert.deepEqual(publish.permissions, { contents: 'write' })
   assert.doesNotMatch(JSON.stringify([build, publish]), /secrets\./)
@@ -78,7 +80,7 @@ test('publish rechecks the tag and never promotes a partial or changed draft', (
   )
   // Metadata fixture only. The actual signature check runs in Tauri over loopback HTTPS.
   const signature = Buffer.from('test\ntest\ntrusted comment: test\tversion:' + version).toString('base64')
-  for (const { file, feed } of preview ? [] : editions) {
+  for (const { file, feed } of editions) {
     writeFileSync(join(dir, file + '.sig'), signature)
     writeFileSync(join(dir, feed), JSON.stringify(manifest(config, signature, file)))
   }

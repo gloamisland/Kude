@@ -27,7 +27,7 @@ export const editions = [
 ]
 const sums = base + 'SHA256SUMS.txt'
 const unsigned = [...archives, sums]
-export const assets = preview ? unsigned : [...unsigned, ...editions.flatMap(({ file, feed }) => [file + '.sig', feed])]
+export const assets = [...unsigned, ...editions.flatMap(({ file, feed }) => [file + '.sig', feed])]
 export const digest = (file) => createHash('sha256').update(readFileSync(file)).digest('hex')
 
 export function channel(repo, key) {
@@ -40,7 +40,7 @@ export function channel(repo, key) {
   return {
     publicKey,
     keyId: createHash('sha256').update(decoded.trim().split('\n').at(-1)).digest('hex'),
-    feed: root + '/latest/download/latest.json',
+    feed: preview ? 'https://api.github.com/repos/' + repo + '/releases' : root + '/latest/download/latest.json',
     url: root + '/download/' + tag + '/' + zip,
   }
 }
@@ -48,9 +48,7 @@ export function channel(repo, key) {
 export function settings() {
   const repo = process.env.GITHUB_REPOSITORY
   assert.match(repo, /^[\w-]+\/[\w-][\w.-]*$/)
-  const config = preview
-    ? { feed: 'https://github.com/' + repo + '/releases/latest/download/latest.json' }
-    : channel(repo, process.env.WORKSPACE_UPDATE_PUBKEY)
+  const config = channel(repo, process.env.WORKSPACE_UPDATE_PUBKEY)
   assert.equal(process.env.WORKSPACE_UPDATE_URL, config.feed, 'Unexpected feed')
   assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)
   assert.ok(version !== '0.0.0' && version.split('.').every((v) => Number(v) <= 0xffffffff))
@@ -85,9 +83,7 @@ function stage() {
   const config = settings()
   const binary = readFileSync(join('release', zip.slice(0, -4), 'Kude.exe'))
   assert.ok(
-    preview
-      ? !binary.includes(config.feed)
-      : binary.includes(config.feed) && binary.includes(config.publicKey),
+    binary.includes(config.feed) && binary.includes(config.publicKey),
     'No matching channel in Kude.exe',
   )
   mkdirSync('artifacts', { recursive: true })
@@ -113,7 +109,6 @@ export function manifest(config, signature, file = zip) {
 
 export function validate(dir = folder, config = settings()) {
   checkFiles(dir, assets)
-  if (preview) return
   const manifests = editions.map(({ file, feed }) => {
     const expected = manifest(config, read(join(dir, file + '.sig')), file)
     assert.deepEqual(json(join(dir, feed)), expected, 'Unexpected update metadata for ' + file)
@@ -134,7 +129,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       checkFiles(folder, unsigned)
       break
     case 'seal': {
-      assert.ok(!preview, 'Manual previews never publish update feeds')
       for (const { file, feed } of editions) {
         const data = manifest(settings(), read(join(folder, file + '.sig')), file)
         writeFileSync(join(folder, feed), JSON.stringify(data, null, 2) + '\n', { flag: 'wx' })

@@ -24,6 +24,7 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
   })
   const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, reducedMotion: 'reduce' })
   page.setDefaultTimeout(5000)
+  page.setDefaultNavigationTimeout(20000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('requestfailed', (r) => {

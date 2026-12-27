@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  WORKSPACE_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+  WORKSPACE_UPDATE_URL: ${{ startsWith(github.ref, 'refs/tags/preview-v') && format('https://api.github.com/repos/{0}/releases', github.repository) || format('https://github.com/{0}/releases/latest/download/latest.json', github.repository) }}
   WORKSPACE_UPDATE_PUBKEY: ${{ vars.KUDE_UPDATE_PUBLIC_KEY }}
 
 jobs:
@@ -47,13 +47,7 @@ jobs:
       - name: Build and check the release archives
         if: github.event_name == 'push'
         run: |
-          if ($env:GITHUB_REF_NAME -like 'preview-v*') {
-            $env:WORKSPACE_UPDATE_URL = $null
-            $env:WORKSPACE_UPDATE_PUBKEY = $null
-            npm run package
-          } else {
-            npm run package:online
-          }
+          npm run package:online
           if ($LASTEXITCODE) { throw 'Package failed' }
           npm run verify:release -- --try
       - name: Check both packaged renderers and idle handoff without a debug port
@@ -76,7 +70,7 @@ jobs:
 
   sign:
     needs: build
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/preview-v'))
     runs-on: windows-latest
     timeout-minutes: 45
     environment: release-signing
@@ -119,8 +113,7 @@ jobs:
     needs: [build, sign]
     if: >-
       !cancelled() && github.event_name == 'push' && needs.build.result == 'success' &&
-      ((startsWith(github.ref, 'refs/tags/preview-v') && needs.sign.result == 'skipped') ||
-       (startsWith(github.ref, 'refs/tags/v') && needs.sign.result == 'success'))
+      needs.sign.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/preview-v'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -134,7 +127,7 @@ jobs:
           node-version: '24'
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
-          name: ${{ startsWith(github.ref, 'refs/tags/preview-v') && 'unsigned' || 'verified' }}-${{ github.run_attempt }}
+          name: verified-${{ github.run_attempt }}
           path: artifacts/channel
       - name: Verify the draft assets before making the release public
         env:

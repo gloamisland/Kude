@@ -107,6 +107,9 @@ export function UpdateNotice({ floating = false, settings = false, projectId, on
       )}
     </>
   )
+  const manual = desktop.installed
+    ? '请安装支持在线更新的新版 Kude。'
+    : '当前运行的是便携版。运行安装程序后即可接收在线更新。'
   const checking = desktop.phase === 'checking'
   const downloading = desktop.phase === 'downloading'
   const check = !pending && desktop.version && desktop.onlineUpdates && (
@@ -148,9 +151,25 @@ export function UpdateNotice({ floating = false, settings = false, projectId, on
           {details}
           {check}
           {!version && !desktop.updateError && !desktop.onlineUpdates && (
-            <p>{desktop.version ? '此版本未启用在线更新。' : '请在桌面端管理版本。'}</p>
+            <p>{desktop.version ? manual : '请在桌面端管理版本。'}</p>
           )}
         </div>
+        {desktop.onlineUpdates && desktop.track && (
+          <section className="installationOptions">
+            <div className="row">
+              <div className="grow">
+                <b>更新通道 · {desktop.track === 'stable' ? '稳定版' : '预览版'}</b>
+                <p>{desktop.track === 'stable'
+                  ? '仅接收版本号更高的稳定版，当前版本可以继续使用。'
+                  : '自动检查并下载预览版，验证签名后由你确认重启。'}</p>
+              </div>
+              <button type="button" className="btn sm" data-desktop-action="switch-track"
+                disabled={checking || downloading || !!pending || desktop.phase === 'applying'}>
+                {desktop.track === 'preview' ? '切换到稳定版' : '切换到预览版'}
+              </button>
+            </div>
+          </section>
+        )}
         {desktop.version && <Installation installed={desktop.installed} />}
       </div>
     )
@@ -180,7 +199,7 @@ export function UpdateNotice({ floating = false, settings = false, projectId, on
           </button>
         </div>
         {details}
-        {!pending && !desktop.updateError && !desktop.onlineUpdates && <p>此版本未启用在线更新。</p>}
+        {!pending && !desktop.updateError && !desktop.onlineUpdates && <p>{manual}</p>}
         {!pending && check}
       </section>
     </div>

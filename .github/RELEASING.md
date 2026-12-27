@@ -5,8 +5,8 @@ Run **Release Kude → Run workflow** for a private rehearsal. On Windows x64 wi
 ## Before the first public tag
 
 1. Verify the MIT license in the root and SDK packages. Confirm the public repository name, security contact and default branch. Protect the default branch, release tags and changes to the workflow, installer, lockfiles and signing scripts. Require review before merges and limit release tag creation to maintainers.
-2. For stable releases only, run `npm exec -- tauri signer generate -w <private-path-outside-repository>` on a trusted computer. Use a strong password at the prompt. Keep an encrypted offline backup of the key and password separately. Never put the private key in a commit, artifact or terminal transcript.
-3. For stable releases only, set the repository Actions variable `KUDE_UPDATE_PUBLIC_KEY` to the single line in the generated public key file. In the **release-signing** environment restrict deployments to protected release tags, require review where available, and add environment secrets `TAURI_SIGNING_PRIVATE_KEY` (file contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Avoid repository-wide secrets. The update signature covers the ZIP and version. Windows Authenticode signing requires a separate certificate.
+2. Before the first signed release, run `npm exec -- tauri signer generate -w <private-path-outside-repository>` on a trusted computer. Use a strong password at the prompt. Keep an encrypted offline backup of the key and password separately. Never put the private key in a commit, artifact or terminal transcript.
+3. Before the first signed release, set the repository Actions variable `KUDE_UPDATE_PUBLIC_KEY` to the single line in the generated public key file. In the **release-signing** environment restrict deployments to protected release tags, require review where available, and add environment secrets `TAURI_SIGNING_PRIVATE_KEY` (file contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Avoid repository-wide secrets. The update signature covers the ZIP and version. Windows Authenticode signing requires a separate certificate.
 4. Pick a higher three-part version than any previous local or public distribution. Align npm, Cargo, Tauri, website, changelog, READMEs and guides. Run **Verify Kude** and rehearse from the reviewed commit. A portable or offline client must run the first online installer once.
 
 ## Windows desktop checks
@@ -17,7 +17,7 @@ Before tagging, build the same revision on a Windows desktop with WebView2. Run 
 
 ## Choose a channel
 
-Use a protected `preview-vX.Y.Z` tag for a manual-update GitHub prerelease. It ships seven archives/installers and SHA-256 checksums, skips the signing environment and never publishes update manifests or replaces Latest. Stable clients only follow `vX.Y.Z` releases. Use a higher, distinct version for the next stable build. A previously installed directory cannot be replaced with a different build of the same version.
+Use a protected `preview-vX.Y.Z` tag for a signed GitHub prerelease. Both tracks require the release-signing environment and signed, version-bound ZIPs for each edition. Preview clients discover published prereleases via the repository releases API. Never mark a prerelease as Latest. Stable clients only follow `vX.Y.Z` releases. Use a higher, distinct version for the next stable build. A previously installed directory cannot be replaced with a different build of the same version.
 
 ## Publish and verify
 

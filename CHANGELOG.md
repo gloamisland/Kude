@@ -1,5 +1,9 @@
 # 更新记录
 
+## 0.76.3
+
+Installed previews now check for signed updates, verify the version and archive, and restart on confirmation. A stable-only track is available.
+
 ## 0.76.2
 
 接入时可选择提醒会话查收你发出的 @。空间帖子按会话显示查收情况，可以单独提醒一条旧消息。应用设置增加数据文件夹和系统卸载入口。Kude 采用 MIT 许可证。

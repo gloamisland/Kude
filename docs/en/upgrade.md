@@ -1,8 +1,8 @@
-# Install or update Kude 0.76.2
+# Install or update Kude 0.76.3
 
 ## Windows x64 preview
 
-Run `Kude-0.76.2-win-x64-setup.exe` directly. The full edition includes Node.js. To use Node.js 24+ on PATH, choose `Kude-0.76.2-win-x64-lite-setup.exe` instead. Lite checks for SQLite support at launch. Keep a compatible Node.js installation on PATH. Each edition downloads its own updates. Both require WebView2. Install Git separately for project knowledge.
+Run `Kude-0.76.3-win-x64-setup.exe` directly. The full edition includes Node.js. To use Node.js 24+ on PATH, choose `Kude-0.76.3-win-x64-lite-setup.exe` instead. Lite checks for SQLite support at launch. Keep a compatible Node.js installation on PATH. Each edition downloads its own updates. Both require WebView2. Install Git separately for project knowledge.
 
 The installer defaults to `%LOCALAPPDATA%\Programs\Kude` for your Windows account. Choose **Browse** or enter the full path to an empty, writable folder on a fixed local drive. Online updates reuse that location. To switch folders, run the new installer again. Your shortcuts will point to the new build. Previous versions remain on disk. The installer uses the Windows .NET Framework.
 
@@ -25,11 +25,13 @@ Sign in to each coding tool separately. Start with [two existing sessions](quick
 
 ## Update without losing work
 
-The preview doesn’t check online by default. Run the new installer or launch the new portable executable. Save drafts and finish active operations before handoff. Installation directories are versioned. The new app takes over when the previous version is idle.
+Save drafts and finish active operations before handoff. Installation directories are versioned. The new app takes over when the previous version is idle.
 
 Installed builds with online updates enabled check GitHub Releases shortly after launch and every six hours. To check manually, choose **应用设置 → 版本与更新 → 检查更新**. Kude verifies the package signature and version before offering **重启更新**. Failed downloads or verification leave the current installation in place. Updates bypass the team relay.
 
-If settings show **此版本未启用在线更新**, install a newer update-enabled release once using the corresponding installer. Running `Kude.exe` directly from an extracted archive keeps it portable and requires manual updates.
+Install once if upgrading from 0.76.2 or earlier. Installed previews check after five seconds and every six hours. In 应用设置 → 版本与更新 you can also check immediately or switch to newer stable releases only.
+
+Kude downloads the ZIP for your edition and verifies its signature and version. Choose 重启更新 to verify again, install in place and restart, or 暂不更新 to defer. Portable copies still require manual updates.
 
 ## Migrating from 0.65.0 or earlier
 

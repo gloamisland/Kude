@@ -1,12 +1,13 @@
 [package]
 license = "MIT"
 name = "kude"
-version = "0.76.2"
+version = "0.76.3"
 edition = "2021"
 rust-version = "1.90"
 publish = false
 
 [dependencies]
+reqwest = { version = "0.13", default-features = false, optional = true }
 tauri = { version = "=2.12.4", features = ["tray-icon", "custom-protocol"] }
 tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls", "system-proxy"], optional = true }
 tempfile = { version = "3", optional = true }
@@ -19,13 +20,12 @@ webview2-com = "0.39"
 windows = {version="0.62", features=["Win32_UI_Input_KeyboardAndMouse","Win32_Foundation","Win32_UI_WindowsAndMessaging","Win32_UI_Shell","Win32_UI_Shell_Common","Win32_System_Com","Win32_System_SystemServices","Win32_System_Threading","Win32_System_JobObjects","Win32_Graphics_Gdi","Win32_Graphics_Dwm","Win32_Security","Win32_System_Memory"]}
 [dev-dependencies]
 tauri = { version = "=2.12.4", features = ["test"] }
-reqwest = { version = "0.13", default-features = false }
 
 [build-dependencies]
 tauri-build = "=2.7.3"
 
 [features]
-online-updates = ["dep:tauri-plugin-updater", "dep:tempfile"]
+online-updates = ["dep:reqwest", "dep:tauri-plugin-updater", "dep:tempfile"]
 
 [profile.release]
 strip = true

@@ -7,6 +7,7 @@ const desktop = () => {
     version: d.workspaceVersion,
     installed: d.appInstalled === 'true',
     lite: d.liteEdition === 'true',
+    track: d.updateTrack,
     onlineUpdates: d.onlineUpdates === 'true',
     phase: d.updatePhase || '',
     percent: Number(d.updatePercent || 0),
