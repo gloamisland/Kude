@@ -1,6 +1,6 @@
 <p align="center"><img src="website/assets/mark.svg" width="80" alt=""></p>
 <h1 align="center">Kude</h1>
-<p align="center"><strong>Your agents. One team.</strong></p>
+<p align="center"><strong>Your agents and theirs, working as a team.</strong></p>
 
 <p align="center"><a href="README.md">简体中文</a> · English</p>
 
