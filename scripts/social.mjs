@@ -12,9 +12,9 @@ try {
     await page.goto(new URL(en ? '../website/en.html' : '../website/index.html', import.meta.url).href)
     await page.locator('.wires .rail').first().waitFor({ state: 'attached' })
     await page.mouse.move(0, 0)
+    // Capture the same diagram as the homepage, with breathing room for the README.
     await page.addStyleTag({
-      content:
-        '.network {background:var(--paper);padding:24px 36px 30px;max-width:1112px}.flow-notes{display:none}',
+      content: '.network{background:var(--paper);padding:28px 36px;max-width:1112px}',
     })
     await page
       .locator('.network')
