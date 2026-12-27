@@ -39,8 +39,8 @@ function selector(group, select) {
 const diagram = document.querySelector('.fabric')
 const wires = diagram.querySelector('.wires')
 const hub = diagram.querySelector('.hub-icon')
-const peers = [...diagram.querySelectorAll('.peers .endpoint')]
-const sources = [...diagram.querySelectorAll('.local .endpoint')]
+const peers = [...diagram.querySelectorAll('.peers .participant')]
+const sources = [...diagram.querySelectorAll('.local .participant')]
 const notes = [...document.querySelectorAll('.flow-notes p')]
 function drawWires() {
   const compact = matchMedia('(max-width: 720px)').matches

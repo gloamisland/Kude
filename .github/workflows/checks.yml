@@ -7,7 +7,37 @@ on:
 permissions:
   contents: read
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs: ${{ steps.diff.outputs.docs }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        name: Check the full diff against the PR base or previous main
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { execFileSync } from 'node:child_process'
+          import { appendFileSync } from 'node:fs'
+          const base = process.env.BASE || ''
+          let docs = false
+          if (/^[a-f0-9]{40}$/.test(base) && !/^0+$/.test(base)) {
+            // Include both sides of renames. No API pagination or paths-filter limit.
+            const changed = execFileSync('git', ['diff', '--no-renames', '--name-only', '-z', base, 'HEAD'], { encoding: 'utf8' })
+              .split('\0').filter(Boolean)
+            docs = changed.length > 0 && changed.every(name =>
+              /^(?:website\/|docs\/|README(?:\.en)?\.md$|CONTRIBUTING(?:\.en)?\.md$|CHANGELOG\.md$|\.github\/RELEASING\.md$|scripts\/social\.mjs$|test\/site-ui\.mjs$)/.test(name))
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, 'docs=' + docs + '\n')
+          NODE
   source:
+    needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -18,9 +48,13 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci --omit=dev --ignore-scripts
+        if: needs.scope.outputs.docs != 'true'
       - run: npm run try
+        if: needs.scope.outputs.docs != 'true'
       - run: npm run package:relay
+        if: needs.scope.outputs.docs != 'true'
       - name: Test the independent Linux package
+        if: needs.scope.outputs.docs != 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/relay"
           tar -xzf release/standalone/*-relay.tar.gz -C "$RUNNER_TEMP/relay" --strip-components=1
@@ -32,7 +66,10 @@ jobs:
       - run: node scripts/prepare-repo.mjs
       - run: npm run site
       - run: npm run build
+        if: needs.scope.outputs.docs != 'true'
   windows-tests:
+    needs: scope
+    if: needs.scope.outputs.docs != 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -46,6 +83,8 @@ jobs:
       - run: npm test
       - run: npm run smoke:tls
   interface:
+    needs: scope
+    if: needs.scope.outputs.docs != 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -65,8 +104,21 @@ jobs:
       - run: npm run smoke:live
       - run: npm run smoke:picker
       - run: node --test test/plugin-directory-ui.mjs test/workspace-update-ui.mjs
+  website:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
       - run: npm run smoke:site
   native-tests:
+    needs: scope
+    if: needs.scope.outputs.docs != 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -82,6 +134,8 @@ jobs:
       - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml
       - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --features online-updates
   windows-package:
+    needs: scope
+    if: needs.scope.outputs.docs != 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -120,12 +174,21 @@ jobs:
           retention-days: 7
 
   desktop:
-    needs: [windows-tests, interface, native-tests, windows-package]
+    needs: [scope, website, windows-tests, interface, native-tests, windows-package]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require every Windows job to succeed
+      - name: Require site checks and the expected desktop checks
         env:
-          RESULTS: ${{ join(needs.*.result, ',') }}
-        run: test "$RESULTS" = "success,success,success,success"
+          SCOPE: ${{ needs.scope.result }}
+          SITE: ${{ needs.website.result }}
+          DOCS: ${{ needs.scope.outputs.docs }}
+          RESULTS: ${{ needs.windows-tests.result }},${{ needs.interface.result }},${{ needs.native-tests.result }},${{ needs.windows-package.result }}
+        run: |
+          test "$SCOPE" = success && test "$SITE" = success || exit 1
+          case "$DOCS" in
+            true) test "$RESULTS" = skipped,skipped,skipped,skipped ;;
+            false) test "$RESULTS" = success,success,success,success ;;
+            *) exit 1 ;;
+          esac

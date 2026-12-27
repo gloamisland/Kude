@@ -2,10 +2,6 @@
 
 [Install or update](upgrade.md) · [Desktop and Island](desktop.md)
 
-## 0.76.5
-
-The website and bundled guide now show how local agents on two computers share a project. Select a workflow to follow a question, look up shared knowledge or request a decision.
-
 ## 0.76.4
 
 Turn a single mention into a direct question before sending, including its attachment. Existing private drafts stay intact. After posting, choose **单独提问** to start a separate question. When delegating a question, you can reuse your draft text without forwarding its attachment.

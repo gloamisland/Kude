@@ -70,18 +70,28 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
       (await page.locator('.sessions .endpoint').allInnerTexts()).map((label) => label.trim()),
       Array(4).fill(en ? 'Local agent' : '本地 Agent'),
     )
-    assert.equal(await page.locator('.endpoint use[href="#local-agent"]').count(), 4)
+    assert.equal(await page.locator('.participant use[href="#local-agent"]').count(), 4)
+    const labels = await page.locator('.participant .source-label').allInnerTexts()
+    assert.equal(new Set(labels.map((label) => label.trim())).size, 4)
     assert.equal(await page.locator('.sessions').count(), 2)
-    assert.equal(await page.locator('.local .endpoint').count(), 2)
-    assert.equal(await page.locator('.peers .endpoint').count(), 2)
+    assert.equal(await page.locator('.local .participant').count(), 2)
+    assert.equal(await page.locator('.peers .participant').count(), 2)
     const paths = page.locator('.destinations button')
     for (const w of [320, 720, 721, 1440]) {
       await width(w)
+      if (w > 720) {
+        for (const side of ['local', 'peers']) {
+          const [upper, lower] = await page.locator('.' + side + ' .participant').evaluateAll((nodes) =>
+            nodes.map((node) => node.getBoundingClientRect().toJSON()),
+          )
+          assert.ok(lower.top - upper.bottom >= 50)
+        }
+      }
       await page.locator('.wires .rail').first().waitFor({ state: 'attached' })
       assert.equal(await page.locator('.wires .rail').count(), 4)
       await page.waitForFunction(() => {
         const vertical = matchMedia('(max-width: 720px)').matches
-        const nodes = document.querySelectorAll('.peers .endpoint')
+        const nodes = document.querySelectorAll('.peers .participant')
         return [...document.querySelectorAll('.wires .to-team.rail')].every((path, i) => {
           const line = path.getBoundingClientRect(),
             button = nodes[i].getBoundingClientRect()

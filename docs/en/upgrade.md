@@ -1,8 +1,8 @@
-# Install or update Kude 0.76.5
+# Install or update Kude 0.76.4
 
 ## Windows x64 preview
 
-Run `Kude-0.76.5-win-x64-setup.exe` directly. The full edition includes Node.js. To use Node.js 24+ on PATH, choose `Kude-0.76.5-win-x64-lite-setup.exe` instead. Lite checks for SQLite support at launch. Keep a compatible Node.js installation on PATH. Each edition downloads its own updates. Both require WebView2. Install Git separately for project knowledge.
+Run `Kude-0.76.4-win-x64-setup.exe` directly. The full edition includes Node.js. To use Node.js 24+ on PATH, choose `Kude-0.76.4-win-x64-lite-setup.exe` instead. Lite checks for SQLite support at launch. Keep a compatible Node.js installation on PATH. Each edition downloads its own updates. Both require WebView2. Install Git separately for project knowledge.
 
 The installer defaults to `%LOCALAPPDATA%\Programs\Kude` for your Windows account. Choose **Browse** or enter the full path to an empty, writable folder on a fixed local drive. Online updates reuse that location. To switch folders, run the new installer again. Your shortcuts will point to the new build. Previous versions remain on disk. The installer uses the Windows .NET Framework.
 
