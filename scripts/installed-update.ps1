@@ -7,7 +7,7 @@ if ($env:KUDE_RUNNER -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or
     throw 'A clean GitHub-hosted Windows runner is required.'
 }
 
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
 $old = '0.76.3'
 $base = Join-Path $env:RUNNER_TEMP 'Kude Installed'
 $downloads = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'KudeDownloads')
@@ -61,7 +61,18 @@ function Wait-KudeButton($process, $pattern, $seconds) {
 
 function Invoke-KudeButton($button) {
     $button.SetFocus()
-    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    # A WebView2 popover trigger may expose ExpandCollapse instead of Invoke.
+    # Use normal keyboard activation only after this exact button has focus.
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        Start-Sleep -Milliseconds 100
+        $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+        if ($focused -and [System.Windows.Automation.Automation]::Compare($focused, $button)) {
+            Write-Host "Activating $($button.Current.Name)"
+            [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+            return
+        }
+    }
+    throw "Could not focus $($button.Current.Name)"
 }
 
 Assert-KudeInstall $old
