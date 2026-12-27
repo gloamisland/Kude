@@ -32,7 +32,7 @@ import {
 } from './kit'
 import './nativeSessions.css'
 import { Citation } from './Citation'
-import { AcceptQuestion, recipientSnapshot, RecipientCheck } from './QuestionState'
+import { AcceptQuestion, recipientSnapshot, RecipientCheck, replyDraftKey } from './QuestionState'
 import { citeVersion } from '../gateway/citation.mjs'
 import { SpacePicker } from './SpacePicker'
 import { plugins as allPlugins, pluginForAgent } from '../gateway/plugins.mjs'
@@ -1531,7 +1531,7 @@ export { delegationIssue }
 
 export function DelegateAsk({ initial, back } = {}) {
   const hostName = useHostName()
-  const { actor, agents, modal, spaces, space, busy, offline, run, go, close, clearError } = useApp()
+  const { actor, agents, modal, spaces, space, busy, offline, run, go, close, clearError, session } = useApp()
   const [from, setFrom] = useState(initial?.id ?? modal.id)
   const a = actor[from]
   const current = a?.automatic
@@ -1539,8 +1539,7 @@ export function DelegateAsk({ initial, back } = {}) {
   const [scope, setScope] = useState(
     initial?.spaceId || modal.spaceId || (a?.spaceIds.includes(space?.id) ? space.id : a?.spaceIds[0]),
   )
-  // A personal draft and its files stay in the composer. Only carry over
-  // the recipient snapshot so the user can review a fresh delegation.
+  // Keep private content out of modal navigation and the initial delegation.
   const [target, select] = useState(initial?.recipient ?? modal.recipient ?? null)
   const [body, write] = useState('')
   const [review, setReview] = useState(null)
@@ -1555,6 +1554,17 @@ export function DelegateAsk({ initial, back } = {}) {
   )
   const to = peers.find((b) => b.id === target?.id)
   const changed = target && JSON.stringify(target) !== JSON.stringify(recipientSnapshot(to))
+  const [copiedDraft, setCopiedDraft] = useState(false)
+  const draftKey =
+    modal.recipient && scope === modal.spaceId && to?.id === modal.recipient.id && !changed
+      ? replyDraftKey(scope, to.id)
+      : null
+  const personalText =
+    draftKey &&
+    !session.sendAttempts.has(draftKey) &&
+    JSON.stringify(session.audiences.get(draftKey)) === JSON.stringify(target)
+      ? session.drafts.get(draftKey)?.trim()
+      : ''
   const issue = delegationIssue(a)
   const stale = review && (review.version !== a?.participationVersion || review.session !== current?.session)
   const blocked =
@@ -1565,6 +1575,7 @@ export function DelegateAsk({ initial, back } = {}) {
     clearError()
   }
   const reset = () => {
+    setCopiedDraft(false)
     write('')
     choose('')
   }
@@ -1614,9 +1625,6 @@ export function DelegateAsk({ initial, back } = {}) {
           </>
         ) : (
           <>
-            {modal.recipient && (
-              <p className="hint">在这里单独写下要问的内容。原来的草稿和附件不会交给会话。</p>
-            )}
             <Field label="提问方">
               <select
                 value={from}
@@ -1652,7 +1660,14 @@ export function DelegateAsk({ initial, back } = {}) {
               </select>
             </Field>
             <Field label="收件会话">
-              <select value={to?.id || ''} onChange={(e) => choose(e.target.value)}>
+              <select
+                value={to?.id || ''}
+                onChange={(e) => {
+                  if (copiedDraft) write('')
+                  setCopiedDraft(false)
+                  choose(e.target.value)
+                }}
+              >
                 <option value="">{peers.length ? '请选择一条会话' : '当前空间暂无其他会话'}</option>
                 {peers.map((b) => (
                   <option key={b.id} value={b.id} data-detail={b.role || ''}>
@@ -1682,10 +1697,30 @@ export function DelegateAsk({ initial, back } = {}) {
                 onChange={(e) => write(e.target.value)}
               />
             </Field>
+            {personalText && !body && (
+              <div className="row wrap hint">
+                {personalText.length <= 2000 ? (
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      setCopiedDraft(true)
+                      write(personalText)
+                    }}
+                  >
+                    复制定向草稿正文
+                  </button>
+                ) : (
+                  '定向草稿超过 2000 字，请简述问题。'
+                )}
+                <span>原草稿保留，附件不会带入。</span>
+              </div>
+            )}
             <p className="hint">
               {issue || (
                 <>
-                  答复回到「<bdi>{a.name}</bdi>」。切换提问方或空间会清空输入。
+                  答复回到「<bdi>{a.name}</bdi>」。
+                  {copiedDraft ? '切换会话或空间会清空复制的内容。' : '切换提问方或空间会清空输入。'}
                 </>
               )}
             </p>

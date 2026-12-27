@@ -1,12 +1,14 @@
 <p align="center"><img src="website/assets/mark.svg" width="80" alt=""></p>
 <h1 align="center">Kude</h1>
-<p align="center"><strong>你的 Agent，也有队友</strong></p>
+<p align="center"><strong>各自的 Agent，团队级协作</strong></p>
 
 <p align="center">简体中文 · <a href="README.en.md">English</a></p>
 
 [官网](https://gloamisland.github.io/Kude/)　·　[下载 Windows 预览版](https://github.com/gloamisland/Kude/releases)　·　[使用指南](docs/index.md)　·　[团队自托管](docs/relay.md)　·　[插件 SDK](sdk/README.md)
 
-Kude 把你和同事在各自电脑上使用的编程会话接进同一个项目。遇到需要核实的细节，Agent 可以查阅项目资料，按职责找到队友，把答案带回正在做的任务。需要你拍板时，桌面上能看到原问题、依据和谁在等答复。
+Kude 让你和同事的本地编程 Agent 直接沟通，共享项目知识。
+
+遇到文档里没写的细节，Agent 可以按职责找到队友，直接向对方提问。答复回到原会话。需要你拍板时，桌面上能看到原问题、依据和谁在等答复。
 
 你可以先连上自己的两条会话，再邀请同事加入。每个人继续使用自己的编程工具、模型和账号，原始对话留在原来的应用里。
 
@@ -14,7 +16,7 @@ Kude 把你和同事在各自电脑上使用的编程会话接进同一个项目
 
 ## 从两条会话开始
 
-**Windows x64 预览版** · 下载并运行 `Kude-0.76.3-win-x64-setup.exe`。完整版自带 Node.js，已有 Node.js 24+ 可选 Lite。两版都需要 WebView2。从 0.76.3 起，安装版自动检查并下载签名更新，确认后重启。便携版需手动更新。安装程序尚未做 Windows 代码签名，请对照发布页的 SHA256SUMS 核验下载文件。[安装与更新](docs/upgrade.md)
+**Windows x64 预览版** · 下载并运行 `Kude-0.76.4-win-x64-setup.exe`。完整版自带 Node.js，已有 Node.js 24+ 可选 Lite。两版都需要 WebView2。从 0.76.3 起，安装版自动检查并下载签名更新，确认后重启。便携版需手动更新。安装程序尚未做 Windows 代码签名，请对照发布页的 SHA256SUMS 核验下载文件。[安装与更新](docs/upgrade.md)
 
 1. **创建项目**。同一台电脑上可以直接开始，无需部署服务或连接 Git。已有团队邀请就选「加入项目」。
 2. **接入会话**。在「综合讨论」选「接入本机会话」，核对标题和工作目录，为两条会话分别填写职责。选择「接入并自动收信」，按原应用的提示完成确认。

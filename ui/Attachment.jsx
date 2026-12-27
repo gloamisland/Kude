@@ -123,7 +123,24 @@ export function useMessageDraft(id, review, audience, redraw) {
     if (session.files.get(id) === file) session.files.delete(id)
     set((current) => (current.trim() === body ? '' : current))
   }
-  return { upload, draft, file, reading, set, sent, bindings, preview }
+  // Narrow one unsent space draft to its selected session. Never merge two
+  // drafts or move a message whose previous send may still be acknowledged.
+  function moveToQuestion(key, recipient) {
+    if (busy || reading || session.sendAttempts.has(id)) return false
+    if (unsent.has(key) || session.files.has(key) || session.sendAttempts.has(key)) return false
+    if (file) session.files.set(key, file)
+    session.files.delete(id)
+    session.mentions.delete(id)
+    session.audiences.delete(id)
+    unsent.delete(id)
+    if (draft || file) {
+      unsent.set(key, draft)
+      session.audiences.set(key, recipient)
+    }
+    draftCountChanged(session)
+    return true
+  }
+  return { upload, draft, file, reading, set, sent, bindings, preview, moveToQuestion }
 }
 
 export function Attachment({ m }) {

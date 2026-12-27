@@ -112,7 +112,7 @@ try {
       join(out, 'README.md'),
       '# Kude ' +
         version +
-        '\n\n[English](README.en.md)\n\n你的 Agent，也有队友\n\n保留完整目录，双击 Kude.exe。首次打开请选择「创建项目」或「加入项目」。欢迎页提供四步团队协作引导，可以随时跳过。可以选择本机正在使用的会话，也可以新建会话或稍后接入。\n\n精简版需要 PATH 中有 Node.js 24 或更高版本，完整版已包含运行时。单机协作无需团队服务。团队管理员可另行下载 [Kude Relay](help/guide/relay.html)。\n\n[使用指南](help/guide/index.html) · [工作原理](help/guide/how-it-works.html) · [第一次协作](help/guide/quickstart.html) · [MCP 与工具](help/guide/tools.html) · [收信排查](help/guide/troubleshooting.html) · [升级说明](help/guide/upgrade.html)\n\n桌面使用系统 WebView2。首次从 0.65.0 或更早版本升级，请按升级说明保留旧版凭据迁移所需的安装目录。Windows 可执行文件未做 Authenticode 签名。核对来源后双击 KudeSetup.exe 选择安装位置。更新时会沿用该目录。自 0.65.0 起，空闲的 Kude 会自动交接。旧版仍在运行时，本次安装将在其退出后从快捷方式启动时生效。\n',
+        '\n\n[English](README.en.md)\n\n各自的 Agent，团队级协作\n\n保留完整目录，双击 Kude.exe。首次打开请选择「创建项目」或「加入项目」。欢迎页提供四步团队协作引导，可以随时跳过。可以选择本机正在使用的会话，也可以新建会话或稍后接入。\n\n精简版需要 PATH 中有 Node.js 24 或更高版本，完整版已包含运行时。单机协作无需团队服务。团队管理员可另行下载 [Kude Relay](help/guide/relay.html)。\n\n[使用指南](help/guide/index.html) · [工作原理](help/guide/how-it-works.html) · [第一次协作](help/guide/quickstart.html) · [MCP 与工具](help/guide/tools.html) · [收信排查](help/guide/troubleshooting.html) · [升级说明](help/guide/upgrade.html)\n\n桌面使用系统 WebView2。首次从 0.65.0 或更早版本升级，请按升级说明保留旧版凭据迁移所需的安装目录。Windows 可执行文件未做 Authenticode 签名。核对来源后双击 KudeSetup.exe 选择安装位置。更新时会沿用该目录。自 0.65.0 起，空闲的 Kude 会自动交接。旧版仍在运行时，本次安装将在其退出后从快捷方式启动时生效。\n',
     )
     await stageSource(join(work, label))
     let licenses = ''
@@ -128,7 +128,7 @@ try {
       [
         '# Kude ' + version,
         '[简体中文](README.md) · [User guide](help/guide/en-index.html?lang=en)',
-        'Give your agent teammates',
+        'Your agents. One team.',
         'Verify the source of this Windows x64 build (no Authenticode signature) and extract the entire ZIP. Open Kude.exe or run KudeSetup.exe to choose the installation folder and create shortcuts. The app uses WebView2. Lite requires Node.js 24+ on PATH. The full package includes Node.js. Download [Kude Relay](help/guide/en-relay.html?lang=en) separately for self-hosting. Keep your old installation until [migration](help/guide/en-upgrade.html?lang=en) is complete.',
         'Create or join a project, select the conversations you want to connect and check their roles in a shared space. The desktop UI uses Chinese labels. The English guide includes the labels to look for.',
         '[First collaboration](help/guide/en-quickstart.html?lang=en) · [Invite a teammate](help/guide/en-joining.html?lang=en) · [MCP tools](help/guide/en-tools.html?lang=en) · [Troubleshooting](help/guide/en-troubleshooting.html?lang=en) · [LAN trial](help/guide/en-lan.html?lang=en)',

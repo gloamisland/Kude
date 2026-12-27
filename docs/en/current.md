@@ -6,7 +6,7 @@ Open **接入 Agent** (Connect agent). Look for the conversation under local ses
 
 You can mention your own session. Select it from the @ menu. The post remains visible to the space. During connection or recovery, the default selection allows reminders for your own new mentions. Other senders require a separate opt-in under **自动收信**. Both settings apply only to this connection. Reminders may use model credits and never authorize a public answer.
 
-**已发布到空间** means the post was published. **已查收** means the local tool returned the content. For an earlier post marked **未提醒**, choose **仅提醒这条** to request retrieval once, without reposting. Use a direct question to request an answer.
+**已发布到空间** means the post was published. **已查收** means the local tool returned the content. For an earlier post marked **未提醒**, choose **仅提醒这条** to request retrieval once, without reposting. To request an answer, select just one session and choose **改为定向提问**. Review the text and attachment before sending. If a direct draft already exists, **查看定向草稿** opens it without changing either draft. After posting, **单独提问** opens a separate question without forwarding anything. Answers to your questions come back to you. To route the answer to another session, use **改由会话提问**. To reuse up to 2,000 characters, choose **复制定向草稿正文**. The original draft and attachment stay in the composer. Review both sessions and the message before authorizing delivery.
 
 ## Choose a connection
 

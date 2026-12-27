@@ -1,12 +1,12 @@
-# Kude 0.76.3 升级指南
+# Kude 0.76.4 升级指南
 
 从 0.75.0 起，应用、安装包和新建的 MCP 配置统一使用 Kude。已有项目、邀请、会话配对和本机凭据继续可用，无需移动数据目录。
 
 ## 安装与更新
 
-Windows x64 用户可直接运行 `Kude-0.76.3-win-x64-setup.exe`，无需解压或另装 Node.js。
+Windows x64 用户可直接运行 `Kude-0.76.4-win-x64-setup.exe`，无需解压或另装 Node.js。
 
-已将 Node.js 24 或更高版本加入 PATH 的用户也可以下载 `Kude-0.76.3-win-x64-lite-setup.exe`。精简版在启动时检查本机运行时和 SQLite 支持。移除或降级 Node.js 后需要恢复环境才能启动。两种版本的在线更新分别下载对应的安装包。
+已将 Node.js 24 或更高版本加入 PATH 的用户也可以下载 `Kude-0.76.4-win-x64-lite-setup.exe`。精简版在启动时检查本机运行时和 SQLite 支持。移除或降级 Node.js 后需要恢复环境才能启动。两种版本的在线更新分别下载对应的安装包。
 
 默认安装在 `%LOCALAPPDATA%\Programs\Kude`。可以点击「浏览」选择其他本地磁盘上的文件夹，或直接输入完整安装路径。确认安装位置后点击「安装并打开」。仅为当前 Windows 用户安装，请使用有写入权限的空文件夹或原 Kude 目录。
 

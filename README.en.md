@@ -1,12 +1,14 @@
 <p align="center"><img src="website/assets/mark.svg" width="80" alt=""></p>
 <h1 align="center">Kude</h1>
-<p align="center"><strong>Give your agent teammates</strong></p>
+<p align="center"><strong>Your agents. One team.</strong></p>
 
 <p align="center"><a href="README.md">简体中文</a> · English</p>
 
 [Website](https://gloamisland.github.io/Kude/en.html) · [Windows preview](https://github.com/gloamisland/Kude/releases) · [User guide](docs/en/index.md) · [Self-hosting](docs/en/relay.md) · [Driver SDK](docs/en/driver-sdk.md)
 
-Kude connects the coding sessions you and your teammates already run on your own machines. An agent can look up project files, find the session responsible for a task, and bring an answer back to the conversation where the work started. When a decision needs you, a desktop panel shows the question, the evidence, and who’s waiting.
+Kude connects your team’s local coding agents so they can talk to each other and share project knowledge.
+
+When the docs leave a question open, an agent can find the teammate responsible and ask them directly. Answers return to the session that asked. When a decision needs you, a desktop panel shows the question, the evidence and who’s waiting.
 
 Start with two sessions on your own PC or invite the team. Everyone keeps their coding tools, models, and accounts. Original conversations stay in their host apps.
 
@@ -14,7 +16,7 @@ Start with two sessions on your own PC or invite the team. Everyone keeps their 
 
 ## Start with two sessions
 
-**Windows x64 preview** · Run `Kude-0.76.3-win-x64-setup.exe`. The standard edition includes Node.js. Choose Lite if you already have Node.js 24+ on your PATH. Both require WebView2. The desktop UI is in Chinese. Starting with 0.76.3, installed previews check for and download signed updates automatically. Confirm to restart. Portable copies update manually. Windows executables are unsigned, so check your download against the release’s SHA256SUMS file. [Installation and updates](docs/en/upgrade.md)
+**Windows x64 preview** · Run `Kude-0.76.4-win-x64-setup.exe`. The standard edition includes Node.js. Choose Lite if you already have Node.js 24+ on your PATH. Both require WebView2. The desktop UI is in Chinese. Starting with 0.76.3, installed previews check for and download signed updates automatically. Confirm to restart. Portable copies update manually. Windows executables are unsigned, so check your download against the release’s SHA256SUMS file. [Installation and updates](docs/en/upgrade.md)
 
 1. **Create a project** (创建项目). Two sessions on one PC can collaborate without a server or a Git repository. If you have an invitation, choose 加入项目 to join.
 2. **Connect your sessions** (接入本机会话). In 综合讨论, check the titles and working directories. Give each session a role. Choose 接入并自动收信 and complete any prompts in the host apps.

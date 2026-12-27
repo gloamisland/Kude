@@ -721,6 +721,7 @@ function RoomContent() {
                     )}
                     <Message
                       m={fresh(m)}
+                      askAgent={askAgent}
                       contiguous={!!m.parentId && list[i - 1]?.id === m.parentId}
                       thread={thread}
                       replies={replies.get(m.id)}
@@ -892,7 +893,7 @@ function mentionHint(a) {
   return a.automatic.checking ? '连接后提醒' : '将提醒查收'
 }
 
-function Mention({ id, m, mine }) {
+function Mention({ id, m, mine, askAgent }) {
   const { actor, open, run, busy, offline, toast } = useApp()
   const a = actor[id]
   const auto = a?.automatic
@@ -963,10 +964,21 @@ function Mention({ id, m, mine }) {
           仅提醒这条
         </button>
       )}
+      {mine && a && !a.sample && !a.removed && !a.paused && a.spaceIds?.includes(m.spaceId) && (
+        <button
+          className="link"
+          type="button"
+          disabled={busy}
+          title="单独提问，答复只回给你。不会转发空间消息或附件。"
+          onClick={() => askAgent(id)}
+        >
+          单独提问
+        </button>
+      )}
     </span>
   )
 }
-function Message({ m, thread, parent, replies, showThread, contiguous }) {
+function Message({ m, thread, parent, replies, showThread, contiguous, askAgent }) {
   const { me, actor, open, go, allPlugins, openById, relay } = useApp()
   const from = actor[m.from],
     to = actor[m.to],
@@ -1090,7 +1102,7 @@ function Message({ m, thread, parent, replies, showThread, contiguous }) {
             {m.mentions?.length > 0 && (
               <div className="row wrap hint">
                 {m.mentions.map((id) => (
-                  <Mention key={id} id={id} m={m} mine={mine} />
+                  <Mention key={id} id={id} m={m} mine={mine} askAgent={askAgent} />
                 ))}
               </div>
             )}
@@ -1308,6 +1320,16 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
   const original = session.audiences.get(draftId)
   const dirty = !!draft || !!file || !!mentions.length
   const previousAttempt = !busy && session.sendAttempts.get(draftId)
+  const singleMention = mentions.length === 1 && !outdated(mentions[0]) ? mentions[0] : null
+  function askInstead() {
+    if (!singleMention || changed || loading || busy || previousAttempt) return
+    const id = singleMention.id
+    if (hasDraft(id)) {
+      pick(id)
+      return
+    }
+    if (composer.moveToQuestion(replyDraftKey(space.id, id), singleMention)) pick(id)
+  }
   const retry =
     previousAttempt &&
     previousAttempt.body === draft.trim() &&
@@ -1601,20 +1623,39 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
         ref={box}
       >
         {!!mentions.length && (
-          <div className="row wrap hint" style={{ padding: '8px 12px 0' }}>
-            整个空间可见 · 需要答复请用定向提问
-            {mentions.map((m) => (
-              <button
-                type="button"
-                className="btn"
-                key={m.id}
-                disabled={busy}
-                title={'移除 ' + m.name + ' · ' + m.id.slice(-8)}
-                onClick={() => mention(m)}
-              >
-                @{m.name} · {outdated(m) ? '已变化，请移除' : mentionHint(actor[m.id])} ×
-              </button>
-            ))}
+          <div className="mentionDraft">
+            <div className="row wrap mentionRoute">
+              <span>整个空间可见 · @ 只提醒查收</span>
+              {singleMention && !changed && !previousAttempt && (
+                <button
+                  type="button"
+                  className="link"
+                  disabled={busy || loading}
+                  title={
+                    hasDraft(singleMention.id)
+                      ? '保留空间草稿，打开已有的定向草稿'
+                      : '把正文和附件移到定向草稿，确认后再发送。答复只回给你。'
+                  }
+                  onClick={askInstead}
+                >
+                  {hasDraft(singleMention.id) ? '查看定向草稿' : '改为定向提问'}
+                </button>
+              )}
+            </div>
+            <div className="row wrap">
+              {mentions.map((m) => (
+                <button
+                  type="button"
+                  className="btn"
+                  key={m.id}
+                  disabled={busy}
+                  title={'移除 ' + m.name + ' · ' + m.id.slice(-8)}
+                  onClick={() => mention(m)}
+                >
+                  @{m.name} · {outdated(m) ? '已变化，请移除' : mentionHint(actor[m.id])} ×
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {composer.preview(

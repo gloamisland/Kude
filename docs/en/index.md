@@ -1,6 +1,6 @@
 # Kude user guide
 
-Connect the coding sessions you already use. Give each a role in the project, choose who works together and decide what they may share. The Windows app currently uses Chinese labels. This guide includes the labels you’ll need to find.
+Create or join a project, select local coding sessions and assign each a role and a space. Ask one session to contact another, then check the answer in the original app. The Windows app currently uses Chinese labels. This guide includes the labels you’ll need to find.
 
 ## Start here
 

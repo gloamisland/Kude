@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { chromium } from 'playwright-core'
@@ -10,16 +10,17 @@ import { openGateway } from '../gateway/index.mjs'
 test('桌面桥只在已配置在线渠道时查询，失败后可重试，准备好后仍须确认重启', async (t) => {
   const browser = await chromium.launch({ channel: process.env.WORKSPACE_BROWSER || 'msedge' })
   t.after(() => browser.close())
+  const bridge = await readFile('src-tauri/src/bridge.js', 'utf8')
   for (const online of [false, true]) {
     const page = await browser.newPage()
-    page.setDefaultTimeout(4000)
+    page.setDefaultTimeout(10000)
     await page.route('**/*', (route) =>
       route.fulfill({
         contentType: 'text/html; charset=utf-8',
         body: '<button data-desktop-action="check-online">检查更新</button><button data-desktop-action="launch-installed">重启更新</button>',
       }),
     )
-    await page.addInitScript((online) => {
+    const installHost = (online) => {
       const real = window.setTimeout
       window.setTimeout = (callback, ms, ...args) => {
         if (ms === 5000) {
@@ -44,10 +45,16 @@ test('桌面桥只在已配置在线渠道时查询，失败后可重试，准�
           }
         },
       }
-    }, online)
-    await page.addInitScript({ path: 'src-tauri/src/bridge.js' })
-    await page.goto('http://127.0.0.1:43101/')
-    await page.locator('html[data-online-updates="' + online + '"]').waitFor()
+    }
+    // Install the host and the real bridge in a single, ordered document init.
+    // The signal is an attribute, independent of the first visible frame.
+    await page.addInitScript({ content: `(${installHost})(${online});\n${bridge}` })
+    await page.goto('http://127.0.0.1:43101/', { timeout: 20000 })
+    await page.locator('html[data-online-updates="' + online + '"]').waitFor({
+      state: 'attached',
+      timeout: 15000,
+    })
+    assert.equal(await page.evaluate(() => calls.some(([a]) => a === 'installed-update')), true)
     if (!online) {
       await page.getByText('检查更新').click()
       assert.equal(

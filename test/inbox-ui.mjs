@@ -444,6 +444,46 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
       privateDraft,
     ),
   )
+  // Explicitly narrow a single mention, keeping the file private and leaving
+  // an existing question untouched if the user starts a second public post.
+  await btn('回到空间草稿').click()
+  await page.locator('.compose input[type=file]').setInputFiles(attachment)
+  await page.locator('.compose .sendPreview summary').waitFor()
+  const beforeSwitch = (await state()).messages.length
+  await btn('改为定向提问').click()
+  await page.getByText('你本人提问，答复只回给你').waitFor()
+  assert.equal(await compose.inputValue(), '发布说明已更新，请')
+  await page.locator('.compose .sendPreview summary').waitFor()
+  await btn('切回空间').click()
+  assert.equal(await compose.inputValue(), '')
+  assert.equal(await page.locator('.compose .sendPreview').count(), 0)
+  await compose.fill('稍后再讨论')
+  await btn('在空间中提醒会话').click()
+  await mentions.locator('button').filter({ hasText: '密钥服务' }).click()
+  await mentions.locator('button').filter({ hasText: '上线验证' }).click()
+  assert.equal(await btn('改为定向提问').count(), 0)
+  assert.equal(await btn('查看定向草稿').count(), 0)
+  await mentions.locator('button').filter({ hasText: '上线验证' }).click()
+  await mentions.getByText(/完成选择/).click()
+  await btn('查看定向草稿').click()
+  assert.equal(await compose.inputValue(), '发布说明已更新，请')
+  assert.equal((await state()).messages.length, beforeSwitch)
+  const questionBody = '发布说明还需要哪些内容？'
+  await compose.fill(questionBody)
+  await btn('发送消息').click()
+  await page.getByText(questionBody, { exact: true }).first().waitFor()
+  const narrowed = (await state()).messages.filter((m) => m.body === questionBody)
+  assert.equal(narrowed.length, 1)
+  assert.equal(narrowed[0].kind, 'ask')
+  assert.equal(narrowed[0].to, api)
+  assert.ok(narrowed[0].attachment && !narrowed[0].mentions?.length)
+  await btn('回到空间草稿').click()
+  assert.equal(await compose.inputValue(), '稍后再讨论')
+  await btn('发送消息').click()
+  await btn('单独提问').click()
+  assert.equal(await compose.inputValue(), '')
+  assert.equal(await page.locator('.compose .sendPreview').count(), 0)
+  await page.getByText('你本人提问，答复只回给你').waitFor()
   // A confirmation can become stale between viewing it and acting on it.
   await page.locator('.shortcutAgent').filter({ hasText: '上线验证' }).click()
   for (const [trigger, action, role] of [
