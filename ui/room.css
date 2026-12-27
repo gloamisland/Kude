@@ -1295,6 +1295,23 @@
   }
 }
 
+.mentionDraft {
+  padding: 8px 12px 0;
+}
+.mentionRoute {
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.mentionRoute .link {
+  font-size: inherit;
+}
+.mentionDraft .btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .mentionInfo {
   display: inline-flex;
   align-items: center;

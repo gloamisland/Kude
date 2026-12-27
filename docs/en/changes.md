@@ -2,6 +2,10 @@
 
 [Install or update](upgrade.md) · [Desktop and Island](desktop.md)
 
+## 0.76.4
+
+Turn a single mention into a direct question before sending, including its attachment. Existing private drafts stay intact. After posting, choose **单独提问** to start a separate question. When delegating a question, you can reuse your draft text without forwarding its attachment.
+
 ## 0.76.3
 
 Installed previews now check for signed updates, verify the version and archive, and restart on confirmation. A stable-only track is available.

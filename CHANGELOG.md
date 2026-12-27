@@ -1,8 +1,12 @@
 # 更新记录
 
+## 0.76.4
+
+在空间里 @ 一条会话后，可将正文和附件改为定向提问。已有的定向草稿会保留。消息已发出时，点「单独提问」开始新问题。委托其他会话提问时，可选择复用草稿正文，附件留在原处。
+
 ## 0.76.3
 
-Installed previews now check for signed updates, verify the version and archive, and restart on confirmation. A stable-only track is available.
+安装版支持预览通道更新、自动下载、两次验签和确认后重启。可改为仅接收稳定版。
 
 ## 0.76.2
 
