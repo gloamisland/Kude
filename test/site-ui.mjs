@@ -76,37 +76,44 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     assert.equal(await page.locator('.sessions').count(), 2)
     assert.equal(await page.locator('.local .participant').count(), 2)
     assert.equal(await page.locator('.peers .participant').count(), 2)
-    const paths = page.locator('.destinations button')
-    for (const w of [320, 720, 721, 1440]) {
+    assert.equal(await page.locator('.network button').count(), 0)
+    const resources = page.locator('.network .project-node')
+    assert.deepEqual(await resources.allInnerTexts(), en ? ['Project knowledge', 'Human decisions'] : ['项目知识', '人工决策'])
+    for (const [index, name] of ['knowledge', 'desktop'].entries()) {
+      const link = resources.nth(index)
+      const target = new URL(await link.getAttribute('href'), page.url())
+      assert.ok(target.pathname.endsWith('/guide/' + (en ? 'en-' : '') + name + '.html'))
+    }
+    await resources.first().focus()
+    await page.keyboard.press('Tab')
+    assert.equal(await resources.last().evaluate((el) => document.activeElement === el), true)
+    await resources.last().blur()
+    for (const w of [320, 390, 620, 621, 720, 900, 901, 1440]) {
       await width(w)
-      if (w > 720) {
-        for (const side of ['local', 'peers']) {
-          const [upper, lower] = await page.locator('.' + side + ' .participant').evaluateAll((nodes) =>
-            nodes.map((node) => node.getBoundingClientRect().toJSON()),
-          )
-          assert.ok(lower.top - upper.bottom >= 50)
-        }
-      }
-      await page.locator('.wires .rail').first().waitFor({ state: 'attached' })
-      assert.equal(await page.locator('.wires .rail').count(), 4)
       await page.waitForFunction(() => {
-        const vertical = matchMedia('(max-width: 720px)').matches
-        const nodes = document.querySelectorAll('.peers .participant')
-        return [...document.querySelectorAll('.wires .to-team.rail')].every((path, i) => {
-          const line = path.getBoundingClientRect(),
-            button = nodes[i].getBoundingClientRect()
-          return Math.abs(vertical ? line.bottom - button.top : line.right - button.left) < 2
-        })
+        const boxes = (selector) => Array.from(document.querySelectorAll(selector), (el) => el.getBoundingClientRect())
+        const [hub] = boxes('.hub-icon')
+        const [top, bottom] = boxes('.project-node')
+        const [upper, lower] = boxes('.wires .branch')
+        const lines = boxes('.wires .rail')
+        const cards = boxes('.participant')
+        const near = (a, b) => Math.abs(a - b) < 2
+        return lines.length === 4 && upper && lower &&
+          near(upper.top, top.bottom) && near(upper.bottom, hub.top) &&
+          near(lower.top, hub.bottom) && near(lower.bottom, bottom.top) &&
+          near(upper.left, hub.left + hub.width / 2) && near(lower.left, upper.left) &&
+          near(upper.height, lower.height) &&
+          cards.every((card, i) => i < 2
+            ? near(lines[i].left, card.right) && near(lines[i].right, hub.left)
+            : near(lines[i].right, card.left) && near(lines[i].left, hub.right))
       })
-      for (let i = 0; i < 3; i++) {
-        await paths.nth(i).click()
-        assert.equal(await page.locator('.fabric').getAttribute('data-route'), String(i))
-        const note = page.locator('.flow-notes p:visible')
-        assert.equal(await note.getAttribute('id'), await paths.nth(i).getAttribute('aria-controls'))
-        assert.equal((await note.locator('a').getAttribute('href')).includes('/en-'), en)
+      assert.equal(await page.locator('.branch').first().evaluate((el) => getComputedStyle(el).strokeDasharray !== 'none'), true)
+      for (const side of ['local', 'peers']) {
+        const [upper, lower] = await page.locator('.' + side + ' .participant').evaluateAll((nodes) =>
+          nodes.map((node) => node.getBoundingClientRect().toJSON()),
+        )
+        assert.ok(lower.top - upper.bottom >= 50)
       }
-      await paths.last().press('ArrowRight')
-      assert.equal(await paths.first().getAttribute('aria-pressed'), 'true')
       if (w === 320) await snap(en ? 'flow-small-en' : 'flow-small')
     }
     assert.equal(
@@ -114,7 +121,6 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
       0,
     )
     await page.emulateMedia({ reducedMotion: 'no-preference' })
-    await paths.nth(1).click()
     await page.waitForFunction(
       () => document.querySelector('.wires').getAnimations({ subtree: true }).length > 0,
     )

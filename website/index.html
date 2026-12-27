@@ -51,9 +51,6 @@
       </symbol>
       <symbol id="arrow" viewBox="0 0 20 20"><path d="M3 10h14m-6-6 6 6-6 6" /></symbol>
       <symbol id="expand" viewBox="0 0 20 20"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5" /></symbol>
-      <symbol id="chat" viewBox="0 0 20 20">
-        <path d="M3 15V5q0-2 2-2h10q2 0 2 2v8q0 2-2 2H7l-4 3zM7 8h6m-6 3h4" />
-      </symbol>
       <symbol id="paper" viewBox="0 0 20 20"><path d="M4 2h8l4 4v12H4zM12 2v5h4m-9 3h6m-6 3h5" /></symbol>
       <symbol id="tray" viewBox="0 0 20 20"><path d="M3 11l3-8h8l3 8v6H3zM3 11h4l1 2h4l1-2h4" /></symbol>
       <symbol id="book" viewBox="0 0 20 20">
@@ -108,7 +105,7 @@
           </div>
         </div>
         <section class="network" id="how" aria-label="协作流程">
-          <div class="fabric" data-route="0">
+          <div class="fabric">
             <svg class="wires" aria-hidden="true"></svg>
             <div class="sessions local">
               <div class="participant">
@@ -120,12 +117,18 @@
                 <span><span class="endpoint">本地 Agent</span><small class="source-label">同事 B</small></span>
               </div>
             </div>
-            <div class="hub">
-              <div class="hub-icon">
-                <svg aria-hidden="true"><use href="#mark" /></svg>
-              </div>
-              <b>Kude</b><span>项目空间</span>
+            <a class="project-node knowledge" href="guide/knowledge.html">
+              <svg aria-hidden="true"><use href="#book" /></svg>
+              项目知识
+            </a>
+            <div class="hub-icon">
+              <svg aria-hidden="true"><use href="#mark" /></svg>
+              <b>Kude</b>
             </div>
+            <a class="project-node decision" href="guide/desktop.html">
+              <svg aria-hidden="true"><use href="#group" /></svg>
+              人工决策
+            </a>
             <div class="sessions peers">
               <div class="participant">
                 <svg aria-hidden="true"><use href="#local-agent" /></svg>
@@ -136,33 +139,6 @@
                 <span><span class="endpoint">本地 Agent</span><small class="source-label">同事 C</small></span>
               </div>
             </div>
-          </div>
-          <div class="destinations" role="group" aria-label="选择协作路径">
-            <button aria-pressed="true" aria-controls="flow-chat">
-              <svg aria-hidden="true"><use href="#chat" /></svg
-              ><span>会话问答</span>
-            </button>
-            <button aria-pressed="false" aria-controls="flow-git">
-              <svg aria-hidden="true"><use href="#book" /></svg
-              ><span>项目知识</span>
-            </button>
-            <button aria-pressed="false" aria-controls="flow-review">
-              <svg aria-hidden="true"><use href="#group" /></svg
-              ><span>人工决策</span>
-            </button>
-          </div>
-          <div class="flow-notes" aria-live="polite">
-            <p id="flow-chat">
-              会话按职责找到队友，答复回到提问的会话。 <a href="guide/inbox.html">查看问答流程 →</a>
-            </p>
-            <p id="flow-git" hidden>
-              双方会话都能查阅项目 Git 里的资料，提出修改建议。
-              <a href="guide/knowledge.html">了解项目知识 →</a>
-            </p>
-            <p id="flow-review" hidden>
-              需要你判断时，在顶部提醒或收件箱查看请求和依据，决定会回到原会话。
-              <a href="guide/desktop.html">了解顶部提醒 →</a>
-            </p>
           </div>
         </section>
       </section>

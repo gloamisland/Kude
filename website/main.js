@@ -41,50 +41,43 @@ const wires = diagram.querySelector('.wires')
 const hub = diagram.querySelector('.hub-icon')
 const peers = [...diagram.querySelectorAll('.peers .participant')]
 const sources = [...diagram.querySelectorAll('.local .participant')]
-const notes = [...document.querySelectorAll('.flow-notes p')]
+const knowledge = diagram.querySelector('.knowledge')
+const decision = diagram.querySelector('.decision')
 function drawWires() {
-  const compact = matchMedia('(max-width: 720px)').matches
   const area = diagram.getBoundingClientRect()
-  const center = (compact ? hub.parentElement : hub).getBoundingClientRect()
-  const point = (rect, end) =>
-    compact
-      ? [rect.left + rect.width / 2 - area.left, (end ? rect.bottom : rect.top) - area.top]
-      : [(end ? rect.right : rect.left) - area.left, rect.top + rect.height / 2 - area.top]
+  const center = hub.getBoundingClientRect()
   const links = document.createDocumentFragment()
-  for (const [index, node] of [...sources, ...peers].entries()) {
-    const incoming = index < sources.length
+  function stroke(name, path) {
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    line.setAttribute('class', name)
+    line.setAttribute('d', path)
+    links.appendChild(line)
+    return line
+  }
+  const middle = center.left + center.width / 2 - area.left
+  const top = knowledge.getBoundingClientRect().bottom - area.top
+  const bottom = decision.getBoundingClientRect().top - area.top
+  stroke('branch', `M${middle} ${top} V${center.top - area.top}`)
+  stroke('branch', `M${middle} ${center.bottom - area.top} V${bottom}`)
+  for (const node of [...sources, ...peers]) {
+    const incoming = sources.includes(node)
     const edge = node.getBoundingClientRect()
-    const [x, y] = point(incoming ? edge : center, true)
-    const [u, v] = point(incoming ? center : edge, false)
-    const dx = (u - x) * 0.56,
-      dy = (v - y) * 0.56
-    const path = compact
-      ? 'M' + x + ' ' + y + ' C' + x + ' ' + (y + dy) + ' ' + u + ' ' + (v - dy) + ' ' + u + ' ' + v
-      : 'M' + x + ' ' + y + ' C' + (x + dx) + ' ' + y + ' ' + (u - dx) + ' ' + v + ' ' + u + ' ' + v
-    for (const stroke of ['rail', 'pulse']) {
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-      line.setAttribute('d', path)
-      line.setAttribute('pathLength', '100')
-      line.setAttribute(
-        'class',
-        stroke + ' ' + (incoming ? 'into' : 'to-team') + ' lane-' + (index % sources.length),
-      )
-      links.appendChild(line)
-    }
+    const start = incoming ? edge : center
+    const end = incoming ? center : edge
+    const x = start.right - area.left
+    const y = start.top + start.height / 2 - area.top
+    const u = end.left - area.left
+    const v = end.top + end.height / 2 - area.top
+    const dx = (u - x) * 0.56
+    const path = `M${x} ${y} C${x + dx} ${y} ${u - dx} ${v} ${u} ${v}`
+    stroke('rail', path)
+    stroke(incoming ? 'pulse into' : 'pulse to-team', path).setAttribute('pathLength', '100')
   }
   wires.replaceChildren(links)
 }
 const observer = new ResizeObserver(drawWires)
-for (const item of [diagram, hub, ...sources, ...peers]) observer.observe(item)
+for (const item of [diagram, hub, knowledge, decision, ...sources, ...peers]) observer.observe(item)
 drawWires()
-selector('.destinations', (index) => {
-  diagram.dataset.route = String(index)
-  notes.forEach((p, i) => (p.hidden = i !== index))
-  // Replay only on an explicit choice. No automatic tab changes.
-  for (const animation of diagram.getAnimations({ subtree: true })) {
-    if (['outbound', 'inbound', 'relayTurn'].includes(animation.animationName)) animation.currentTime = 0
-  }
-})
 const preview = document.querySelector('.zoom img')
 selector('.steps', (_, button) => {
   preview.src = 'assets/' + button.dataset.image + '.png'
