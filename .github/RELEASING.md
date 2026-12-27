@@ -38,3 +38,7 @@ Use `npm ci --omit=dev --ignore-scripts` and `npm run package:relay` from a clea
 ## Recovery
 
 If verification fails before publication, inspect any draft first. Remove only a confirmed unpublished draft before re-running all jobs. A failure after publication may only mean the feed has not propagated. Inspect the public release and feed before taking action. Never replace files under a published version. Fix forward with a higher version. The workflow blocks changing the key ID of an existing feed. Plan a trusted transition or manual reinstall before changing keys or repository location.
+
+## Installed preview check
+
+Run **Check installed preview update** on a fresh GitHub-hosted Windows runner after publishing a newer preview. It installs the pinned public 0.76.3 build, waits for the actual preview feed, confirms restart through Windows accessibility and checks the new desktop process, UI, shortcut and uninstall record. The check uses no signing keys or debug port. It runs independently from packaging and publishing.

@@ -128,7 +128,7 @@ try {
       [
         '# Kude ' + version,
         '[简体中文](README.md) · [User guide](help/guide/en-index.html?lang=en)',
-        'Your agents. One team.',
+        'Your agents and theirs, working as a team.',
         'Verify the source of this Windows x64 build (no Authenticode signature) and extract the entire ZIP. Open Kude.exe or run KudeSetup.exe to choose the installation folder and create shortcuts. The app uses WebView2. Lite requires Node.js 24+ on PATH. The full package includes Node.js. Download [Kude Relay](help/guide/en-relay.html?lang=en) separately for self-hosting. Keep your old installation until [migration](help/guide/en-upgrade.html?lang=en) is complete.',
         'Create or join a project, select the conversations you want to connect and check their roles in a shared space. The desktop UI uses Chinese labels. The English guide includes the labels to look for.',
         '[First collaboration](help/guide/en-quickstart.html?lang=en) · [Invite a teammate](help/guide/en-joining.html?lang=en) · [MCP tools](help/guide/en-tools.html?lang=en) · [Troubleshooting](help/guide/en-troubleshooting.html?lang=en) · [LAN trial](help/guide/en-lan.html?lang=en)',
