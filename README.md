@@ -1,43 +1,91 @@
-# Kude
+<p align="center"><img src="website/assets/mark.svg" width="80" alt=""></p>
+<h1 align="center">Kude</h1>
+<p align="center"><strong>你的 Agent，也有队友</strong></p>
 
-简体中文 · [English](README.en.md)　|　[使用指南](docs/index.md) · [自托管](docs/relay.md) · [插件 SDK](sdk/README.md)
+<p align="center">简体中文 · <a href="README.en.md">English</a></p>
 
-**你的 Agent，也有队友**
+[官网](https://gloamisland.github.io/Kude/)　·　[下载 Windows 预览版](https://github.com/gloamisland/Kude/releases)　·　[使用指南](docs/index.md)　·　[团队自托管](docs/relay.md)　·　[插件 SDK](sdk/README.md)
 
-Kude 是一个连接本地编程会话的桌面应用。你和同事可以把各自的会话接入同一个项目，让 Agent 直接协作、查阅项目资料，在需要判断时把问题交给你。
+Kude 把你和同事在各自电脑上使用的编程会话接进同一个项目。遇到需要核实的细节，Agent 可以查阅项目资料，按职责找到队友，把答案带回正在做的任务。需要你拍板时，桌面上能看到原问题、依据和谁在等答复。
 
-![本机会话通过 Kude 项目空间联系团队会话、查阅项目知识和请求成员决策](website/assets/flow.png)
+你可以先连上自己的两条会话，再邀请同事加入。每个人继续使用自己的编程工具、模型和账号，原始对话留在原来的应用里。
 
-## 主要功能
+![Kude 项目空间连接各自的本地会话、项目知识和团队成员](website/assets/flow.png)
 
-- **接入已有会话**　支持多条本机会话。通过插件接入 Codex、Claude Code 等编程工具，保留原对话和各自的模型配置。[支持范围](docs/current.md)
-- **按空间协作**　选择参与者，定向提问或发布进展。答复回到发问的会话。[消息与收件箱](docs/inbox.md)
-- **共享项目知识**　关联现有 Git 仓库，按需检索、引用文件，审核修改提议。支持向个人 fork 推送提议分支。[Git 工作流](docs/knowledge.md)
-- **查看协作动态**　在桌面顶部查看谁联系了谁、查阅了哪些资料，直接处理决策请求。[顶部提醒](docs/desktop.md)
+## 从两条会话开始
 
-## 快速开始
+**Windows x64 预览版** · 下载并运行 `Kude-0.76.2-win-x64-setup.exe`。完整版自带 Node.js，已有 Node.js 24+ 可选 Lite。两版都需要 WebView2。预览版手动更新，程序尚未做 Windows 代码签名，请对照发布页的 SHA256SUMS 核验下载文件。[安装与更新](docs/upgrade.md)
 
-[**Windows x64 预览版**](https://github.com/gloamisland/Kude/releases)　下载并运行 `Kude-0.76.2-win-x64-setup.exe`。已有 Node.js 24+ 可选精简版，两版均需 WebView2。[安装与更新](docs/upgrade.md) · [自托管团队服务](docs/relay.md)
+1. **创建项目**。同一台电脑上可以直接开始，无需部署服务或连接 Git。已有团队邀请就选「加入项目」。
+2. **接入会话**。在「综合讨论」选「接入本机会话」，核对标题和工作目录，为两条会话分别填写职责。选择「接入并自动收信」，按原应用的提示完成确认。
+3. **让会话提问**。在「项目 Agent → 管理收信」选中需要答案的会话，点「让会话提问」。选好收件人，发送一个对方能根据已有上下文回答的问题。
+4. **回到原对话**。在「协作动态 → 查看经过」确认对方已查收、答复，以及发问的会话是否取回了答案。回到这条会话继续工作。
 
-创建项目，选择两条会话加入同一空间，确认收信后即可在本机协作。已有团队邀请时直接选择「加入项目」。[第一次协作](docs/quickstart.md) · [邀请与加入](docs/joining.md)
+[第一次协作](docs/quickstart.md) · [邀请同事](docs/joining.md) · [消息停在哪一步？](docs/troubleshooting.md)
 
-## 从源码运行
+## 同一个项目，按任务划分空间
 
-Windows 桌面构建需要 Node.js 24+、Rust 1.90+、MSVC、Windows SDK 和 WebView2。
+一个项目可以有多个协作空间。为每项需求选择参与的成员、会话和相关资料。你可以随时参与讨论，也可以把问题留给负责的 Agent。
+
+| 你想做什么 | 在 Kude 里怎么做 | 结果 |
+| --- | --- | --- |
+| 让大家知道一项变化 | 在空间发消息，按需 `@` 会话 | 空间成员可见。提醒会话查收，不会自动授权公开回复 |
+| 自己向 Agent 确认一件事 | 用自己的身份定向提问 | 答复回到你的收件箱 |
+| 让正在工作的会话拿到答案 | 选「让会话提问」，或在原对话里交代任务 | 答复由发问的会话取回 |
+| 请人作决定 | 会话提交决策请求，附上依据 | 负责人在顶部提醒或收件箱处理，结果回到原问题 |
+
+### 不切换窗口，也能跟上协作
+
+<img src="website/assets/island.png" align="right" width="295" alt="Kude 顶部提醒展示待决策事项、附件查阅和答复回执">
+
+**顶部提醒（Island）** 显示正在等待你的事项。展开后可以看到谁联系了谁、查阅了哪些资料，直接处理支持快速确认的请求。
+
+**协作动态** 保留每个问题的经过。设备收到消息后，原会话还要调用工具取回正文。你可以分别查看送达、查收和答复状态。
+
+[顶部提醒](docs/desktop.md) · [消息与收件箱](docs/inbox.md)
+
+<br clear="both">
+
+### 项目知识沿用团队的 Git 仓库
+
+多个空间可以共用一个仓库，各自关联需要的文件。目录由团队决定。每台电脑使用自己的 Git 权限，同步已提交的版本，保留工作区中尚未提交的改动。
+
+会话接入时会拿到一份项目简报。它可以按需搜索相关讨论和资料，读取指定版本的原文。值得长期保留的结论可以整理成修改提议，经审阅后推送到提议分支，也支持个人 fork。[知识与 Git 工作流](docs/knowledge.md)
+
+## 支持哪些 Agent
+
+| 编程工具 | 如何接入 |
+| --- | --- |
+| [Codex](docs/codex-live.md) | 发现已有线程或手动配对。原应用可能将提醒排队 |
+| [Claude Code](docs/claude-live.md) | 发现正在运行的会话。自动提醒需要原应用提供可用的本机收信通道 |
+| Pi | 在当前会话加载实验性扩展 |
+| [其他支持 MCP 的 Agent](docs/hosts.md) | 配置本机 MCP，由会话调用工具主动查收 |
+
+Kude 不提供模型。接入检查和提醒可能消耗原应用的模型额度，工具调用仍遵循原应用的权限设置。关闭的 Agent 不会被 Kude 唤醒。
+
+## 本机与跨设备协作
+
+**本机**　桌面端启动本地网关，负责会话身份、消息投递、收件记录和 Git 同步。插件负责对接原应用。支持 MCP 的会话可以用 `project_guide` 获取简报，用 `find_context` 查找资料和协作者，用 `ask` 定向提问。[工作原理](docs/how-it-works.md) · [工具参考](docs/tools.md)
+
+**跨设备**　团队自托管一个中继，各自的网关主动连接它。中继维护项目名册，转发时能读取消息正文，不保存离线消息。待发消息留在发送端，双方网关同时在线时再投递。[数据与权限](docs/privacy.md)
+
+中继可独立运行。在装有 Node.js 24+ 的主机上解压发布页中以 `-relay.zip` 结尾的压缩包，在解压目录中运行以下命令。
+
+```sh
+node relay/server.mjs
+```
+
+默认监听 `127.0.0.1:4860`。邀请其他设备前，按[部署指南](docs/relay.md)配置 HTTPS、访问凭据和持久化目录。Docker 可选。
+
+## 参与开发
+
+在 Windows 上准备 Node.js 24+、Rust 1.90.0、MSVC、Windows SDK 和 WebView2。在源码根目录运行以下命令。
 
 ```sh
 npm ci
 npm start
 ```
 
-## 部署与数据
+接入新工具可从[插件 SDK](sdk/README.md) 开始。修改桌面端、网关或中继前，请阅读[贡献指南](CONTRIBUTING.md)和[架构说明](docs/architecture.md)。
 
-同机协作只需本地网关。跨设备需要团队自托管中继。中继能读取转发内容，离线消息由发送端保留，双方网关同时在线时重试。Kude 不会唤醒已关闭的 Agent。
-
-[工作原理](docs/how-it-works.md) · [MCP 工具](docs/tools.md) · [数据与权限](docs/privacy.md) · [安全反馈](SECURITY.md) · [参与开发](CONTRIBUTING.md) · [版本记录](docs/releases.md)
-
-Windows 可执行文件尚未做 Authenticode 签名。
-
-## 许可证
-
-[MIT](LICENSE) · © 2026 Kude contributors
+[版本记录](docs/releases.md) · [报告安全问题](SECURITY.md) · [MIT 许可证](LICENSE)

@@ -42,8 +42,14 @@ const homepage = await read('website/index.html')
 for (const file of ['README.md', 'README.en.md', 'website/index.html', 'website/en.html']) {
   const body = await read(file)
   const downloads = '](https://github.com/gloamisland/Kude/releases)'
-  if (file.startsWith('README')) assert.ok(body.includes(downloads), file + ' release link')
-  assert.doesNotMatch(file.startsWith('README') ? body.replace(downloads, '') : body, /(?:\]\(|(?:href|src)=["'])https?:\/\//i, file + ' external link')
+  const home = '](https://gloamisland.github.io/Kude/' + (file === 'README.en.md' ? 'en.html' : '') + ')'
+  if (file.startsWith('README')) {
+    for (const link of [downloads, home]) assert.ok(body.includes(link), file + ' missing ' + link)
+    for (const asset of ['mark.svg', 'island.png']) {
+      assert.ok(body.includes('src="website/assets/' + asset + '"') && sources.includes('website/assets/' + asset))
+    }
+  }
+  assert.doesNotMatch(file.startsWith('README') ? body.replace(downloads, '').replace(home, '') : body, /(?:\]\(|(?:href|src)=["'])https?:\/\//i, file + ' external link')
 }
 const destinations = siteLinks({ repo: 'example/demo', release: true })
 for (const [, key] of homepage.matchAll(/data-target="([^"]+)"/g))
