@@ -66,7 +66,11 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     await snap(en ? 'official-en' : 'official')
     assert.equal(await page.locator('[data-target=download]').isVisible(), false)
     for (const w of [320, 390, 770, 980, 1440]) await width(w)
-    assert.equal((await page.locator('.sessions .endpoint').last().innerText()).trim(), en ? 'Other agents' : '其他 Agent')
+    assert.deepEqual(
+      (await page.locator('.sessions .endpoint').allInnerTexts()).map((label) => label.trim()),
+      Array(4).fill(en ? 'Local agent' : '本地 Agent'),
+    )
+    assert.equal(await page.locator('.endpoint use[href="#local-agent"]').count(), 4)
     assert.equal(await page.locator('.sessions').count(), 2)
     assert.equal(await page.locator('.local .endpoint').count(), 2)
     assert.equal(await page.locator('.peers .endpoint').count(), 2)

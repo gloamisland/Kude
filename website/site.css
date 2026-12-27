@@ -681,6 +681,7 @@ footer b {
 [data-route='0'] .endpoint:nth-child(2),
 [data-route='1'] .endpoint:nth-child(3),
 [data-route='2'] .local .endpoint:nth-child(2) {
+  --agent-color: var(--copper);
   border-color: color-mix(in srgb, var(--copper) 52%, var(--line));
   background: linear-gradient(110deg, color-mix(in srgb, var(--panel) 93%, var(--copper)), var(--panel));
 }
@@ -690,9 +691,9 @@ footer b {
   height: 21px;
   color: var(--strong);
 }
-.endpoint.claude svg {
-  color: var(--copper);
-  stroke-width: 2;
+.endpoint svg {
+  color: var(--agent-color, var(--strong));
+  stroke-width: 1.75;
 }
 .destinations {
   display: flex;
