@@ -1,0 +1,40 @@
+name: 报告问题
+description: 说明在哪里遇到了什么问题，附上可重复的操作
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: 请勿在公开问题中提交凭据、登录链接、MCP 配置、私有消息或可识别的项目资料。敏感问题请查看 SECURITY.md。
+  - type: input
+    id: environment
+    attributes:
+      label: 版本与环境
+      placeholder: Kude 版本、操作系统、宿主版本和安装方式
+    validations:
+      required: true
+  - type: dropdown
+    id: scenario
+    attributes:
+      label: 使用场景
+      options:
+        - 单机多个会话
+        - 跨成员或跨设备
+        - Git 资料与审批
+        - 桌面界面或官网
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 如何用测试项目重现
+      description: 请区分网关在线、会话接入、会话主动收件三个状态。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期和实际结果
+      description: 可附脱敏截图或错误文字。
+    validations:
+      required: true

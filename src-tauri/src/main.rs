@@ -1,0 +1,466 @@
+#![windows_subsystem = "windows"]
+#[cfg(feature = "online-updates")]
+mod channel;
+mod island;
+mod native;
+mod runtime;
+mod service;
+mod tray;
+mod update;
+mod vault;
+mod window;
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    env,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[derive(Clone)]
+struct Paths {
+    root: PathBuf,
+    home: PathBuf,
+    node: PathBuf,
+    app: PathBuf,
+    legacy: PathBuf,
+}
+// The installer records one per-user location, independent of the active
+// version. Never create an empty project store when that drive is unavailable.
+fn profile_dir(local: &std::path::Path, fallback: PathBuf) -> Result<PathBuf, String> {
+    let file = local.join("Kude/install-location.json");
+    let invalid = "无法读取 Kude 安装记录，请检查磁盘和安装位置。";
+    if !file.try_exists().map_err(|_| invalid)? {
+        return Ok(fallback);
+    }
+    let record = window::read(&file);
+    let root = record["root"].as_str().ok_or(invalid)?;
+    if !std::path::Path::new(root).is_absolute() {
+        return Err(invalid.to_string());
+    }
+    if record["data"].is_null() {
+        return Ok(fallback);
+    }
+    let dir = PathBuf::from(record["data"].as_str().ok_or(invalid)?);
+    if !dir.is_absolute() || !dir.is_dir() {
+        return Err("找不到 Kude 数据目录，请检查磁盘和目录权限。".to_string());
+    }
+    Ok(dir)
+}
+
+#[test]
+fn data_is_shared_across_versions_without_redirecting_old_profiles() {
+    let local = env::temp_dir().join(format!("kude-location-{}", std::process::id()));
+    let fallback = local.join("original");
+    let path = local.join("Kude/install-location.json");
+    let root = local.join("自选路径");
+    let data = root.join("data");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    assert!(window::write(&path,json!({"root":root})));
+    assert_eq!(profile_dir(&local,fallback.clone()).unwrap(),fallback);
+    assert!(window::write(&path,json!({"root":root,"data":data})));
+    assert!(profile_dir(&local,fallback.clone()).is_err());
+    std::fs::create_dir_all(&data).unwrap();
+    assert_eq!(profile_dir(&local,fallback).unwrap(),data);
+    std::fs::remove_dir_all(local).unwrap();
+}
+
+impl Paths {
+    fn resolve() -> Result<Self, String> {
+        let mut root = env::current_exe()
+            .map_err(|_| "无法定位程序")?
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let data = dirs::home_dir().ok_or("无法定位用户目录")?;
+        let (home, legacy) = if let Some(folder) = env::var_os("TANDEM_HOME") {
+            let h = std::path::absolute(folder).map_err(|_| "数据目录错误")?;
+            (h.clone(), h.join("electron"))
+        } else {
+            (
+                profile_dir(&dirs::data_local_dir().ok_or("无法定位系统目录")?, data.join(".tandem"))?,
+                dirs::data_dir()
+                    .ok_or("无法定位系统目录")?
+                    .join("tandem-agent-workspace"),
+            )
+        };
+        std::fs::create_dir_all(&home).map_err(|_| "无法打开项目数据目录")?;
+        let mut app = root.join("resources/app");
+        let mut node = root.join("resources/runtime/node.exe");
+        if !app.is_dir()
+            && env::var_os("WORKSPACE_DEV").is_some()
+            && root.ends_with("src-tauri/target/release")
+        {
+            root = root
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .to_path_buf();
+            app = root.clone();
+            node = env::var_os("WORKSPACE_DEV_NODE")
+                .ok_or("请使用 npm run desktop")?
+                .into();
+        } else if runtime::is_lite(&root) {
+            node = runtime::system_node()?;
+        }
+        if !node.is_file()
+            || !app.join("gateway/tauri-service.mjs").is_file()
+            || !app.join("dist/index.html").is_file()
+        {
+            return Err("缺少 Kude 文件，请完整解压并保留 resources 目录。".into());
+        }
+        Ok(Self {
+            root,
+            home,
+            node,
+            app,
+            legacy,
+        })
+    }
+}
+struct Desktop {
+    gateway: Arc<service::Service>,
+    update: update::Update,
+    origin: String,
+    protocols: BTreeMap<String, String>,
+    rect: Mutex<window::Rect>,
+    saved: AtomicBool,
+    closing: AtomicBool,
+}
+fn open_inbox(app: &AppHandle, category: Option<usize>) {
+    window::show(app);
+    window::dispatch(app, "inbox", json!(category));
+}
+fn exit(app: &AppHandle, code: i32) {
+    let ui = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(icon) = ui.remove_tray_by_id("workspace") {
+            let _ = icon.set_visible(false);
+        }
+        ui.exit(code);
+    });
+}
+fn quit(app: &AppHandle, update: bool) {
+    let app = app.clone();
+    if app.state::<Desktop>().closing.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let state = app.state::<Desktop>();
+        window::save(&app);
+        match state.gateway.stop(update) {
+            Ok(()) => {
+                state.update.finish(update);
+                exit(&app, 0);
+            }
+            Err(e) => {
+                state.closing.store(false, Ordering::SeqCst);
+                if update {
+                    state.update.inform(&app, &e)
+                } else {
+                    native::error(&e)
+                }
+            }
+        }
+    });
+}
+#[tauri::command]
+async fn desktop_action(
+    window: WebviewWindow,
+    action: String,
+    data: Value,
+) -> Result<Value, String> {
+    let app = window.app_handle();
+    let state = app.try_state::<Desktop>().ok_or("窗口未就绪")?;
+    if window.label() != "main"
+        || window
+            .url()
+            .map_err(|_| "窗口未就绪")?
+            .origin()
+            .ascii_serialization()
+            != state.origin
+    {
+        return Err("来源不匹配".into());
+    }
+    match action.as_str() {
+        "state" => return Ok(window::snapshot(app)),
+        "minimize" => {
+            let _ = window.minimize();
+        }
+        "maximize" => {
+            if window.is_maximized().unwrap_or(false) {
+                let _ = window.unmaximize();
+            } else {
+                let _ = window.maximize();
+            }
+        }
+        "hide" => {
+            window::save(app);
+            window::hide(&window);
+        }
+        "drag" => {
+            let _ = window.start_dragging();
+        }
+        "island" => tray::toggle(app, !island::enabled(app), true)?,
+        "reset-island" => return Ok(Value::Bool(island::reset_position(app))),
+        "locate-island" if data["keyboard"] == true => island::focus(app),
+        "locate-island" => island::reveal(app),
+        "attention" => {
+            let n = data["count"].as_u64().unwrap_or(0).min(1000) as u32;
+            let values = data["values"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(4)
+                .map(|v| v.as_u64().unwrap_or_default().min(1000) as u32)
+                .collect::<Vec<_>>();
+            island::project(app, data["projectId"].as_str().unwrap_or_default());
+            island::refresh_activity(
+                app,
+                data["revision"].as_u64().unwrap_or(0),
+                data["activityRows"].as_u64().unwrap_or(0).min(4) as u8,
+            );
+            tray::attention(app, n, &values, data["signal"].as_str().unwrap_or_default());
+        }
+        "plugin-new" => {
+            let plugin = data["pluginId"].as_str().unwrap_or("");
+            if !state.protocols.contains_key(plugin)
+                || !window.is_visible().unwrap_or(false)
+                || !window.is_focused().unwrap_or(false)
+            {
+                return Ok(Value::Bool(false));
+            }
+            let gateway = state.gateway.clone();
+            return tauri::async_runtime::spawn_blocking(move || gateway.call("openDesktop", data))
+                .await
+                .map_err(|_| "无法打开原应用")?;
+        }
+        "open-data" | "manage-installation" => {
+            if !window.is_visible().unwrap_or(false) || !window.is_focused().unwrap_or(false) {
+                return Ok(Value::Bool(false));
+            }
+            let opened = if action == "open-data" {
+                let home = &state.gateway.paths.home;
+                home.is_dir() && native::open(&home.to_string_lossy())
+            } else {
+                update::install_root().is_some() && native::open("ms-settings:appsfeatures")
+            };
+            return Ok(Value::Bool(opened));
+        }
+        "installed-update" => {
+            #[allow(unused_mut)]
+            let mut result = update::inspect();
+            result["installed"] = json!(update::install_root().is_some());
+            result["lite"] = json!(runtime::is_lite(&state.gateway.paths.root));
+            #[cfg(feature = "online-updates")]
+            channel::status(app, &mut result);
+            return Ok(result);
+        }
+        #[cfg(feature = "online-updates")]
+        "check-online" => return channel::check(app).await,
+        "launch-installed" => {
+            if !window.is_visible().unwrap_or(false) || !window.is_focused().unwrap_or(false) {
+                return Err("请在 Kude 中确认更新。".into());
+            }
+            if state.update.detail().is_null() {
+                let expected = data["version"].as_str().unwrap_or_default().to_owned();
+                #[cfg(feature = "online-updates")]
+                {
+                    let handle = app.clone();
+                    let target = expected.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        channel::install_if_staged(&handle, &target)
+                    })
+                    .await
+                    .map_err(|_| "无法安装更新")??;
+                }
+                update::launch_registered(&expected)?;
+            } else {
+                state.update.check(app);
+            }
+        }
+        "apply-update" => state.update.check(app),
+        "cancel-update" => state.update.cancel(app),
+        "check-update" => {
+            if state.update.valid(&data["nonce"]) {
+                if data["ready"] == true {
+                    quit(app, true)
+                } else {
+                    state.update.inform(app, "")
+                }
+            }
+        }
+        _ => return Err("未知窗口操作".into()),
+    }
+    Ok(Value::Null)
+}
+fn launch_service(
+    paths: Paths,
+    handle: AppHandle,
+) -> Result<(Arc<service::Service>, Value), String> {
+    loop {
+        match service::Service::start(paths.clone(), handle.clone()) {
+            Ok(result) => return Ok(result),
+            Err(e) if e == service::IN_USE && !smoke() && !benchmark() => {
+                if !native::retry_legacy() {
+                    std::process::exit(0)
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+fn initialize(
+    app: &mut tauri::App,
+    paths: Paths,
+    owner: update::Update,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let handle = app.handle().clone();
+    #[cfg(feature = "online-updates")]
+    channel::configure(&handle)?;
+    // Create the WebView in parallel with the local service. Until the pipe
+    // returns the authenticated origin the hidden window can load only about:blank.
+    let child_paths = paths.clone();
+    let ui = handle.clone();
+    let starting = std::thread::spawn(move || launch_service(child_paths, ui));
+    let (rect, min, maximized) = window::layout(&handle, &paths.home);
+    let allowed = Arc::new(std::sync::OnceLock::new());
+    let binding = allowed.clone();
+    let main = WebviewWindowBuilder::new(
+        app,
+        "main",
+        WebviewUrl::External(tauri::Url::parse("about:blank")?),
+    )
+    .title("Kude")
+    .visible(false)
+    .decorations(false)
+    .shadow(true)
+    .background_color(tauri::window::Color(23, 23, 25, 255))
+    .inner_size(rect.width as f64, rect.height as f64)
+    .min_inner_size(min.0 as f64, min.1 as f64)
+    .data_directory(paths.home.join("webview2"))
+    .disable_drag_drop_handler()
+    .devtools(false)
+    .on_navigation(move |u| match binding.get() {
+        None => u.as_str() == "about:blank",
+        Some(origin) => &u.origin() == origin && u.path() == "/",
+    })
+    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+    .initialization_script(include_str!("bridge.js"))
+    .build()
+    .map_err(|_| "主窗口未能启动。请检查 WebView2 和 Kude 数据目录。")?;
+    let (gateway, ready) = starting.join().map_err(|_| "无法启动本机网关")??;
+    let mut url = tauri::Url::parse(ready["url"].as_str().ok_or("网关未就绪")?)?;
+    if url.scheme() != "http"
+        || url.host_str() != Some("127.0.0.1")
+        || url.origin().ascii_serialization() != ready["origin"]
+    {
+        return Err("仅允许本机网关".into());
+    }
+    if env::args().any(|a| a == "--welcome") {
+        url.set_query(Some("welcome=1"))
+    }
+    let origin = url.origin();
+    let protocols = ready["desktopPlugins"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| {
+            let id = v["id"].as_str()?;
+            let uri = v["url"].as_str()?;
+            native::registered(uri).then(|| (id.into(), uri.into()))
+        })
+        .collect();
+    app.manage(Desktop {
+        gateway,
+        protocols,
+        origin: origin.ascii_serialization(),
+        rect: Mutex::new(rect),
+        saved: AtomicBool::new(true),
+        closing: AtomicBool::new(false),
+        update: owner,
+    });
+    allowed.set(origin).map_err(|_| "网关已连接")?;
+    main.navigate(url).map_err(|_| "无法连接本地界面")?;
+    window::observe(&main, rect);
+    if !smoke() && !benchmark() {
+        tray::install(&handle)?;
+    }
+    if maximized {
+        let _ = main.maximize();
+    }
+    if !smoke() {
+        window::show(&handle);
+    }
+    let persist = env::args().any(|a| a == "--enable-island");
+    if persist
+        || env::args().any(|a| a == "--island")
+        || window::read(&paths.home.join("island.json"))["enabled"] == true
+    {
+        tray::toggle(&handle, true, persist)?;
+    }
+    app.state::<Desktop>().update.publish(handle);
+    Ok(())
+}
+fn benchmark() -> bool {
+    env::var_os("TANDEM_HOME").is_some() && env::var("TANDEM_BENCHMARK").as_deref() == Ok("1")
+}
+fn run() -> Result<(), String> {
+    let paths = Paths::resolve()?;
+    let Some(owner) = update::acquire(&paths)? else {
+        return Ok(());
+    };
+    tauri::webview_version()
+        .map_err(|_| "无法启动界面。请先安装或修复 Microsoft Edge WebView2 运行时。")?;
+    let app = tauri::Builder::default()
+        .manage(island::Island::default())
+        .invoke_handler(tauri::generate_handler![
+            desktop_action,
+            island::island_review,
+            island::island_activity,
+            island::island_event
+        ])
+        .setup(move |app| {
+            if let Err(error) = initialize(app, paths, owner) {
+                native::error(&error.to_string());
+                if let Some(icon) = app.remove_tray_by_id("workspace") {
+                    let _ = icon.set_visible(false);
+                }
+                // No event loop is available to handle a failed setup. Closing
+                // our pipe makes the child release its project lock.
+                std::process::exit(1)
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .map_err(|e| e.to_string())?;
+    app.run(|app, event| {
+        if let tauri::RunEvent::ExitRequested {
+            api, code: None, ..
+        } = event
+        {
+            if !app.state::<Desktop>().closing.load(Ordering::SeqCst) {
+                api.prevent_exit();
+                quit(app, false)
+            }
+        }
+    });
+    Ok(())
+}
+fn smoke() -> bool {
+    env::var_os("TANDEM_HOME").is_some() && env::var("TANDEM_SMOKE").as_deref() == Ok("1")
+}
+fn main() {
+    if let Err(e) = run() {
+        native::error(&e);
+        std::process::exit(1)
+    }
+}

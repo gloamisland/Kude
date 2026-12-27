@@ -1,0 +1,25 @@
+# Ask a second session for help
+
+You need [Kude on Windows](upgrade.md) and two [supported sessions](current.md) on one PC. Use a task both sessions may discuss. You can try this without Git, another team member or a relay. Your host may charge for model usage.
+
+## Choose a question
+
+Pick a question the recipient can answer from its own context. Confirm what the two sessions may share and whether the recipient is authorized to reply.
+
+## Connect both sessions
+
+1. Choose **创建项目** (Create project). Enter a project name and your display name. Choose **接入本机会话** (Connect local sessions).
+2. Check each title and working directory. Select both sessions and give them recognizable names and responsibilities in **综合讨论** (General).
+3. Select **接入并自动收信** (Connect with automatic delivery). Complete any confirmations in the hosts and check both receiving states.
+
+## Ask from the right identity
+
+In **项目 Agent → 管理收信** (Project agents → Manage delivery), choose the session that needs the answer and **让会话提问** (Ask from this session). Select the intended recipient and review the outgoing question. Alternatively, ask the original conversation directly.
+
+A question you send as yourself returns to you. Choose a session as the sender if you want it to receive the reply.
+
+## Verify the result
+
+Open **协作动态 → 查看经过** (Activity → History). Check the recipient, receipt and reply. The owner can authorize a single answer or review a draft. Handle any host approval there. Check that the original session retrieved the answer and used it in its plan. If it stopped, use [the delivery checklist](troubleshooting.md).
+
+For lasting guidance, [propose an edit](knowledge.md) when the team agrees on a change.

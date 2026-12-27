@@ -1,0 +1,31 @@
+# Release notes
+
+[Install or update](upgrade.md) · [Desktop and Island](desktop.md)
+
+## 0.76.1
+
+Review reminders for your own @mentions when connecting a session. See per-session retrieval status and request a reminder for a single older post. Open the data folder and Windows uninstall settings from Version and updates. Kude now uses the MIT license.
+
+## 0.76.0
+
+Windows installers now run directly from a single file. Lite uses Node.js 24+ on PATH. The full edition includes a private runtime. The relay ships separately and can run without Docker.
+
+## 0.75.4
+
+KudeSetup.exe stores new profiles in a shared data folder beside version directories. Upgrades preserve existing data. Update-enabled Windows installations verify both the ZIP and its version before installation. Portable copies continue to use manual updates.
+
+## 0.75.3
+
+Empty spaces and the project overview now offer the same session choices. Reuse a project session, connect a local conversation or create one. Manual pairing and MCP configuration are under **其他接入方式**. Explore the interactive collaboration diagram on the home page.
+
+## 0.75.2
+
+Reset Island’s position in Settings → General. Dragging no longer adds a button to the panel. The sidebar keeps teammate names while hiding repeated local labels. The website and user guide are available in English and Chinese.
+
+## 0.75.1
+
+The title bar keeps a single Island switch. Hover over the strip to inspect activity, or focus the enabled switch and press ↓. Press Esc to return.
+
+## 0.75.0
+
+The app, packages, invitations and new MCP configurations use the Kude name. Existing projects, invitations and pairings carry over. Island adapts to its content. The preview has online update checks off by default.

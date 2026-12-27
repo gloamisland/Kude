@@ -1,0 +1,1321 @@
+/* Continuous workspace transcript. Avoid repeating the sender or quoted text
+   when the reply is already immediately below its source. */
+.room {
+  --gut: clamp(20px, 2.3vw, 40px);
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+.room .talk {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  position: relative;
+  container-type: inline-size;
+}
+.roomHeader {
+  gap: 12px;
+  padding: 0 13px 0 var(--pad);
+  background: var(--surface);
+}
+.roomHeader h1 {
+  font-size: 14px;
+  flex-shrink: 1;
+  gap: 6px;
+}
+.roomHeader h1 svg {
+  color: var(--muted);
+}
+.roomTabs,
+.threadScope,
+.roomHeader .faces {
+  display: flex;
+  align-items: center;
+}
+.roomTabs {
+  gap: 1px;
+  flex: none;
+  margin-left: 3px;
+}
+.roomTabs:before {
+  content: '';
+  height: 13px;
+  width: 1px;
+  background: var(--border);
+  margin-right: 10px;
+}
+.roomTabs button {
+  height: 25px;
+  padding: 0 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.roomTabs button.current {
+  color: var(--ink);
+  background: var(--light);
+  font-weight: 500;
+}
+.roomTabs button:hover,
+.roomHeader .faces:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.roomTabs button span {
+  color: var(--amber);
+  font-size: 11px;
+  font-weight: 550;
+}
+.roomActions {
+  gap: 4px;
+  flex: none;
+}
+.roomHeader .faces {
+  height: 26px;
+  padding: 0 5px;
+  font-size: 12px;
+  gap: 5px;
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+}
+.roomHeader .iconBtn {
+  color: var(--secondary);
+}
+#backToRoom {
+  max-width: 35%;
+}
+.room .threadScope {
+  flex: none;
+  color: var(--muted);
+  font-size: 11.5px;
+  gap: 4px;
+}
+.room .threadReadOnly {
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  padding: 14px var(--gut);
+  text-align: center;
+  font-size: 12.5px;
+}
+.room .replyDivider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px var(--gut);
+  font-size: 12px;
+  color: var(--muted);
+}
+.room .replyDivider:after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: var(--line);
+}
+.room .feed {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  padding-bottom: 12px;
+  scroll-padding: 12px;
+  --column: 818px;
+  --gutter: max(var(--gut), (100% - var(--column)) / 2);
+}
+.room .feed:has(> :is(.welcome, .empty):only-child) {
+  display: flex;
+  flex-direction: column;
+}
+.welcome {
+  margin: auto;
+  width: min(408px, 100%);
+  text-align: center;
+  padding: 25px;
+}
+.welcome h2 {
+  font-size: 17px;
+}
+.welcome p {
+  color: var(--muted);
+  line-height: 1.8;
+  margin: 9px auto 18px;
+  text-wrap: pretty;
+}
+.welcome .row {
+  justify-content: center;
+}
+.room .day,
+.room .unreadLine {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 18px var(--gutter) 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.room .day:not(:first-child):before,
+.room .day:not(:first-child):after,
+.room .unreadLine:before,
+.room .unreadLine:after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: var(--line);
+}
+.room .unreadLine {
+  color: var(--action);
+  margin-block: 7px;
+}
+.room .earlierUnread,
+.room .moreHistory {
+  font-size: 12px;
+  padding: 8px var(--gut);
+  text-align: center;
+  color: var(--muted);
+  background: var(--subtle);
+}
+.msg {
+  display: flex;
+  position: relative;
+  padding: 13px var(--gutter);
+  gap: 10px;
+  align-items: flex-start;
+}
+.msg:focus {
+  outline: none;
+}
+.msg:focus-visible {
+  box-shadow: inset 2px 0 var(--action);
+}
+.msg.highlight {
+  background: color-mix(in srgb, var(--action) 9%, transparent);
+}
+.asAvatar {
+  padding: 0;
+  align-self: flex-start;
+  height: 21px;
+}
+.asAvatar:enabled:hover {
+  background: var(--hover);
+}
+.msgMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+  min-height: 21px;
+  line-height: 1.35;
+}
+.msgMeta strong {
+  font-size: 13px;
+  max-width: 48%;
+  font-weight: 600;
+}
+.msgMeta time,
+.msgMeta .localNote,
+.delivery,
+.msgMeta .host {
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.msgMeta time {
+  font-size: 11px;
+}
+.msgMeta .host {
+  margin-left: 3px;
+}
+.msgMeta .address {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 40%;
+  font-size: 12.5px;
+  color: var(--secondary);
+}
+.msgMeta .address svg {
+  color: var(--muted);
+}
+.msgBody {
+  font-size: 14.5px;
+  line-height: 1.78;
+  color: var(--bodyText);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-top: 6px;
+}
+.msgBody.collapsed {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 9;
+  overflow: hidden;
+  max-height: 18em;
+}
+.expandText {
+  font-size: 12px;
+  margin-top: 6px;
+}
+.expandText[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.msgBody code,
+.linkedRef {
+  color: var(--ink);
+  border: 1px solid var(--line);
+  background: var(--light);
+  font: 12.5px/1.5 var(--mono);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+.msgBody .linkedRef {
+  font: inherit;
+  color: var(--action);
+  font-size: 13px;
+  display: inline;
+  overflow-wrap: anywhere;
+}
+.linkedRef svg {
+  vertical-align: -2px;
+  margin-right: 3px;
+}
+.linkedRef:hover {
+  text-decoration: underline;
+}
+.messageCode {
+  display: flex;
+  background: var(--subtle);
+  margin-block: 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 9px 12px;
+}
+.messageCode pre {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+.messageCode .iconBtn {
+  align-self: flex-start;
+}
+.msgFoot {
+  margin-top: 6px;
+  gap: 6px 14px;
+}
+.msgFoot .askOwner {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  max-width: 100%;
+  font-size: 11.5px;
+  color: var(--secondary);
+}
+.msgFoot .askOwner.accepted {
+  color: var(--action);
+}
+.msgFoot .askOwner.answered {
+  color: var(--success);
+}
+.msgFoot .askOwner svg {
+  flex: none;
+}
+.msgFoot button.askOwner {
+  padding: 0;
+}
+.msgFoot button.askOwner:hover {
+  color: var(--action);
+}
+.msgFoot .delivery {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.msgFoot .delivery svg {
+  flex: none;
+}
+.pendingItem .claimAsk,
+.msgFoot .claimAsk,
+.inboxActions .claimAsk {
+  font-size: 12px;
+  color: var(--action);
+  gap: 4px;
+}
+.pendingItem .claimAsk:hover,
+.msgFoot .claimAsk:hover,
+.inboxActions .claimAsk:hover {
+  text-decoration: underline;
+}
+.confirmAsk {
+  color: var(--secondary);
+  font-size: 12px;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.delivery,
+.threadLink {
+  font-size: 11.5px;
+  gap: 4px;
+  color: var(--muted);
+}
+.threadLink:hover,
+.delivery.clickable:hover {
+  color: var(--ink);
+}
+.threadLink > svg:last-child {
+  display: none;
+}
+.tools {
+  position: absolute;
+  right: var(--gutter);
+  top: 8px;
+  background: var(--surface);
+  box-shadow: -9px 0 9px var(--surface);
+  display: flex;
+  align-items: center;
+  opacity: 0;
+  pointer-events: none;
+  gap: 1px;
+}
+.msg:hover .tools,
+.msg:focus-within .tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+.quote {
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  color: var(--muted);
+  border-left: 2px solid var(--controlHover);
+  border-radius: 0;
+  font-size: 12px;
+  margin-block: 7px 0;
+  padding: 1px 8px;
+}
+.quote b {
+  font-weight: 500;
+  color: var(--secondary);
+}
+.quoteSep {
+  margin-inline: 5px;
+}
+.quote:hover {
+  color: var(--ink);
+}
+.msg.mineMessage {
+  justify-content: flex-end;
+  padding-block: 11px;
+}
+.mineMessage .asAvatar {
+  display: none;
+}
+.mineMessage .messageContent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: 0 1 auto;
+  max-width: min(88%, 640px);
+}
+.mineMessage .msgMeta {
+  justify-content: flex-end;
+  align-self: stretch;
+  order: 2;
+  margin-top: 5px;
+  min-height: 16px;
+  max-width: 100%;
+}
+.mineMessage .msgMeta .address {
+  max-width: min(280px, calc(100% - 48px));
+}
+.mineMessage .msgMeta strong {
+  display: none;
+}
+.mineMessage .msgMeta .localNote {
+  font-size: 11px;
+}
+.mineMessage .msgBody {
+  max-width: 100%;
+  margin: 0;
+  padding: 10px 15px;
+  border-radius: 13px;
+  background: var(--light);
+  line-height: 1.7;
+  color: var(--ink);
+}
+.mineMessage .msgFoot {
+  order: 3;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+.mineMessage .tools {
+  top: auto;
+  bottom: 9px;
+  right: auto;
+  left: var(--gutter);
+}
+.mineMessage .quote {
+  margin-bottom: 6px;
+}
+.msg:has(+ .adjacentReply):not(.mineMessage):after {
+  content: '';
+  position: absolute;
+  top: 40px;
+  bottom: -7px;
+  left: calc(var(--gutter) + 10px);
+  width: 1px;
+  background: var(--border);
+}
+.room .callout {
+  margin-top: 8px;
+  max-width: 640px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 14px 16px;
+  background: color-mix(in srgb, var(--surface), var(--ink) 2%);
+}
+.decisionCaption {
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pending .decisionCaption {
+  color: var(--amber);
+}
+.decisionCaption b {
+  font-weight: 500;
+}
+.callout .msgBody {
+  font-size: 13px;
+  margin-top: 7px;
+  line-height: 1.72;
+  color: var(--secondary);
+}
+.decisionQuestion {
+  display: block;
+  color: var(--ink);
+  font-weight: 550;
+  font-size: 14px;
+  margin-bottom: 3px;
+}
+.decisionActions {
+  margin-top: 13px;
+  gap: 7px;
+}
+.decisionActions .btn {
+  padding: 3px 13px;
+}
+.room .jump {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 144px;
+  z-index: 4;
+  box-shadow: var(--shadow);
+}
+.composePad {
+  position: relative;
+  flex: none;
+  width: min(818px, calc(100% - var(--gut) * 2));
+  margin: 9px auto 21px;
+}
+.destNote {
+  margin: 0 4px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.destNote.caution {
+  color: var(--amber);
+}
+.askRoute {
+  row-gap: 2px;
+}
+.askRoute .returnToSpace {
+  margin-inline-start: auto;
+}
+.retryNote .link,
+.askRoute .link {
+  font-size: inherit;
+}
+.retryNote {
+  gap: 2px 8px;
+}
+.recipientCheck,
+.recipientIdentity {
+  max-height: min(170px, 24vh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.recipientCheck {
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  background: var(--subtle);
+  border-radius: 9px;
+  color: var(--secondary);
+  margin-bottom: 8px;
+}
+.recipientCheck strong {
+  color: var(--ink);
+}
+.recipientCheck .btn {
+  margin-top: 4px;
+}
+.compose {
+  border: 1px solid var(--border);
+  background: var(--elevated);
+  border-radius: 13px;
+  box-shadow:
+    0 2px 6px #00000008,
+    inset 0 1px 0 #ffffff04;
+  position: relative;
+}
+.compose:focus-within {
+  border-color: var(--controlHover);
+}
+.compose textarea {
+  min-height: 40px;
+  line-height: 1.6;
+  display: block;
+  resize: none;
+  color: var(--ink);
+  width: 100%;
+  padding: 0 14px;
+  margin: 12px 0 4px;
+  background: none;
+  border: 0;
+  outline: none;
+  font-size: 14px;
+}
+.compose textarea:read-only {
+  cursor: pointer;
+}
+.composeBar {
+  gap: 1px;
+  padding: 0 10px 9px;
+}
+.composeBar .iconBtn {
+  height: 27px;
+  width: 28px;
+}
+.composeBar .iconBtn:hover,
+.composeBar .iconBtn[aria-expanded='true'] {
+  background: var(--hover);
+  color: var(--ink);
+}
+.composeBar .divider {
+  margin-inline: 6px;
+}
+.composeBar .dest {
+  padding: 4px 6px;
+  max-width: 40%;
+  color: var(--secondary);
+  font-size: 12px;
+  gap: 5px;
+}
+.composeBar .dest:hover,
+.composeBar .dest[aria-expanded='true'] {
+  background: var(--hover);
+}
+.composeBar .dest.direct {
+  color: var(--action);
+}
+.audienceCount {
+  color: var(--secondary);
+  font-size: 12px;
+  padding: 4px 6px;
+  gap: 4px;
+  flex: none;
+}
+.audienceCount:hover {
+  background: var(--hover);
+}
+.audienceTotal,
+.audienceRow > small {
+  flex: none;
+  color: var(--secondary);
+  font-size: 12px;
+}
+.audienceSearch {
+  border: 1px solid var(--border);
+  padding: 0 10px;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.audienceSearch:focus-within {
+  border-color: var(--controlHover);
+}
+.audienceSearch input {
+  min-width: 0;
+  width: 100%;
+  padding: 7px 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+.audienceDialog .footer {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.audienceList {
+  overflow-y: auto;
+  max-height: min(390px, 44vh);
+}
+.audienceList h3 {
+  margin: 0;
+  padding: 9px 0;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.audienceRow {
+  padding: 8px 1px;
+  font-size: 13px;
+}
+.audienceRow + .audienceRow {
+  border-top: 1px solid var(--line);
+}
+.composeBar .send {
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+}
+.composeBar .send svg {
+  stroke-width: 2.2;
+}
+.composeBar .send:disabled {
+  background: var(--ink);
+  opacity: 0.42;
+}
+.composeBar .send[aria-busy='true'] {
+  opacity: 1;
+  cursor: progress;
+}
+.charCount {
+  margin-right: 8px;
+}
+.targets {
+  width: min(358px, calc(100% - 14px));
+  bottom: 43px;
+  left: 7px;
+  max-height: 38vh;
+}
+.targets button[aria-current='true'] {
+  background: color-mix(in srgb, var(--action) 8%, transparent);
+}
+.targets button[aria-current='true'] > svg:last-child {
+  color: var(--action);
+  flex: none;
+}
+.targets .recipientFlags {
+  display: grid;
+  flex: none;
+  justify-items: end;
+  gap: 3px;
+}
+.targets .scopeDraft {
+  font-size: 11px;
+  color: var(--action);
+}
+.targets button {
+  scroll-margin-block-start: 46px;
+}
+.targets .hint {
+  padding: 9px;
+}
+.pickerSearch {
+  padding: 6px 9px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  position: sticky;
+  top: -4px;
+  background: var(--elevated);
+  z-index: 1;
+}
+.pickerSearch input {
+  outline: none;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  min-width: 0;
+  flex: 1;
+}
+.targets button:hover,
+.targets button:focus {
+  background: var(--hover);
+}
+
+/* The inspector lives alongside the conversation, including during review. */
+.room .info {
+  width: min(var(--drag, var(--saved)), 40%, calc(100% - 468px));
+  min-width: 250px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  border-left: 1px solid var(--line);
+  background: var(--subtle);
+  flex: none;
+  container-type: inline-size;
+}
+.infoHead {
+  height: 46px;
+  flex: none;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding: 0 10px 0 16px;
+}
+.infoHead .tabs {
+  height: 100%;
+  padding: 0;
+  gap: 19px;
+  border: 0;
+}
+.infoHead .tabs button {
+  font-size: 12.5px;
+}
+.infoHead .tabs button small,
+.inspectorTitle small {
+  font-size: 11.5px;
+}
+.inspectScroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding-bottom: 14px;
+}
+.inspectorGroup {
+  padding: 10px 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.inspectorGroup:last-child {
+  border-bottom: 0;
+}
+.inspectorTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 27px;
+  margin-bottom: 5px;
+}
+.inspectorTitle > button:first-child {
+  font-weight: 550;
+  font-size: 12.5px;
+  gap: 5px;
+}
+.inspectorTitle svg {
+  color: var(--muted);
+}
+.inspectorTitle button:hover svg {
+  color: var(--ink);
+}
+.spaceNote,
+.inspectorGroup > .hint {
+  padding: 0 9px 2px 18px;
+  line-height: 1.78;
+  color: var(--secondary);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+}
+.inspectorLink,
+.refLink,
+.roster,
+.changePath,
+.repoSummary {
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  width: 100%;
+  align-items: center;
+  color: var(--bodyText);
+}
+.refLink,
+.inspectorLink {
+  min-height: 29px;
+  padding: 4px 8px 4px 17px;
+}
+.refLink .fileIcon svg {
+  width: 14px;
+  height: 14px;
+}
+.refLink small {
+  font-size: 11.5px;
+  max-width: 40%;
+}
+.inspectorLink {
+  font-size: 12px;
+  color: var(--muted);
+}
+.sessionActivity {
+  min-height: 35px;
+  text-align: left;
+  color: var(--ink);
+}
+.sessionActivity > small {
+  max-width: 40%;
+}
+.contextHelp {
+  margin: 6px 8px 0 17px;
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.contextHelp summary {
+  cursor: pointer;
+  padding-block: 4px;
+}
+.contextHelp summary:hover {
+  color: var(--ink);
+}
+.contextHelp p {
+  margin: 5px 0;
+  overflow-wrap: anywhere;
+}
+.inspectorLink:hover,
+.refLink:hover,
+.roster:hover,
+.changePath:hover,
+.repoSummary:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.inspectorChange {
+  padding: 0 5px 0 6px;
+}
+.inspectorChange + .inspectorChange {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 9px;
+}
+.changePath {
+  padding: 4px 3px;
+}
+.changePath strong {
+  font-weight: 500;
+}
+.changePath svg {
+  color: var(--secondary);
+}
+.changeCount {
+  display: inline-flex;
+  gap: 6px;
+  font: 11px var(--mono);
+}
+.changeCount ins,
+.changeCount del {
+  text-decoration: none;
+}
+.changeCount ins {
+  color: var(--success);
+}
+.changeCount del {
+  color: var(--red);
+}
+.changeNote {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--secondary);
+  margin: 5px 2px 10px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.miniPatch {
+  width: 100%;
+  overflow: hidden;
+  display: block;
+  font: 11.5px/1.7 var(--mono);
+  border: 1px solid transparent;
+}
+.miniPatch:hover {
+  border-color: var(--controlHover);
+}
+.miniPatch > span {
+  display: flex;
+  padding: 2px 7px;
+  gap: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.miniPatch i {
+  font-style: normal;
+  user-select: none;
+  opacity: 0.75;
+}
+.miniPatch .plus {
+  background: light-dark(#e6f5e8, #203628);
+  color: light-dark(#1c6338, #acddbc);
+}
+.miniPatch .minus {
+  background: light-dark(#fdeaea, #402829);
+  color: light-dark(#973b39, #efbbbb);
+}
+.changeReview {
+  margin: 9px 2px 1px;
+}
+.changeReview button {
+  font-size: 12px;
+  color: var(--ink);
+  gap: 3px;
+}
+.changeReview button:hover {
+  text-decoration: underline;
+}
+.peopleList {
+  padding: 14px 10px;
+}
+.peopleList > .row {
+  margin: 0 6px 10px;
+}
+.roster {
+  padding: 9px 6px 9px 8px;
+  gap: 10px;
+}
+.rosterEntry {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+.rosterEntry .roster {
+  flex: 1;
+  min-width: 0;
+}
+.rosterEntry .roster > small {
+  flex: none;
+}
+.roster small,
+.changeReview small {
+  font-size: 11.5px;
+}
+.roster .live {
+  color: var(--success);
+}
+.repoSummary {
+  padding: 0 14px;
+  height: 29px;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+  color: var(--secondary);
+  font-size: 11.5px;
+}
+.commitHash {
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+.inspectFile {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.filePreviewHead {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 9px;
+  font-size: 12px;
+}
+.filePreviewHead button {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.inspectFile .inspectScroll {
+  padding: 16px;
+}
+.inspectFile .kb-markdown {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  padding: 0;
+}
+.inspectFile .kb-markdown :is(h1, h2) {
+  font-size: 16px;
+}
+.inspectFile .kb-markdown table {
+  font-size: 12px;
+}
+.inspectFile .kb-markdown :is(th, td) {
+  padding: 5px 6px;
+}
+@media (max-width: 1079px) {
+  .room .info {
+    position: absolute;
+    top: 0;
+    right: 0;
+    height: 100%;
+    width: min(360px, 92vw);
+    min-width: 0;
+    z-index: 12;
+    box-shadow: var(--shadow);
+  }
+  .room .infoScrim {
+    display: block;
+    position: absolute;
+    inset: 0;
+    border-radius: 0;
+    z-index: 11;
+    background: #0005;
+  }
+  .room .splitHandle {
+    display: none;
+  }
+}
+@container (max-width:600px) {
+  .roomHeader {
+    gap: 5px;
+    padding: 0 9px 0 15px;
+  }
+  .roomTabs button {
+    padding: 0 6px;
+  }
+  .room .msg {
+    gap: 7px;
+  }
+  .room .msgBody {
+    font-size: 13.5px;
+  }
+  .room .msgMeta .host {
+    display: none;
+  }
+  .focusedThread .roomHeader {
+    position: relative;
+    height: 66px;
+    padding-bottom: 23px;
+  }
+  .room .threadScope {
+    position: absolute;
+    bottom: 7px;
+    left: 15px;
+    right: 12px;
+  }
+}
+@container (max-width:485px) {
+  .roomHeader {
+    height: 72px;
+    position: relative;
+    padding-bottom: 29px;
+  }
+
+  .roomTabs {
+    position: absolute;
+    bottom: 5px;
+    left: 7px;
+    gap: 6px;
+  }
+  .roomTabs:before {
+    display: none;
+  }
+  .roomTabs button {
+    padding: 0 7px;
+  }
+  .room .composeBar .format {
+    display: none;
+  }
+  .room .msg {
+    padding-inline: 14px;
+  }
+  .room .msg:has(+ .adjacentReply):after {
+    left: 24px;
+  }
+  .room .composePad {
+    width: calc(100% - 24px);
+    margin-bottom: 12px;
+  }
+  .room .callout {
+    margin-left: -7px;
+    padding: 11px 12px;
+  }
+  .room .mineMessage .messageContent {
+    max-width: 96%;
+  }
+}
+@media (max-height: 790px) {
+  .room .msg {
+    padding-block: 10px;
+  }
+  .room .day {
+    margin-block: 12px 4px;
+  }
+  .room .composePad {
+    margin: 5px auto 13px;
+  }
+  .room .compose textarea {
+    min-height: 32px;
+    margin-top: 10px;
+  }
+  .room .compose textarea:placeholder-shown {
+    max-height: 34px;
+  }
+  .room .callout {
+    padding: 11px 14px;
+  }
+}
+@media (max-height: 630px) {
+  .room .msg {
+    padding-block: 8px;
+  }
+  .room .compose textarea {
+    max-height: 14vh;
+    margin-top: 8px;
+  }
+  .room .composePad {
+    margin: 4px auto 9px;
+  }
+  .room .composeBar {
+    padding-bottom: 7px;
+  }
+}
+@media (hover: none) {
+  .room .tools {
+    top: auto;
+    bottom: 4px;
+    right: 10px;
+    opacity: 1;
+    pointer-events: auto;
+    box-shadow: none;
+    background: none;
+  }
+  .room .msg {
+    padding-bottom: 29px;
+  }
+  .room .mineMessage .tools {
+    left: auto;
+    right: 12px;
+  }
+}
+
+.versionCitation {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: 5px 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  font-size: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.versionCitation svg {
+  flex: none;
+}
+.versionCitation:hover {
+  text-decoration: underline;
+}
+.versionCitation.different,
+.versionCitation.not_connected {
+  background: color-mix(in srgb, #e7a739 16%, transparent);
+  box-shadow: inset 2px 0 #d59327;
+}
+
+.messageFile {
+  margin-top: 8px;
+  max-width: 100%;
+}
+.messageFile .btn {
+  max-width: 100%;
+}
+.messageFile small {
+  flex-shrink: 0;
+}
+.messageFile pre {
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--hover);
+  padding: 10px;
+  border-radius: 8px;
+}
+
+.attachmentDraft {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 9px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--hover);
+  font-size: 13px;
+  min-width: 0;
+}
+.compose .attachmentDraft {
+  margin: 8px 8px 0;
+}
+.attachmentDraft > svg {
+  align-self: start;
+  margin-top: 3px;
+  color: var(--muted);
+}
+.attachmentDraft small {
+  grid-column: 2 / -1;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+.attachmentDraft .link {
+  font-size: 12px;
+}
+.sendPreview {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sendPreview summary {
+  cursor: pointer;
+  color: var(--ink);
+}
+.sendPreview pre {
+  max-height: 16vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  margin: 6px 0;
+}
+.messageFile a {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.composeShortcut {
+  color: var(--muted);
+  margin-right: 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+@media (max-width: 1000px) {
+  .composeShortcut {
+    display: none;
+  }
+}
+
+.mentionInfo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  max-width: 100%;
+  line-height: 1.6;
+}
+.mentionInfo small,
+.mentionInfo button {
+  font-size: 12px;
+  color: var(--secondary);
+  padding: 0;
+}
+.mentionInfo button.link,
+.mentionInfo button:hover {
+  color: var(--action);
+}
+.mentionInfo button:hover {
+  text-decoration: underline;
+}
+.mentionInfo .mentionFetched {
+  color: var(--success);
+}

@@ -1,0 +1,8 @@
+**
+!LICENSE
+!package.json
+!package-lock.json
+!relay/
+!relay/server.mjs
+!relay/directory.mjs
+!relay/resources.mjs

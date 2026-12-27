@@ -1,0 +1,32 @@
+{
+  "name": "@kude/driver-sdk",
+  "license": "MIT",
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs"
+    },
+    "./host": {
+      "types": "./host.d.ts",
+      "import": "./host.mjs"
+    }
+  },
+  "bin": {
+    "workspace-driver": "./cli.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "index.d.ts",
+    "host.mjs",
+    "client.mjs",
+    "host.d.ts",
+    "cli.mjs",
+    "template/driver.mjs",
+    "README.md"
+  ]
+}

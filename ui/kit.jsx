@@ -1,0 +1,513 @@
+import React, { createContext, useContext, useRef, useEffect, useLayoutEffect, useState } from 'react'
+import { holdUpdateForDialog } from './updateGuard.mjs'
+import { angles, stroke, weight } from './brand.mjs'
+import {
+  Check,
+  Copy,
+  FileText,
+  FileCode2,
+  X,
+  Activity,
+  PanelsTopLeft,
+  Inbox,
+  Users,
+  BookOpen,
+  SlidersHorizontal,
+} from 'lucide-react'
+
+// The sidebar, page heading and command palette share the same identity.
+export const workspacePages = {
+  overview: { title: '项目总览', icon: PanelsTopLeft },
+  inbox: { title: '收件箱', icon: Inbox },
+  activity: { title: '协作动态', icon: Activity },
+  agents: { title: '项目 Agent', icon: Users },
+  library: { title: '项目知识', icon: BookOpen },
+  settings: { title: '项目设置', icon: SlidersHorizontal },
+}
+
+export function PageIcon({ page, size = 16 }) {
+  const Icon = workspacePages[page].icon
+  return <Icon size={size} aria-hidden="true" />
+}
+
+export function PageHeader({ page, className = '', children }) {
+  return (
+    <header className={'topbar pageHeader ' + className} data-page={page}>
+      <h1 className="pageHeading">
+        <PageIcon page={page} />
+        {workspacePages[page].title}
+      </h1>
+      {children}
+    </header>
+  )
+}
+
+// The active view owns its search field. Do not take over typing, IME
+// composition or shortcuts while the user is in a dialog.
+export function usePageSearch(reveal) {
+  const input = useRef(null)
+  const before = useRef(reveal)
+  before.current = reveal
+  useLayoutEffect(() => {
+    function focus(e) {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.altKey ||
+        e.shiftKey ||
+        !input.current ||
+        document.querySelector('dialog[open]')
+      )
+        return
+      const modifier = e.ctrlKey || e.metaKey
+      if (modifier ? e.key.toLowerCase() !== 'f' : e.key !== '/') return
+      const editing = e.target.closest?.('input,textarea,select,[contenteditable=true]')
+      if (editing && (!modifier || editing !== input.current)) return
+      if (!input.current.getClientRects().length && !before.current) return
+      e.preventDefault()
+      const select = () => {
+        input.current?.focus()
+        input.current?.select()
+      }
+      if (before.current && !input.current.getClientRects().length) {
+        before.current()
+        requestAnimationFrame(select)
+      } else select()
+    }
+    document.addEventListener('keydown', focus)
+    return () => document.removeEventListener('keydown', focus)
+  }, [])
+  return input
+}
+
+export function stepButtons(event) {
+  if (
+    event.defaultPrevented ||
+    event.nativeEvent.isComposing ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)
+  )
+    return
+  const buttons = [...event.currentTarget.querySelectorAll('button:not(:disabled)')].filter(
+    (b) => b.offsetWidth,
+  )
+  const index = buttons.indexOf(event.target)
+  if (index < 0) return
+  event.preventDefault()
+  const offset = event.key === 'ArrowLeft' ? -1 : 1
+  const next =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? buttons.length - 1
+        : (index + offset + buttons.length) % buttons.length
+  buttons[next].focus()
+}
+
+export const Store = createContext(null)
+export const useApp = () => useContext(Store)
+
+// Mirror the relay's directory rule. A profile is visible to the union of
+// space audiences, even when its owner pauses automatic delivery.
+export function ProfileAudience({ ids, previous = [], joining }) {
+  const { relay, spaces } = useApp()
+  if (!relay.url || relay.status === 'unauthorized') return null
+  const scope = (keys) => spaces.filter((s) => keys.includes(s.id))
+  const rooms = scope(ids)
+  const everyone = rooms.some((s) => !s.memberIds)
+  const members = new Set(rooms.flatMap((s) => s.memberIds || []))
+  const peers = (relay.members || []).filter(
+    (m) => m.id !== relay.memberId && (everyone || members.has(m.id)),
+  )
+  const newlyPublic = (keys) => keys.length > 0 && !scope(keys).some((s) => !s.memberIds)
+  const expanded =
+    everyone && (joining ? joining.some((a) => newlyPublic(a.spaceIds)) : newlyPublic(previous))
+  const title = !rooms.length
+    ? '未选空间，下次同步后从团队名册隐藏'
+    : everyone
+      ? '全项目可见，包括以后加入的成员'
+      : joining
+        ? '本空间指定成员可见，原空间仍保留'
+        : '仅所选空间的指定成员可见'
+  return (
+    <div className="profileAudience" role="group" aria-label="会话资料可见范围" data-expanded={!!expanded}>
+      <b>{title}</b>
+      {expanded && <p role="status">会话原本只在受限空间可见。请先核对名称和职责是否适合公开给全组。</p>}
+      {rooms.length > 0 && (
+        <>
+          <p>共享项目内名称、职责、工具和状态。不会补发其他空间的历史消息。</p>
+          {relay.status !== 'online' ? (
+            <p>当前离线，连接后同步名册。</p>
+          ) : peers.length ? (
+            <details>
+              <summary>
+                {joining ? '目标空间' : '当前范围'}另有 {peers.length} 位成员
+              </summary>
+              <ul>
+                {peers.map((m) => (
+                  <li key={m.id}>
+                    {m.owner} · {m.id.slice(-8)}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : (
+            <p>当前范围内只有你。</p>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+export const nameOf = (path) => path.split('/').at(-1)
+export const pretty = (n) =>
+  n
+    ? new Date(n).toLocaleString('zh-CN', {
+        hour12: false,
+        month: 'numeric',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : '暂无'
+export const clock = (n) =>
+  new Date(n).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })
+export const short = (hash) => hash?.slice(0, 8)
+export const human = (a) => a?.host === 'Human'
+export function noticeLabel(live) {
+  if (live?.answerOnce && (live.armed || live.state === 'sending'))
+    return live.state === 'answering' ? '等待会话答复' : '已授权答复一次'
+  if (live?.state === 'sending') return '正在提交提醒'
+  if (!live?.armed) return ''
+  if (live.window) return `限时多次 · 已用 ${live.used}/${live.window.limit} 次`
+  return live.questionId ? '等待指定回复' : '等待下一批'
+}
+export function inboxIssue(a) {
+  if (a?.automatic?.status === 'failed') return '收信异常'
+  if (a?.automatic?.checking && a.automatic.status !== 'offline') return '检查中'
+  return ''
+}
+export function status(a) {
+  if (a?.sample) return '演示会话'
+  if (a?.paused) return '已暂停'
+  if (a?.threadConflict) return '线程不符'
+  if (a?.threadPending) return '待核对线程'
+  if (a?.online) return '在线'
+  const issue = inboxIssue(a)
+  if (issue) return issue
+  if (a?.gatewayOnline) return '离线，可收件'
+  return '离线'
+}
+export function rosterPresence(agents) {
+  if (!agents.length) return '暂无会话'
+  const real = agents.filter((a) => !a.sample)
+  const online = real.filter((a) => a.online && !a.paused).length
+  const samples = agents.length - real.length
+  if (samples && !real.length) return samples + ' 个演示会话'
+  return online + '/' + real.length + ' 在线' + (samples ? ' · ' + samples + ' 演示' : '')
+}
+export function BrandMark({ size = 20, moving = false }) {
+  return (
+    <svg
+      className={moving ? 'brand-motion' : undefined}
+      width={size}
+      height={size}
+      viewBox="0 0 100 100"
+      aria-hidden="true"
+    >
+      <g
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={weight(size)}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {angles.map((a) => (
+          <path key={a} d={stroke} transform={`rotate(${a} 50 50)`} />
+        ))}
+      </g>
+    </svg>
+  )
+}
+// Keep the original action icon on fast operations, including local sends.
+export function PendingMark({ active, size = 16, children = null }) {
+  const [visible, show] = useState(false)
+  useEffect(() => {
+    if (!active) return
+    const timer = setTimeout(() => show(true), 180)
+    return () => {
+      clearTimeout(timer)
+      show(false)
+    }
+  }, [active])
+  return active && visible ? <BrandMark moving size={size} /> : children
+}
+export function Brand() {
+  return (
+    <div className="brand">
+      <BrandMark />
+      <span>Kude</span>
+    </div>
+  )
+}
+export function Avatar({ a, size = 24, dot = true }) {
+  const type = human(a) ? 'user' : 'session'
+  const tone = [...String(a?.name || '')].reduce((v, c) => v + c.charCodeAt(0), 0) % 5
+  return (
+    <span
+      className={'avatar ' + type + ' tone' + tone}
+      style={{ '--size': size + 'px' }}
+      title={
+        (a?.name || '未知成员') +
+        ' · ' +
+        (human(a) ? '成员' : a?.host || 'Agent') +
+        (dot || a?.sample ? ' · ' + status(a) : '')
+      }
+    >
+      {type === 'user' ? (
+        [...(a.name || a.owner || '我')][0]
+      ) : (
+        <svg
+          className="avatarGlyph"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="2.5" y="4" width="19" height="16" rx="5" />
+          <path d="m7.5 15 2.5-6h2.5L10 15zm5 0L15 9h2.5L15 15z" fill="currentColor" stroke="none" />
+        </svg>
+      )}
+      {dot && !a?.sample && <span className={'light ' + (a?.paused ? 'away' : a?.online ? 'online' : '')} />}
+    </span>
+  )
+}
+export function IconButton({ title, children, className = '', ...props }) {
+  return (
+    <button type="button" className={'iconBtn ' + className} aria-label={title} title={title} {...props}>
+      {children}
+    </button>
+  )
+}
+export function Empty({ icon: Icon, title, hint, children }) {
+  return (
+    <div className="empty">
+      <div className="emptyIcon">
+        <Icon size={25} />
+      </div>
+      <strong>{title}</strong>
+      {hint && <span>{hint}</span>}
+      {children}
+    </div>
+  )
+}
+export function Busy({ text = '正在加载…', size = 20 }) {
+  return (
+    <div className="loading" role="status">
+      <BrandMark moving size={size} />
+      {text}
+    </div>
+  )
+}
+export function CopyButton({ text, title = '复制', labelled = false, onFail }) {
+  const { toast } = useApp()
+  const [ok, set] = useState(false)
+  const timer = useRef()
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text)
+      set(true)
+      clearTimeout(timer.current)
+      timer.current = setTimeout(() => set(false), 1800)
+    } catch {
+      if (onFail) onFail()
+      else toast('复制失败，请选中文本手动复制', true)
+    }
+  }
+  const glyph = ok ? <Check size={16} /> : <Copy size={16} />
+  const label = ok ? '已复制' : title
+  if (labelled)
+    return (
+      <button type="button" className="btn primary" onClick={copy} aria-live="polite">
+        {glyph}
+        {label}
+      </button>
+    )
+  return (
+    <IconButton title={label} onClick={copy}>
+      {glyph}
+    </IconButton>
+  )
+}
+export function FileIcon({ path }) {
+  const ext = path.split('.').at(-1).toLowerCase()
+  const code = ['ts', 'rs', 'js', 'py', 'json', 'yml', 'yaml', 'go', 'css', 'html', 'jsx', 'tsx'].includes(
+    ext,
+  )
+  return (
+    <span className={'fileIcon ' + (code ? 'amber' : ext === 'md' ? 'blue' : 'violet')}>
+      {code ? <FileCode2 size={16} /> : <FileText size={16} />}
+    </span>
+  )
+}
+export function Field({ label, hint, children }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
+  )
+}
+export function Footer({ label = '确认', disabled, children, danger = false }) {
+  const { close, busy } = useApp()
+  return (
+    <div className="footer">
+      {children}
+      <div className="grow" />
+      <button type="button" onClick={close} className="btn">
+        取消
+      </button>
+      <button type="submit" disabled={busy || disabled} className={'btn ' + (danger ? 'danger' : 'primary')}>
+        <PendingMark active={busy} />
+        {label}
+      </button>
+    </div>
+  )
+}
+
+export function Modal({
+  title,
+  children,
+  wide = false,
+  onSubmit,
+  className = '',
+  icon: Icon,
+  blocksUpdate = true,
+}) {
+  const { close, err, pendingInboxLabel, inboxAccepted, acceptPendingInbox, cancelPendingInbox } = useApp()
+  const ref = useRef()
+  React.useLayoutEffect(() => (blocksUpdate ? holdUpdateForDialog() : undefined), [blocksUpdate])
+  // Close while the dialog is still connected so the host restores the opener's focus.
+  React.useLayoutEffect(() => {
+    const d = ref.current
+    d.showModal()
+    d.querySelector('input:not([readonly]):not([type=checkbox]), textarea')?.focus()
+    return () => d.close()
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      className={(wide ? 'wide ' : '') + className}
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault()
+        close()
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current) close()
+      }}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (onSubmit) onSubmit(e)
+        }}
+      >
+        <div className="modalHead">
+          <h2 className="row">
+            {Icon && (
+              <span className="dialogIcon" aria-hidden="true">
+                <Icon size={16} />
+              </span>
+            )}
+            {title}
+          </h2>
+          <IconButton title="关闭" onClick={close}>
+            <X size={19} />
+          </IconButton>
+        </div>
+        {err && (
+          <p role="alert" className="alert error">
+            {err}
+          </p>
+        )}
+        {children}
+        {pendingInboxLabel && (
+          <div className="pendingInbox" role="status">
+            {pendingInboxLabel === '协作动态' ? <Activity size={15} /> : <Inbox size={15} />}
+            <span>
+              {inboxAccepted ? '编辑结束后打开' : '稍后查看'}「{pendingInboxLabel}」
+              {inboxAccepted ? '' : '？'}
+            </span>
+            {!inboxAccepted && (
+              <button type="button" onClick={acceptPendingInbox}>
+                关闭后打开
+              </button>
+            )}
+            <button type="button" onClick={cancelPendingInbox}>
+              {inboxAccepted ? '取消' : '忽略'}
+            </button>
+          </div>
+        )}
+      </form>
+    </dialog>
+  )
+}
+
+export function useOutside(element, handler, active = true) {
+  // Close a transient popover on outside click or Escape.
+  useEffect(() => {
+    if (!active) return
+    const outside = (e) => {
+      if (!element.current?.contains(e.target)) handler()
+    }
+    const esc = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        handler()
+      }
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', esc, true)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', esc, true)
+    }
+  }, [active, element, handler])
+}
+export function useQuery(action, args = {}, deps = []) {
+  const { request } = useApp()
+  const [result, set] = useState({ loading: true })
+  const key = JSON.stringify([action, args, ...deps])
+  useEffect(() => {
+    let alive = true
+    if (!action) {
+      set({ data: null, key })
+      return
+    }
+    const handle = setTimeout(
+      () => {
+        request(action, args)
+          .then((data) => {
+            if (alive) set({ data, key })
+          })
+          .catch((e) => {
+            if (alive) set({ error: e.message, key })
+          })
+      },
+      args.query ? 230 : 0,
+    )
+    return () => {
+      alive = false
+      clearTimeout(handle)
+    }
+  }, [key, request])
+  return result.key === key ? result : { loading: true }
+}

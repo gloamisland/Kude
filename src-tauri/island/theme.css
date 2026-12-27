@@ -1,0 +1,108 @@
+/* One palette for both desktop surfaces. Each window selects its own color-scheme. */
+:root {
+  --chrome: light-dark(#f3f3f4, #171719);
+  --surface: light-dark(#fff, #1d1d1f);
+  --subtle: light-dark(#f8f8f9, #1a1a1c);
+  --elevated: light-dark(#fff, #27272a);
+  --ink: light-dark(#1d1d1f, #f0f0f1);
+  --bodyText: light-dark(#303033, #d9d9da);
+  --secondary: light-dark(#505054, #bbbbbf);
+  --muted: light-dark(#6d6d73, #96969c);
+  --navIcon: light-dark(#595960, #b4b4b9);
+  --line: light-dark(#e7e7e9, #323235);
+  --border: light-dark(#d8d8dc, #414145);
+  --controlHover: light-dark(#b7b7be, #68686e);
+  --hover: light-dark(#0000000c, #ffffff0f);
+  --light: light-dark(#0000000e, #ffffff11);
+  --selection: light-dark(#00000013, #ffffff18);
+  --accent: var(--ink);
+  --solid: light-dark(#242426, #ededee);
+  --onSolid: light-dark(#fff, #171719);
+  /* Neutral actions throughout. Reserve color for attention, presence, diffs and errors. */
+  --action: var(--ink);
+  --success: light-dark(#247253, #77bb98);
+  --amber: light-dark(#89560e, #ffcb85);
+  --red: light-dark(#b84141, #f18b8b);
+}
+
+/* A5 repeats after a third-turn. Only rotate the strokes, leaving the
+   island's outer positioning and scaling on its own layer. */
+.brand-motion > g,
+svg.mark > g {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+}
+@keyframes brand-turn {
+  to {
+    transform: rotate(120deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .brand-motion > g {
+    animation: brand-turn 840ms cubic-bezier(0.36, 0.23, 0.64, 0.77) infinite;
+  }
+}
+
+/* The foreground stroke can draw independently without fading its silhouette. */
+svg.eventGlyph {
+  width: 21px;
+  height: 21px;
+  stroke: currentColor;
+  color: var(--secondary);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  fill: none;
+  transform-origin: center;
+}
+.eventGlyph .trace {
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 0;
+  transform-origin: 12px 12px;
+}
+.eventGlyph:is([data-symbol='decision'], [data-symbol='question']) {
+  color: var(--amber);
+}
+.eventGlyph:is([data-symbol='decision'], [data-symbol='question'], [data-symbol='done']) .shape {
+  fill: currentColor;
+  stroke: none;
+}
+.eventGlyph:is([data-symbol='decision'], [data-symbol='question'], [data-symbol='done']) .trace {
+  stroke: var(--onSolid);
+  stroke-width: 2;
+}
+.eventGlyph[data-symbol='waiting'] .shape {
+  stroke: var(--muted);
+}
+.eventGlyph[data-symbol='queued'] .shape {
+  opacity: 0.8;
+}
+.eventGlyph:is([data-symbol='file'], [data-symbol='message']) .shape {
+  fill: color-mix(in srgb, currentColor 12%, transparent);
+  stroke-width: 1.6;
+}
+.eventGlyph[data-symbol='fetched'] {
+  color: var(--ink);
+  stroke-width: 2.15;
+}
+.eventGlyph[data-symbol='fetched'] .shape {
+  opacity: 0.56;
+}
+.eventGlyph[data-symbol='declined'] {
+  color: var(--red);
+}
+.eventGlyph[data-symbol='stopped'] {
+  color: var(--muted);
+}
+.eventGlyph[data-symbol='reply'] .shape {
+  fill: currentColor;
+  stroke: none;
+}
+@media (forced-colors: active) {
+  svg.eventGlyph[data-symbol] {
+    color: CanvasText;
+  }
+  .eventGlyph:is([data-symbol='decision'], [data-symbol='question'], [data-symbol='done']) .trace {
+    stroke: Canvas;
+  }
+}

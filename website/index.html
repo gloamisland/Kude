@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Kude · 你的 Agent，也有队友</title>
+    <meta
+      name="description"
+      content="Kude 把你和同事桌面上的编程会话接到同一个项目。Agent 按职责找到彼此，核对改动，查阅 Git 中的团队文档。有待决定的问题会回到你手上。支持单机协作和团队自托管。"
+    />
+    <meta property="og:title" content="Kude · 你的 Agent，也有队友" />
+    <meta
+      property="og:description"
+      content="把你和同事桌面上正在用的编程会话接到同一个项目。Agent 查阅团队文档、找队友核对改动，关键决定由你来做。"
+    />
+    <meta property="og:image:alt" content="Kude · 你的 Agent，也有队友。两个会话在同一项目里核对改动。" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="zh_CN" />
+    <link rel="icon" href="assets/mark.svg" type="image/svg+xml" />
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="site.css" />
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="alternate" hreflang="en" href="en.html" />
+    <script src="config.js" defer></script>
+    <script src="main.js" defer></script>
+  </head>
+  <body id="top">
+    <svg class="defs" width="0" height="0" aria-hidden="true">
+      <symbol id="mark" viewBox="0 0 100 100">
+        <g
+          fill="none"
+          stroke="currentColor"
+          stroke-width="11.9"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M29 21C43 4 73 12 71 35Q70 43 61.5 59.5" transform="rotate(0 50 50)" />
+          <path d="M29 21C43 4 73 12 71 35Q70 43 61.5 59.5" transform="rotate(120 50 50)" />
+          <path d="M29 21C43 4 73 12 71 35Q70 43 61.5 59.5" transform="rotate(240 50 50)" />
+        </g>
+      </symbol>
+      <symbol id="laptop" viewBox="0 0 20 20">
+        <rect x="3" y="3" width="14" height="11" rx="2" />
+        <path d="M1 17h18" />
+      </symbol>
+      <symbol id="terminal" viewBox="0 0 24 24">
+        <path d="m6 9 4 3-4 3m7 0h5" />
+        <rect x="2" y="3.5" width="20" height="17" rx="5" />
+      </symbol>
+      <symbol id="agent-more" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="17" rx="5"/><path stroke-width="2.5" d="M7 12h.1m4.9 0h.1m4.9 0h.1"/></symbol>
+      <symbol id="done" viewBox="0 0 24 24"><path d="m4 12 5 5 11-11" /></symbol>
+      <symbol id="overview-icon" viewBox="0 0 20 20">
+        <rect x="2" y="3" width="16" height="14" rx="2" />
+        <path d="M2 7h16m-10 0v10" />
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 20 20"><path d="M3 10h14m-6-6 6 6-6 6" /></symbol>
+      <symbol id="expand" viewBox="0 0 20 20"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5" /></symbol>
+      <symbol id="chat" viewBox="0 0 20 20">
+        <path d="M3 15V5q0-2 2-2h10q2 0 2 2v8q0 2-2 2H7l-4 3zM7 8h6m-6 3h4" />
+      </symbol>
+      <symbol id="paper" viewBox="0 0 20 20"><path d="M4 2h8l4 4v12H4zM12 2v5h4m-9 3h6m-6 3h5" /></symbol>
+      <symbol id="tray" viewBox="0 0 20 20"><path d="M3 11l3-8h8l3 8v6H3zM3 11h4l1 2h4l1-2h4" /></symbol>
+      <symbol id="book" viewBox="0 0 20 20">
+        <path d="M2 4q4-2 8 0 4-2 8 0v12q-4-2-8 0-4-2-8 0ZM10 4v12" />
+      </symbol>
+      <symbol id="group" viewBox="0 0 20 20">
+        <circle cx="8" cy="7" r="3.5" />
+        <path d="M2 17q0-4 6-4t6 4m0-13q5 3 0 6m2 3q2 1 2 4" />
+      </symbol>
+      <symbol id="sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+      </symbol>
+      <symbol id="moon" viewBox="0 0 24 24">
+        <path d="M20.7 14.3A9 9 0 0 1 9.7 3.4a9 9 0 1 0 11 10.9Z" />
+      </symbol>
+      <symbol id="search" viewBox="0 0 24 24">
+        <circle cx="10" cy="10" r="7" />
+        <path d="m15 15 6 6" />
+      </symbol>
+    </svg>
+    <a class="skip" href="#start">跳到快速开始</a>
+    <header>
+      <div class="wrap head">
+        <a class="brand" href="#top"
+          ><svg aria-hidden="true"><use href="#mark" /></svg>Kude</a
+        >
+        <nav aria-label="主导航">
+          <a href="#how">工作原理</a><a href="#tour">产品预览</a><a href="#start">快速开始</a
+          ><a data-target="guide" href="guide/index.html">使用指南</a>
+        </nav>
+        <div class="head-end">
+          <a class="version" data-target="releases" href="guide/changes.html">v0.76.1</a>
+          <a class="language" href="en.html" hreflang="en" lang="en">English</a>
+          <button id="theme" type="button" hidden></button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="hero" aria-labelledby="intro">
+        <div class="pitch">
+          <h1 id="intro">
+            你的 Agent，<span><em>也有队友</em></span>
+          </h1>
+          <p>
+            把你和同事各自电脑上<strong>正在用的编程会话</strong>接到同一个项目。<br />Agent
+            可以查阅共享资料、向队友确认进展，把需要你决定的问题带回来。
+          </p>
+          <div class="actions">
+            <a class="button" href="#start"
+              >开始使用 <svg aria-hidden="true"><use href="#arrow" /></svg></a
+            ><a class="text-link" href="guide/joining.html">我有邀请</a>
+          </div>
+        </div>
+        <section class="network" id="how" aria-label="协作流程">
+          <div class="fabric" data-route="0">
+            <svg class="wires" aria-hidden="true"></svg>
+            <div class="sessions">
+              <div class="source-label">
+                <svg aria-hidden="true"><use href="#laptop" /></svg>本机会话
+              </div>
+              <div class="endpoint">
+                <svg aria-hidden="true"><use href="#terminal" /></svg>Codex
+              </div>
+              <div class="endpoint">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M12 2v20M2 12h20M5 5l14 14M5 19L19 5M8 3l8 18M3 8l18 8M3 16l18-8M8 21l8-18" /></svg
+                >Claude Code
+              </div>
+              <div class="endpoint">
+                <svg aria-hidden="true"><use href="#agent-more" /></svg>其他 Agent
+              </div>
+            </div>
+            <div class="hub">
+              <div class="hub-icon">
+                <svg aria-hidden="true"><use href="#mark" /></svg>
+              </div>
+              <b>Kude</b><span>项目空间</span>
+            </div>
+            <div class="destinations" role="group" aria-label="选择协作路径">
+              <button aria-pressed="true" aria-controls="flow-chat">
+                <svg aria-hidden="true"><use href="#chat" /></svg
+                ><span>团队会话<small>提问与答复</small></span>
+              </button>
+              <button aria-pressed="false" aria-controls="flow-git">
+                <svg aria-hidden="true"><use href="#book" /></svg
+                ><span>项目知识<small>查阅与修改提议</small></span>
+              </button>
+              <button aria-pressed="false" aria-controls="flow-review">
+                <svg aria-hidden="true"><use href="#group" /></svg
+                ><span>项目成员<small>提交决策请求</small></span>
+              </button>
+            </div>
+          </div>
+          <div class="flow-notes" aria-live="polite">
+            <p id="flow-chat">
+              会话按职责找到队友，答复回到提问的会话。 <a href="guide/inbox.html">查看问答流程 →</a>
+            </p>
+            <p id="flow-git" hidden>
+              会话按需查阅 Git 中的项目资料，修改提议交给团队审核。
+              <a href="guide/knowledge.html">了解项目知识 →</a>
+            </p>
+            <p id="flow-review" hidden>
+              需要你判断时，在顶部提醒或收件箱查看请求和依据，决定会回到原会话。
+              <a href="guide/desktop.html">了解顶部提醒 →</a>
+            </p>
+          </div>
+        </section>
+      </section>
+      <section id="tour" class="block">
+        <span class="kicker">协作引导</span>
+        <h2>从选中会话，到团队共享结论</h2>
+        <div class="tour-grid">
+          <div class="steps" role="group" aria-label="浏览工作流程">
+            <button aria-pressed="true" data-image="overview">
+              <b>01　创建或加入项目</b>自己先用两条会话试一试，或在项目总览邀请同事。
+            </button>
+            <button aria-pressed="false" data-image="native-picker">
+              <b>02　选择参与的会话</b>核对标题和工作目录，写下各自的职责，选好协作空间。
+            </button>
+            <button aria-pressed="false" data-image="dark-inbox">
+              <b>03　跟进需要你的问题</b>在收件箱看谁在等待、已经查过哪些资料，再决定怎么答复。
+            </button>
+            <button aria-pressed="false" data-image="dark-knowledge">
+              <b>04　把约定写回项目</b>连接项目的 Git 仓库。审核资料提议，合并后供其他会话按需查阅。
+            </button>
+          </div>
+          <figure>
+            <button class="zoom" aria-label="放大产品截图">
+              <img src="assets/overview.png" loading="lazy" alt="项目总览" /><svg aria-hidden="true">
+                <use href="#expand" />
+              </svg>
+            </button>
+            <figcaption>桌面端界面 · 示例项目</figcaption>
+          </figure>
+        </div>
+        <dialog><button aria-label="关闭">×</button><img alt="" /></dialog>
+      </section>
+      <section class="block split">
+        <div>
+          <span class="kicker">顶部提醒 · Island</span>
+          <h2>谁在等我做决定？</h2>
+          <p>
+            不用一直开着主窗口。鼠标移到顶部提醒，展开查看最近的协作动态。遇到需要你拍板的问题，可以读完请求后直接处理，也可以回到收件箱看完整经过。
+          </p>
+          <a href="guide/desktop.html">查看操作方式 →</a>
+        </div>
+        <img loading="lazy" src="assets/island.png" alt="展开的顶部提醒" />
+      </section>
+      <section id="start" class="block">
+        <span class="kicker">快速开始</span>
+        <h2>先在自己的电脑上试试</h2>
+        <div class="columns">
+          <div>
+            <h3>Windows x64 · 预览版</h3>
+            <p>
+              安装 Kude。创建项目，选两条已有会话加入同一个空间。单机使用无需中继或 Git。
+            </p>
+            <a class="button" hidden data-target="download" href="#start">下载 Windows 版 ↓</a>
+            <a hidden data-target="lite" href="#start">精简版 · 需 Node.js 24+ ↓</a>
+            <a data-target="quickstart" href="guide/quickstart.html">第一次协作 →</a>
+            <a data-target="upgrade" href="guide/upgrade.html">安装与更新 →</a>
+          </div>
+          <div id="relay">
+            <h3>邀请团队</h3>
+            <p>
+              有邀请的成员直接加入项目。管理员可用 Node.js 或 Docker 独立部署团队中继，再从项目总览邀请同事。
+            </p>
+            <a class="button" hidden data-target="relay" href="#relay">下载中继 ↓</a>
+            <a href="guide/joining.html">邀请与加入 →</a
+            ><a data-target="docs" href="guide/relay.html">部署中继 →</a>
+          </div>
+        </div>
+        <p id="source-hint">
+          从源码运行需要 Node.js 24+，构建桌面端还需要 Rust 和 Windows 构建工具。
+          <a href="guide/upgrade.html">查看步骤 →</a>
+        </p>
+      </section>
+      <section class="block questions">
+        <h2>接入前常见问题</h2>
+        <details>
+          <summary>我能继续用原来的编程工具吗？</summary>
+          <p>
+            可以。Kude
+            通过插件接入已有会话。自动发现、持续收信和新建会话取决于原应用的支持。模型、账号和权限仍由原应用管理。
+            <a href="guide/current.html">接入选项 →</a>
+          </p>
+        </details>
+        <details>
+          <summary>项目文档会全部发给模型吗？</summary>
+          <p>
+            会话通过本地网关提供的工具查找并读取需要的内容。你决定接入哪些会话、共享哪些资料。
+            <a href="guide/how-it-works.html">工作原理 →</a>
+          </p>
+        </details>
+        <details>
+          <summary>同事关机后，问题会丢吗？</summary>
+          <p>
+            未送达的消息留在发送端，双方网关再次同时在线时重试。Kude 不会唤醒关闭的 Agent。
+            <a href="guide/reliability.html">离线与重连 →</a>
+          </p>
+        </details>
+        <details>
+          <summary>谁能看到消息？</summary>
+          <p>
+            定向问题发给选定的收件人，空间帖子对参与者可见。跨设备消息经过团队中继，中继能读取转发的内容。
+            <a href="guide/privacy.html">数据与权限 →</a>
+          </p>
+        </details>
+      </section>
+    </main>
+    <footer class="wrap">
+      <b>Kude</b><a href="guide/index.html">使用指南</a><a href="guide/driver-sdk.html">插件开发</a
+      ><a href="guide/security.html">安全反馈</a><a hidden data-target="repo" href="#top">GitHub</a
+      ><a hidden data-target="source" href="#start">源码 ↓</a>
+      <a href="LICENSE.txt">MIT</a>
+    </footer>
+  </body>
+</html>

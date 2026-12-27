@@ -1,0 +1,959 @@
+dialog.sessionPicker {
+  width: min(638px, 94vw);
+}
+.sessionPaths {
+  display: flex;
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.sessionPaths button {
+  padding: 0 2px 9px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
+}
+.sessionPaths button:hover,
+.sessionPaths button[aria-pressed='true'] {
+  color: var(--ink);
+}
+.sessionPaths button[aria-pressed='true'] {
+  border-color: var(--ink);
+  font-weight: 600;
+}
+.newSession {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--subtle);
+}
+.newSession > .row {
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.newSession .agentModes {
+  gap: 3px;
+}
+.newSession .agentModes button {
+  padding-inline: 6px;
+}
+.newSessionAdd {
+  align-self: flex-start;
+}
+@media (max-width: 400px) {
+  .newSession .agentModes {
+    order: 3;
+    width: 100%;
+  }
+}
+.sessionPicker .modalBody {
+  padding-block: 13px;
+  gap: 13px;
+}
+.sessionPicker .modalHead h2 {
+  letter-spacing: 0.08px;
+}
+.sessionPicker .footer {
+  flex-wrap: wrap;
+}
+.sessionPicker .footer small {
+  white-space: nowrap;
+  margin-inline-end: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.sessionPicker .footer .link,
+.automaticPanel + .footer .link,
+.joinedSessions .link {
+  font-size: 12px;
+}
+.sessionTarget,
+.sessionPrivacy,
+.sessionSearch,
+.sessionTerms {
+  color: var(--secondary);
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sessionTarget {
+  gap: 6px;
+  min-height: 29px;
+}
+.sessionTarget > .ell:first-child {
+  flex: 0 2 auto;
+  max-width: 38%;
+}
+.sessionTarget > .field {
+  position: relative;
+  min-width: 0;
+}
+.sessionTarget .field > svg {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+}
+.sessionTarget .field select {
+  padding: 4px 6px 4px 26px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  color: var(--ink);
+}
+.sessionTarget > small {
+  white-space: nowrap;
+}
+.sessionReturn {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 9px;
+  padding: 10px 10px 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--subtle);
+  overflow-wrap: anywhere;
+}
+.sessionReturn > svg {
+  margin-top: 2px;
+  color: var(--secondary);
+}
+.sessionReturn b {
+  font-size: 13px;
+  font-weight: 550;
+}
+.sessionReturn p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--secondary);
+  line-height: 1.6;
+}
+.sessionSearch {
+  justify-content: space-between;
+  gap: 10px;
+}
+.sessionSearch .searchbox {
+  width: min(245px, 44%);
+  padding-block: 5px;
+  color: var(--muted);
+}
+.sessionSearch .searchbox .iconBtn {
+  width: 16px;
+  height: 16px;
+}
+.sessionSearch .agentModes {
+  gap: 2px;
+  max-width: 100%;
+  max-height: 96px;
+  overflow: auto;
+  margin-inline-start: -6px;
+}
+.sessionSearch .agentModes button {
+  max-width: min(100%, 186px);
+  padding-inline: 9px;
+  height: 28px;
+}
+.sessionSearch .agentModes small {
+  font-size: 11px;
+}
+.sessionMatch {
+  color: var(--secondary);
+  margin-block: -4px;
+  font-size: 12px;
+}
+.sessionHidden {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+.sessionHidden button {
+  max-width: 100%;
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  color: var(--secondary);
+}
+.sessionHidden button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.sessionStale .sessionHint,
+.sessionHidden .sessionHint {
+  font-size: 11px;
+}
+.sessionStale button {
+  color: inherit;
+  margin-top: 3px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sessionChoices {
+  border-block: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  padding-block: 5px;
+  max-height: max(185px, 46vh);
+  overflow: auto;
+}
+.sessionRow {
+  display: grid;
+  grid-template-columns: 16px 22px minmax(0, 1fr) auto;
+  gap: 11px;
+  padding: 10px;
+  align-items: center;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.1s;
+}
+.sessionRow:hover {
+  background: var(--hover);
+}
+.sessionRow.picked {
+  background: color-mix(in srgb, var(--action) 10%, transparent);
+}
+.sessionRow input {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+}
+.sessionRow:has(input:disabled),
+.sessionRow input:disabled {
+  cursor: default;
+}
+.sessionRow:has(input:focus-visible) {
+  outline: 1px solid var(--action);
+  outline-offset: -1px;
+}
+.sessionRow .row {
+  gap: 10px;
+}
+.sessionTitle {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+.sessionTitle small {
+  color: var(--action);
+  font-weight: 550;
+  flex-shrink: 0;
+}
+.sessionRow b {
+  font-weight: 550;
+  font-size: 13.5px;
+}
+.sessionRow small {
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+.sessionRow .sessionReason {
+  white-space: normal;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.sessionPath svg {
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+.sessionHint {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.sessionAvailability {
+  display: flex;
+  flex-direction: column;
+  align-items: end;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.sessionAvailability .link {
+  font-size: 12px;
+  color: var(--action);
+}
+.sessionAvailability .link:disabled {
+  color: var(--muted);
+  text-decoration: none;
+}
+.sessionRow:not(.unavailable) .connState {
+  color: var(--success);
+}
+.sessionRow:not(.unavailable) .connState i {
+  background: currentColor;
+}
+.sessionRow.unavailable {
+  color: var(--secondary);
+  cursor: default;
+}
+.sessionRow.unavailable > .avatar {
+  opacity: 0.72;
+}
+.sessionPrivacy {
+  gap: 6px;
+  color: var(--muted);
+}
+.sessionHelp {
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.sessionMissing {
+  border-block: 1px solid var(--line);
+  padding-block: 12px;
+  overflow-wrap: anywhere;
+}
+.sessionMissing p {
+  font-size: 12px;
+  line-height: 1.6;
+  margin-top: 4px;
+  color: var(--secondary);
+}
+.sessionHelp summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 500;
+}
+.sessionHelp summary:hover {
+  color: var(--ink);
+}
+.sessionHelp > div {
+  display: grid;
+  grid-template-columns: 17px minmax(0, 1fr);
+  gap: 9px;
+  align-items: start;
+  margin-top: 10px;
+}
+.sessionHelp b {
+  color: var(--ink);
+}
+.sessionHelp small {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.sessionHelp p {
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.sessionHelp > p {
+  margin-top: 8px;
+}
+.sessionPicker .sessionWarn,
+.sessionTerms.warn > svg,
+.sessionTerms.warn b {
+  color: var(--amber);
+}
+.reviewSessions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--line);
+}
+.reviewSessions section {
+  padding-block: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.reviewSessions section + section {
+  border-top: 1px solid var(--line);
+}
+.reviewSessions .row small {
+  white-space: nowrap;
+}
+.reviewDirectory {
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.reviewDirectory svg {
+  vertical-align: -1px;
+  margin-right: 5px;
+}
+.publicFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 12px;
+}
+.publicFields .field {
+  color: var(--secondary);
+  font-size: 12px;
+  gap: 4px;
+}
+.publicFields .field input:not([type='checkbox']) {
+  color: var(--ink);
+  padding: 6px 9px;
+  font-size: 13px;
+}
+.sessionTerms {
+  gap: 10px;
+  align-items: start;
+  line-height: 1.65;
+}
+.sessionTerms svg {
+  color: var(--action);
+  margin-top: 2px;
+}
+.sessionTerms p {
+  font-size: 12px;
+  margin-top: 3px;
+}
+.sessionTerms b {
+  color: var(--ink);
+}
+.guidePreview {
+  margin: 6px 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.guidePreview summary {
+  cursor: pointer;
+  color: var(--action);
+}
+.guidePreview code {
+  display: block;
+  margin-top: 3px;
+}
+.peerPermission {
+  margin: 0;
+  min-width: 0;
+}
+.automaticPanel:has(.peerChoices) .sessionSummary {
+  display: none;
+}
+.peerChoices {
+  display: grid;
+  gap: 5px;
+  max-height: 180px;
+  overflow: auto;
+}
+.peerChoices button {
+  display: grid;
+  justify-items: start;
+  justify-content: stretch;
+  text-align: left;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.peerChoices button:hover,
+.peerChoices button[aria-pressed='true'] {
+  border-color: var(--action);
+}
+.peerChoices button[aria-pressed='true'] b {
+  color: var(--action);
+}
+.sessionPicker .sessionTerms {
+  padding: 12px 14px;
+  border-radius: 7px;
+  background: var(--subtle);
+}
+.reviewSessions section:last-child {
+  padding-bottom: 3px;
+}
+.connState.waiting {
+  color: var(--action);
+}
+.firstRun .sessionShortcut {
+  max-width: 100%;
+}
+.agentSpaceGrid .check input[type='radio'] {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+}
+.joinedSessions .firstRoster button.directAsk {
+  gap: 4px;
+  width: auto;
+  font-size: 12px;
+  color: var(--secondary);
+  flex: none;
+  padding-inline: 6px;
+}
+.joinResult {
+  padding-block: 5px 10px;
+}
+.joinResult + .joinResult {
+  border-top: 1px solid var(--line);
+}
+.joinDetail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  margin: -2px 9px 0 40px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+.joinedSessions .firstRoster .joinDetail button {
+  width: auto;
+  margin-left: auto;
+  padding: 3px;
+  gap: 2px;
+  color: var(--action);
+}
+.joinedSessions .firstRoster .joinDetail button > svg {
+  color: inherit;
+}
+.pairStart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+}
+.pairStart .row {
+  gap: 7px;
+  font-weight: 550;
+}
+.pairStart .row > svg {
+  flex: none;
+  color: var(--secondary);
+}
+.pairStart .row bdi {
+  min-width: 0;
+}
+.pairStart .iconBtn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+.pairStart small {
+  color: var(--secondary);
+  line-height: 1.55;
+}
+.pairStart > button {
+  grid-column: 2;
+  grid-row: 1 / 3;
+}
+.joinedSessions .firstRoster {
+  border-block: 1px solid var(--line);
+  padding-block: 4px;
+}
+.joinedSessions p.hint {
+  margin-top: 6px;
+}
+.delegatedAsk blockquote {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--subtle);
+  white-space: pre-wrap;
+  max-height: 28vh;
+  overflow: auto;
+}
+.delegatedAsk {
+  overflow-wrap: anywhere;
+}
+.delegatedAsk .stack {
+  gap: 5px;
+}
+.delegatedAsk .stack small {
+  color: var(--muted);
+}
+.delegatedAsk .stack b + small {
+  margin-top: 8px;
+}
+.delegatedAsk select {
+  overflow: hidden;
+}
+.grantClock,
+.delegateStatus {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.delegateStatus svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--action);
+}
+.grantClock {
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.sessionSummary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--subtle);
+  padding: 12px 14px;
+}
+.sessionSummary button {
+  justify-content: flex-start;
+  min-width: 0;
+}
+.sessionSummary [role='status'] {
+  display: grid;
+  grid-column: 1/-1;
+  gap: 6px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+.sessionSummary .hint {
+  color: var(--secondary);
+}
+@media (max-width: 540px) {
+  .pairStart {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+  .pairStart > button {
+    grid-area: auto;
+  }
+  .joinResult > .row {
+    gap: 2px;
+  }
+  .joinedSessions .firstRoster .joinResult > .row > button {
+    gap: 4px;
+    padding-inline: 4px;
+  }
+  .joinDetail {
+    margin-left: 30px;
+  }
+  .sessionPicker .modalBody,
+  .sessionPicker .footer,
+  .joinedSessions .footer {
+    padding-inline: 12px;
+    gap: 9px;
+  }
+  .sessionRow {
+    gap: 6px;
+    padding: 9px 6px;
+    grid-template-columns: 15px 18px minmax(0, 1fr) auto;
+  }
+  .sessionRow > .avatar {
+    width: 18px;
+  }
+  .sessionSearch {
+    flex-direction: column;
+    align-items: start;
+    gap: 6px;
+  }
+  .sessionSearch .agentModes button {
+    padding-inline: 7px;
+  }
+  .sessionSearch .searchbox {
+    width: 100%;
+  }
+  .sessionAvailability small {
+    font-size: 10px;
+  }
+  .sessionAvailability .connState {
+    gap: 4px;
+  }
+  .sessionRow .row {
+    flex-wrap: wrap;
+    column-gap: 7px;
+    row-gap: 2px;
+  }
+  .sessionRow .sessionPath {
+    flex-basis: 100%;
+    order: 3;
+  }
+  .sessionTerms {
+    gap: 6px;
+  }
+  .publicFields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .sessionPicker .footer .btn {
+    padding-inline: 8px;
+  }
+  .sessionPrivacy {
+    align-items: start;
+  }
+  .sessionPrivacy svg {
+    margin-top: 3px;
+  }
+}
+@media (max-width: 365px) {
+  .sessionPicker .footer,
+  .joinedSessions .footer {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .sessionTarget > .ell:first-child,
+  .sessionTarget > svg,
+  .sessionPicker .footer .link svg {
+    display: none;
+  }
+  .sessionRow > .avatar {
+    display: none;
+  }
+  .sessionRow {
+    grid-template-columns: 15px minmax(0, 1fr) auto;
+  }
+}
+.reconnect h3 {
+  font-size: 12px;
+  color: var(--secondary);
+  padding: 0 4px 6px;
+  margin: 0;
+}
+.recoveryActions > b {
+  flex: 1 0 auto;
+}
+.recoverRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  padding: 10px;
+  border-radius: 8px;
+}
+.recoverRow:hover,
+.recoverRow:has(input:checked) {
+  background: var(--subtle);
+}
+.recoverRow:has(input:disabled) {
+  cursor: default;
+  color: var(--secondary);
+}
+.recoverRow .stack {
+  min-width: 0;
+  gap: 4px;
+}
+.recoverRow small {
+  flex-shrink: 0;
+}
+.recoverRow .sessionWarn {
+  white-space: normal;
+}
+@media (max-width: 500px) {
+  .recoveryActions > .row {
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+  .recoveryActions > .row:empty {
+    display: none;
+  }
+  .recoverRow .stack > .row {
+    flex-wrap: wrap;
+    row-gap: 3px;
+  }
+  .recoverRow .stack > .row > b {
+    flex-basis: 100%;
+  }
+  .recoverRow {
+    gap: 6px;
+    padding-inline: 2px;
+    flex-wrap: wrap;
+  }
+  .recoverRow .stack {
+    flex-basis: 175px;
+  }
+  .recoverRow > small {
+    margin-left: auto;
+  }
+}
+.recoveryNotice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 14px;
+  font-size: 13px;
+  background: var(--subtle);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.recoveryNotice > svg {
+  color: var(--action);
+  flex: none;
+}
+.recoveryNotice .btn {
+  flex: none;
+}
+.recoveryHint {
+  color: var(--muted);
+}
+@media (max-width: 650px) {
+  .recoveryNotice {
+    gap: 5px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .recoveryHint {
+    display: none;
+  }
+}
+
+.recoveryInspect {
+  text-align: left;
+  color: inherit;
+  font-size: inherit;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.previewAction {
+  margin-inline-start: 8px;
+  color: var(--action);
+  white-space: nowrap;
+}
+.recoveryInspect:hover .previewAction {
+  text-decoration: underline;
+}
+.pendingTitle {
+  margin-top: 10px;
+  padding: 8px 0;
+}
+.pendingItem {
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+.pendingItem .row {
+  font-weight: 600;
+  gap: 8px;
+}
+.pendingTitle small,
+.pendingItem small {
+  color: var(--muted);
+  font-weight: 400;
+  flex: none;
+}
+.pendingPreview .pendingItem p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 140px;
+  overflow: auto;
+  margin: 8px 0;
+  color: inherit;
+  line-height: 1.6;
+}
+.pendingChoices .btn {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.pendingChoices .btn[aria-pressed='true'] {
+  background: var(--hover);
+  border-color: var(--action);
+}
+.pendingItem details {
+  margin-top: 9px;
+  padding: 7px 10px;
+  background: var(--subtle);
+  border-radius: 6px;
+}
+.pendingItem summary {
+  font-size: 12px;
+  color: var(--secondary);
+  cursor: pointer;
+}
+
+.hostChoices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.hostChoices > :is(button, section) {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  width: 100%;
+  padding: 14px;
+  color: var(--ink);
+  border-radius: 10px;
+  white-space: normal;
+  line-height: 1.5;
+}
+.hostChoices > section {
+  grid-template-columns: 20px minmax(0, 1fr);
+  border: 1px solid var(--border);
+  margin-bottom: 5px;
+  align-items: start;
+  padding: 18px 14px;
+}
+.hostChoices > button:hover {
+  background: var(--hover);
+}
+.hostChoices > * > svg {
+  color: var(--secondary);
+}
+.hostChoices strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.hostChoices p,
+.hostChoices small {
+  display: block;
+  margin: 4px 0 0;
+  color: var(--secondary);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.65;
+}
+.hostChoices .row {
+  margin-top: 13px;
+  gap: 8px;
+}
+.hostChoices :is(p, small, .btn) {
+  overflow-wrap: anywhere;
+}
+.hostChoices .btn {
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 32px;
+}
+.hostChoices [role='alert'] {
+  color: var(--red);
+}
+@media (max-width: 480px) {
+  .hostChoices > :is(button, section) {
+    padding: 10px;
+    gap: 7px;
+  }
+  .hostChoices section {
+    grid-template-columns: 1fr;
+  }
+  .hostChoices section > svg {
+    display: none;
+  }
+}
+
+.sessionKnowledge {
+  overflow-wrap: anywhere;
+  color: var(--secondary);
+}
+
+.ownMentions {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0;
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 13px;
+}
+.ownMentions input {
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+.ownMentions small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}

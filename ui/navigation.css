@@ -1,0 +1,1197 @@
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.appBar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: var(--bar-height, 36px);
+  padding: 0 12px;
+  gap: 2px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--line);
+  position: relative;
+  user-select: none;
+}
+[data-window-controls-overlay] .appBar {
+  -webkit-app-region: drag;
+  padding-right: 145px;
+}
+[data-window-controls-overlay] .appBar button {
+  -webkit-app-region: no-drag;
+}
+.appBar .iconBtn {
+  cursor: default;
+  height: 24px;
+  width: 25px;
+  color: var(--secondary);
+}
+.appBar .mobileMenu {
+  display: none;
+}
+.brand {
+  gap: 6px;
+  color: var(--ink);
+  font:
+    620 13.5px/1 'Segoe UI Variable Display',
+    'Segoe UI',
+    sans-serif;
+  letter-spacing: -0.16px;
+}
+.appBar .brand {
+  margin-right: 12px;
+}
+.exitDemo {
+  margin-left: auto;
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--action);
+  background: color-mix(in srgb, var(--action) 8%, transparent);
+}
+.exitDemo:hover {
+  background: color-mix(in srgb, var(--action) 15%, transparent);
+}
+.historyNav {
+  display: flex;
+  margin-left: 7px;
+}
+.searchLauncher {
+  width: clamp(236px, 27vw, 420px);
+  height: 24px;
+  justify-content: center;
+  gap: 7px;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--hover);
+  border: 1px solid color-mix(in srgb, var(--border) 58%, transparent);
+  color: var(--muted);
+  font-size: 11.5px;
+  border-radius: 6px;
+}
+.searchLauncher:hover {
+  color: var(--secondary);
+  border-color: var(--controlHover);
+}
+.searchLauncher kbd {
+  padding: 0;
+  border: none;
+  font-size: 10.5px;
+  letter-spacing: 0.1px;
+  color: inherit;
+}
+.splitHandle {
+  position: absolute;
+  top: 0;
+  right: -1px;
+  height: 100%;
+  width: 6px;
+  touch-action: none;
+  cursor: col-resize;
+  z-index: 9;
+  outline: 0;
+}
+.splitHandle.reverse {
+  left: -1px;
+  right: auto;
+}
+.splitHandle:after {
+  content: '';
+  display: block;
+  width: 2px;
+  margin-left: auto;
+  height: 100%;
+  transition: background 130ms;
+}
+.splitHandle.reverse:after {
+  margin-left: 0;
+}
+.splitHandle:is(:focus-visible, :hover, .pulling):after {
+  background: var(--controlHover);
+}
+.splitHandle.pulling:after {
+  background: var(--action);
+}
+.nav {
+  width: min(var(--drag, var(--saved)), 28vw);
+  background: var(--chrome);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  color: var(--secondary);
+  position: relative;
+  min-height: 0;
+  user-select: none;
+}
+.projectRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding: 0 10px 0 8px;
+  height: 46px;
+}
+.projectRow .picker {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+.projectSwitch {
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  color: var(--ink);
+  font-size: 13.5px;
+}
+.projectSwitch strong {
+  min-width: 0;
+}
+.projectSwitch > svg:last-child {
+  color: var(--muted);
+}
+.demo {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 10.5px;
+  flex: none;
+}
+.projectSwitch .demo,
+.projectMenu .demo {
+  padding: 1px 5px;
+  color: var(--action);
+  background: color-mix(in srgb, var(--action) 8%, transparent);
+  border-radius: 4px;
+}
+.projectSwitch:hover,
+.projectSwitch[aria-expanded='true'],
+.navItem:hover,
+.spaceEntry:hover,
+.newProjectHint:hover,
+.gatewayStatus:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.projectMenu {
+  top: calc(100% + 4px);
+  left: 0;
+  width: max(100%, 225px);
+  max-height: 56vh;
+}
+.projectMenu button[aria-current] {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--hover);
+}
+.projectMenu .projectInvite {
+  padding-block: 8px;
+  color: var(--ink);
+}
+.projectInvite svg {
+  color: var(--action);
+}
+.projectInvite small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 1px;
+}
+.navSection {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0 8px;
+}
+.navItem {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 0 9px;
+  height: 30px;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 400;
+  border-radius: 5px;
+  position: relative;
+}
+.navItem > svg {
+  width: 15px;
+  height: 15px;
+  color: var(--navIcon);
+  stroke-width: 1.7;
+}
+.navItem.selected,
+.spaceEntry.isCurrent {
+  color: var(--ink);
+  background: var(--selection);
+  font-weight: 500;
+}
+.navItem.selected > svg {
+  color: inherit;
+}
+.navItem .badge {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: transparent;
+  color: var(--secondary);
+  padding: 0;
+  min-width: 10px;
+}
+.navFill {
+  flex: 1;
+  overflow: auto;
+  padding-bottom: 18px;
+}
+.navCap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 11px 0 10px;
+  margin: 18px 0 3px;
+  gap: 8px;
+}
+.navCap > button:first-child {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  height: 24px;
+  gap: 4px;
+}
+.navCap > button:first-child:hover {
+  color: var(--ink);
+}
+.navCap .iconBtn {
+  width: 20px;
+  height: 20px;
+}
+.spaceEntry {
+  position: relative;
+  border-radius: 5px;
+}
+.roomLink > svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.spaceEntry:has(.selected) {
+  background: none;
+}
+.roomLink .pinnedIcon {
+  width: 12px;
+  height: 12px;
+}
+.roomLink .marker {
+  background: var(--amber);
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  flex: none;
+}
+.pinAction {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+  width: 22px;
+  height: 22px;
+}
+.spaceEntry:is(:hover, :focus-within) .pinAction {
+  opacity: 1;
+  pointer-events: auto;
+}
+.spaceEntry:is(:hover, :focus-within) .roomLink {
+  padding-right: 30px;
+}
+.spaceEntry:is(:hover, :focus-within) :is(.badge, .marker, .pinnedIcon) {
+  display: none;
+}
+.spaceInitial {
+  display: none;
+}
+@media (hover: none) {
+  .pinAction {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .spaceEntry .roomLink {
+    padding-right: 31px;
+  }
+  .spaceEntry .pinnedIcon {
+    display: none;
+  }
+}
+.shortcutOwner {
+  font-size: 11px;
+  color: var(--muted);
+  max-width: 33%;
+}
+.shortcutAgent .idle {
+  border: 1px solid var(--muted);
+  background: transparent;
+}
+.shortcutAgent .dot {
+  margin-right: 2px;
+}
+.navFoot {
+  flex: none;
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+.nav .links {
+  flex-shrink: 0;
+}
+
+.projectRow {
+  height: 42px;
+  padding-top: 5px;
+}
+.projectSettings.selected {
+  background: var(--selection);
+  color: var(--ink);
+}
+.newProjectHint,
+.gatewayStatus {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  margin: 0 8px 11px;
+  width: calc(100% - 16px);
+  color: var(--muted);
+  padding: 4px 8px;
+  font-size: 11.5px;
+  min-height: 27px;
+  flex: none;
+}
+.gatewayStatus {
+  color: var(--amber);
+  margin-bottom: 5px;
+  margin-top: 4px;
+}
+.gatewayStatus svg {
+  margin-left: auto;
+}
+.projectRow {
+  margin-bottom: 6px;
+}
+
+.navFoot {
+  padding: 8px 0 10px;
+}
+.deviceLabel {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 2px 8px 5px;
+}
+.deviceLinks kbd {
+  font: inherit;
+  font-size: 11px;
+  color: var(--muted);
+  margin-left: auto;
+  opacity: 0.8;
+}
+.deviceSettings .prefHeading {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.prefHeading small,
+.deviceHealth p {
+  font-size: 12px;
+  color: var(--muted);
+}
+.deviceSettings .preferences {
+  gap: 16px;
+}
+.deviceHealth {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.deviceHealth p {
+  margin: 5px 0 0;
+  line-height: 1.6;
+}
+.deviceHealth [role='status'] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--secondary);
+  white-space: nowrap;
+  font-size: 12px;
+}
+.keysList {
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+}
+.keysList .row {
+  min-width: 0;
+}
+.keysList .grow {
+  min-width: 0;
+}
+
+.keysList kbd {
+  background: var(--hover);
+  padding: 3px 5px;
+  border-radius: 4px;
+}
+.preferences {
+  gap: 12px;
+}
+.preferences label {
+  cursor: pointer;
+}
+.preferences input[role='switch'] {
+  appearance: none;
+  width: 30px;
+  height: 17px;
+  border-radius: 12px;
+  background: var(--controlHover);
+  margin: 0;
+  cursor: pointer;
+  padding: 3px;
+}
+.preferences input[role='switch']:before {
+  content: '';
+  display: block;
+  background: var(--surface);
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+.preferences input[role='switch']:checked {
+  background: var(--solid);
+}
+.preferences input[role='switch']:checked:before {
+  transform: translateX(13px);
+}
+.themeChoices {
+  display: flex;
+  gap: 2px;
+  background: var(--chrome);
+  padding: 3px;
+  border-radius: 7px;
+}
+.themeChoices button {
+  flex: 1;
+  min-height: 31px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.themeChoices button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--selection);
+}
+.searchDialog {
+  width: min(600px, 94vw);
+  margin-top: min(12vh, 104px);
+}
+.searchDialog .modalHead {
+  display: none;
+}
+.searchDialog form {
+  height: min(556px, 78vh);
+}
+.omniHead {
+  padding: 15px 18px 12px;
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  color: var(--muted);
+}
+.omniHead input {
+  background: none;
+  outline: none;
+  color: var(--ink);
+  flex: 1;
+  border: 0;
+  font-size: 16px;
+  min-width: 0;
+}
+.omniScope {
+  display: flex;
+  padding: 0 15px 10px;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.omniScope button {
+  font-size: 12.5px;
+  padding: 4px 11px;
+  color: var(--secondary);
+}
+.omniScope button:hover {
+  background: var(--hover);
+}
+.omniScope button[aria-pressed='true'] {
+  background: var(--light);
+  color: var(--accent);
+  font-weight: 600;
+}
+.omniResults {
+  overflow: auto;
+  flex: 1;
+  padding: 0 8px 8px;
+  scroll-padding: 6px;
+}
+.omniResults .tinyTitle {
+  margin: 12px 12px 5px;
+  gap: 6px;
+  font-weight: 500;
+}
+.omniResults button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 11px;
+  font-size: 13.5px;
+  padding: 8px 12px;
+}
+.omniResults button[aria-selected='true'] {
+  background: var(--light);
+}
+.omniLater {
+  font-size: 12.5px;
+  margin: 3px 0;
+}
+.omniLater strong {
+  color: var(--action);
+  font-weight: 500;
+  margin-right: 8px;
+}
+.omniResults mark {
+  background: transparent;
+  color: var(--action);
+  font-weight: 600;
+}
+.omniIcon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  color: var(--muted);
+}
+.omniResults .nothing {
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 15px;
+  flex-direction: column;
+  color: var(--muted);
+  font-size: 13px;
+}
+.omniResults .hint {
+  padding: 10px;
+}
+.omniFoot {
+  border-top: 1px solid var(--line);
+  padding: 12px 18px;
+  color: var(--muted);
+  font-size: 12px;
+  background: var(--subtle);
+}
+.omniFoot kbd {
+  padding: 3px;
+}
+.omniFoot kbd:last-child {
+  margin-left: 6px;
+}
+
+@media (min-width: 791px) {
+  .compactNav .nav {
+    width: 51px;
+  }
+  .compactNav .navItem > span:not(.spaceInitial, .badge, .marker),
+  .compactNav .quickAgents,
+  .compactNav .pinAction,
+  .compactNav .roomLink svg,
+  .compactNav .projectSwitch > :not(svg:first-child),
+  .compactNav .navCap > button:first-child,
+  .compactNav .newProjectHint,
+  .compactNav .deviceLinks kbd,
+  .compactNav .deviceLabel,
+  .compactNav .gatewayStatus .ell,
+  .compactNav .gatewayStatus svg,
+  .compactNav .nav > .splitHandle {
+    display: none;
+  }
+  .compactNav .projectRow,
+  .compactNav .navItem,
+  .compactNav .navCap,
+  .compactNav .profileRow {
+    justify-content: center;
+    padding: 0;
+  }
+  .compactNav .picker {
+    flex: none;
+  }
+  .compactNav .projectRow {
+    height: auto;
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 0;
+  }
+  .compactNav .projectSwitch {
+    padding: 7px;
+  }
+  .compactNav .spaceInitial {
+    display: block;
+    font-weight: 600;
+  }
+  .compactNav .navItem .badge,
+  .compactNav .navItem .marker {
+    position: absolute;
+    top: -1px;
+    right: 0;
+    background: var(--ink);
+    color: var(--onSolid);
+    font-size: 9px;
+    min-width: 6px;
+    padding: 0 3px;
+  }
+  .compactNav .navItem:hover {
+    padding: 0;
+  }
+}
+@media (max-width: 790px) {
+  .nav {
+    display: none;
+    width: min(260px, 85vw);
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 22;
+    box-shadow: var(--shadow);
+  }
+  .mobileOpen .nav {
+    display: flex;
+  }
+  .nav .splitHandle,
+  .appBar .collapseNav,
+  .appBar .historyNav {
+    display: none;
+  }
+  .appBar .mobileMenu {
+    display: flex;
+  }
+  .appBar .brand {
+    margin: 0 0 0 4px;
+  }
+  .searchLauncher {
+    width: clamp(98px, 29vw, 205px);
+    font-size: 12px;
+  }
+  .searchLauncher kbd {
+    display: none;
+  }
+  .omniScope button {
+    padding: 4px 7px;
+  }
+}
+@media (max-width: 500px) {
+  .demoBar .searchLauncher span,
+  .appBar:has(.searchLauncher) .brand span {
+    display: none;
+  }
+  .demoBar .searchLauncher {
+    width: 26px;
+  }
+}
+@media (max-width: 380px) {
+  [data-window-controls-overlay] .demoBar .brand,
+  [data-window-controls-overlay] .exitDemo svg {
+    display: none;
+  }
+}
+@media (max-height: 565px) {
+  .nav {
+    overflow: auto;
+  }
+  .navFill {
+    min-height: 112px;
+  }
+}
+
+.topReminder,
+.desktopPreferences {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.topReminder {
+  margin-left: auto;
+  margin-right: 6px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.desktopPreferences {
+  font-size: 13px;
+  gap: 12px;
+  color: var(--ink);
+}
+.desktopPreferences p {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 4px;
+}
+.topReminder button,
+.desktopPreferences button {
+  display: inline-flex;
+  color: var(--secondary);
+  gap: 6px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  background: var(--hover);
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+.desktopPreferences button {
+  height: 30px;
+}
+.topReminder button:hover,
+.desktopPreferences button:hover {
+  color: var(--ink);
+  background: var(--selection);
+}
+.reminderSwitch {
+  display: block;
+  width: 21px;
+  height: 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--muted) 70%, transparent);
+  padding: 2px;
+}
+.reminderSwitch::after {
+  content: '';
+  display: block;
+  width: 8px;
+  height: 8px;
+  background: #fff;
+  border-radius: 50%;
+}
+[aria-pressed='true'] .reminderSwitch {
+  background: var(--action);
+}
+[aria-pressed='true'] .reminderSwitch::after {
+  background: var(--onSolid);
+  transform: translateX(9px);
+  background: var(--onSolid);
+}
+.topReminder small {
+  color: var(--amber);
+  font-size: 11px;
+}
+
+/* Keep the search box on the window axis. Reserve symmetrical space for
+   caption buttons and the entire reminder group, even while it is off. */
+[data-window-controls-overlay] .searchLauncher {
+  width: min(27vw, max(100px, calc(100% - 642px)));
+}
+@media (max-width: 1080px) {
+}
+@media (max-width: 900px) {
+  .topReminder small {
+    position: absolute;
+    top: 100%;
+    right: 16px;
+    z-index: 12;
+    padding: 4px 10px;
+    background: var(--elevated);
+    border-radius: 6px;
+  }
+}
+@media (max-width: 790px) {
+  [data-window-controls-overlay] .topReminder button span {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .topReminder {
+    margin-right: 0;
+    gap: 4px;
+  }
+  .topReminder button span {
+    display: none;
+  }
+  .topReminder button {
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 625px) {
+  [data-window-controls-overlay] .appBar:has(.searchLauncher) .brand {
+    display: none;
+  }
+  [data-window-controls-overlay] .searchLauncher {
+    width: 30px;
+  }
+  [data-window-controls-overlay] .searchLauncher span {
+    display: none;
+  }
+}
+
+/* Native controls occupy the same strip as the operating system overlay. */
+.workspaceCaption {
+  display: flex;
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 85;
+  height: var(--bar-height, 36px);
+  color: var(--ink);
+  user-select: none;
+}
+.workspaceCaption button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+  color: inherit;
+  cursor: default;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}
+.workspaceCaption button:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.workspaceCaption [data-desktop-action='hide']:hover {
+  color: white;
+  background: #c42b1c;
+}
+[data-tauri-desktop] .appBar {
+  -webkit-app-region: no-drag;
+}
+
+.sendPreference {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.sendPreference small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+dialog.deviceSettings {
+  width: min(720px, 94vw);
+  background: var(--surface);
+}
+.settingsLayout {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  height: min(488px, calc(89dvh - 65px));
+  min-height: 0;
+}
+.settingsRail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 10px;
+  background: var(--chrome);
+  border-right: 1px solid var(--line);
+}
+.settingsRail button {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 7px;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 18px;
+}
+.settingsRail button:hover {
+  background: var(--hover);
+}
+.settingsRail button[aria-current] {
+  background: var(--selection);
+  color: var(--ink);
+  font-weight: 600;
+}
+.settingsLayout .preferences {
+  padding: 22px 26px;
+  gap: 18px;
+}
+.settingsLayout h2 {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 24px;
+  margin: 0 0 3px;
+}
+.settingsLayout .deviceHealth {
+  padding: 16px 0 0;
+}
+.settingsLayout .prefHeading {
+  justify-content: space-between;
+}
+.settingsLayout .themeChoices {
+  margin-top: -10px;
+}
+.settingsLayout .desktopPreferences {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.settingsLayout .desktopPreferences .grow {
+  min-width: 0;
+}
+.settingsLayout .sendPreference b,
+.settingsLayout .deviceHealth b,
+.settingsLayout .desktopPreferences b {
+  font-weight: 500;
+}
+.settingsLayout .sendPreference small,
+.settingsLayout .desktopPreferences p {
+  font-size: 12px;
+}
+.settingsLayout .sendPreference,
+.settingsLayout .desktopPreferences,
+.settingsLayout .deviceHealth {
+  color: var(--ink);
+}
+.settingsLayout .preferences input[role='switch'] {
+  flex: none;
+}
+@media (max-width: 640px) {
+  .settingsLayout {
+    grid-template-columns: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: calc(89dvh - 60px);
+  }
+  .settingsLayout .settingsRail {
+    display: flex;
+    flex-direction: row;
+    padding: 8px;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+  }
+  .settingsLayout .settingsRail button {
+    flex: 1;
+    justify-content: center;
+    white-space: nowrap;
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+  .settingsLayout .settingsRail button svg {
+    display: none;
+  }
+  .settingsLayout .preferences {
+    padding: 15px 16px;
+  }
+  .settingsLayout h2 {
+    display: none;
+  }
+  .settingsLayout .deviceHealth svg {
+    display: none;
+  }
+}
+
+.settingsLayout .desktopPreferences button {
+  color: var(--muted);
+  border: none;
+  background: transparent;
+  padding: 0;
+  flex: none;
+}
+.settingsLayout .desktopPreferences .reminderSwitch {
+  width: 30px;
+  height: 17px;
+  padding: 3px;
+  background: var(--controlHover);
+}
+.settingsLayout .desktopPreferences .reminderSwitch::after {
+  width: 11px;
+  height: 11px;
+  background: var(--surface);
+}
+.settingsLayout .desktopPreferences [aria-pressed='true'] .reminderSwitch {
+  background: var(--solid);
+}
+.settingsLayout .desktopPreferences [aria-pressed='true'] .reminderSwitch::after {
+  transform: translateX(13px);
+}
+.settingsLayout .preferences {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+/* Project membership stays reachable when the space list scrolls. */
+.profileSlot {
+  border-top: 1px solid var(--line);
+  padding: 7px 8px;
+  flex: none;
+  position: sticky;
+  bottom: 0;
+  background: var(--chrome);
+  z-index: 2;
+}
+.profileRow {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  width: 100%;
+  height: 40px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--ink);
+  text-align: left;
+}
+.profileRow:hover,
+.memberLinks button:hover {
+  background: var(--hover);
+}
+.profileRow bdi {
+  font-weight: 550;
+  flex: 1;
+  min-width: 0;
+}
+.profileRow small,
+.profileRow > svg {
+  font-size: 11px;
+  color: var(--muted);
+  flex: none;
+}
+.profileRow .avatar {
+  font-size: 13px;
+}
+@media (min-width: 791px) {
+  .compactNav .profileRow > :not(.avatar) {
+    display: none;
+  }
+}
+@media (max-height: 650px) {
+  .navFill {
+    min-height: 72px;
+  }
+  .navFoot {
+    padding: 4px 0;
+  }
+  .profileSlot {
+    padding-block: 3px;
+  }
+  .profileRow {
+    height: 36px;
+  }
+}
+dialog.memberCard {
+  position: fixed;
+  inset: auto auto 12px 12px;
+  margin: 0;
+  width: min(334px, calc(100vw - 24px));
+  border-radius: 15px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+.memberCard::backdrop {
+  background: #0002;
+}
+.memberCard .modalBody {
+  gap: 14px;
+  padding: 18px 17px 13px;
+}
+.memberCard .modalHead {
+  border: none;
+  padding-bottom: 0;
+}
+.memberIntro {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.memberIntro .grow {
+  min-width: 0;
+}
+.memberIntro strong {
+  font-size: 16px;
+  line-height: 1.5;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.memberIntro small,
+.memberHelp {
+  font-size: 12px;
+  color: var(--muted);
+}
+.memberIntro button {
+  flex: none;
+}
+.memberContext {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+.memberContext span {
+  flex: none;
+  color: var(--muted);
+}
+.memberContext bdi {
+  color: var(--secondary);
+}
+.memberLinks {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin: 0 -6px;
+}
+.memberLinks button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 9px 7px;
+  gap: 10px;
+  text-align: left;
+  border-radius: 7px;
+}
+.memberLinks span {
+  flex: 1;
+}
+.memberLinks svg {
+  color: var(--navIcon);
+}
+.memberLinks small {
+  font-size: 12px;
+  color: var(--secondary);
+}
+
+.settingsLayout .reminderPlacement {
+  display: flex;
+  align-items: center;
+  gap: 0 12px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.settingsLayout .desktopPreferences .reminderPlacement button {
+  height: 28px;
+  color: var(--ink);
+  font-size: 12px;
+  text-decoration: underline;
+  text-decoration-color: var(--muted);
+  text-underline-offset: 3px;
+}
+.settingsLayout .desktopPreferences .reminderPlacement button:hover {
+  text-decoration-color: currentColor;
+}

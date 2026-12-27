@@ -1,0 +1,201 @@
+.updateNotice {
+  min-width: 0;
+}
+.updateTrigger {
+  anchor-name: --update-trigger;
+  width: 100%;
+}
+.updateTrigger > svg:first-child {
+  color: var(--ink);
+}
+.updateTrigger .updateVersion {
+  margin-left: auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  line-height: 16px;
+  background: var(--selection);
+  border-radius: 5px;
+  color: var(--ink);
+}
+.updateTrigger > svg:last-child {
+  color: var(--muted);
+  width: 13px;
+}
+.updateNotice:has(:popover-open) .updateTrigger {
+  background: var(--selection);
+  color: var(--ink);
+}
+.updateNotice.floating {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 12;
+}
+.floating .updateTrigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--elevated);
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 12px #0000000d;
+  font-size: 12px;
+}
+.floating .updateTrigger:hover {
+  border-color: var(--controlHover);
+}
+.updateCard {
+  position: fixed;
+  margin: 0;
+  inset: auto auto 60px 10px;
+  position-anchor: --update-trigger;
+  left: max(8px, anchor(left));
+  bottom: calc(anchor(top) + 6px);
+  width: min(286px, calc(100vw - 24px));
+  max-height: calc(100dvh - 100px);
+  padding: 14px 15px;
+  color: var(--ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  background: var(--elevated);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  box-shadow: var(--shadow);
+}
+.updateHeading,
+.updateActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.updateHeading strong {
+  flex: 1;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.updateHeading .iconBtn {
+  margin: -4px -5px -4px 0;
+  color: var(--muted);
+}
+.updateCard p {
+  font-size: 12.5px;
+  color: var(--secondary);
+  line-height: 1.65;
+  text-wrap: pretty;
+  margin: 6px 0 14px;
+}
+.updateActions {
+  justify-content: flex-end;
+}
+.updateWorking {
+  min-width: 68px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--muted);
+}
+@media (min-width: 791px) {
+  .compactNav .updateTrigger > svg:last-child {
+    display: none;
+  }
+  .compactNav .updateTrigger::after {
+    content: '';
+    position: absolute;
+    top: 4px;
+    right: 5px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--ink);
+  }
+}
+@media (max-width: 790px) {
+  .appBar:has(+ .shell .updateNotice) .mobileMenu {
+    position: relative;
+  }
+  .appBar:has(+ .shell .updateNotice) .mobileMenu::after {
+    content: '';
+    position: absolute;
+    right: 2px;
+    top: 3px;
+    background: var(--ink);
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+  }
+}
+@media (max-width: 600px), (max-height: 540px) {
+  .floating .updateTrigger > span,
+  .floating .updateTrigger > svg:last-child {
+    display: none;
+  }
+}
+
+.versionPage header {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 6px 0 24px;
+}
+.settingsLogo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--solid);
+  color: var(--onSolid);
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+}
+.versionPage h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.versionPage p {
+  margin: 4px 0 0;
+  line-height: 1.65;
+  font-size: 12.5px;
+  color: var(--secondary);
+}
+.versionStatus {
+  border-block: 1px solid var(--line);
+  padding: 19px 0;
+}
+.versionStatus .updateActions {
+  justify-content: flex-start;
+  margin-top: 12px;
+}
+.checkUpdates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  color: var(--secondary);
+  font-size: 12.5px;
+}
+.checkUpdates progress {
+  flex: 1;
+  height: 5px;
+  min-width: 90px;
+  accent-color: var(--solid);
+}
+.versionStatus {
+  border-bottom: none;
+}
+.versionStatus p[role='alert'] {
+  color: var(--amber);
+  margin-bottom: 12px;
+}
+
+.installationOptions > .row {
+  padding: 16px 0;
+  gap: 14px;
+  align-items: center;
+}
+.installationOptions > .row + .row {
+  border-top: 1px solid var(--line);
+}
+.installationOptions .btn {
+  flex: none;
+}

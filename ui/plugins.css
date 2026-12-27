@@ -1,0 +1,214 @@
+.pluginSummary {
+  gap: 10px;
+  justify-content: flex-start;
+}
+.pluginSummary > span {
+  color: var(--muted);
+  font-size: 12px;
+  flex: none;
+}
+.pluginSummary small {
+  margin-left: auto;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.pluginMatrix {
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.pluginGrid {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  grid-template-columns: minmax(168px, 1.7fr) minmax(72px, 1fr) minmax(96px, 1.14fr) minmax(78px, 1fr) 48px;
+  padding: 7px 10px;
+  min-height: 50px;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.pluginHead {
+  min-height: 32px;
+  font-size: 11.5px;
+  color: var(--muted);
+  background: var(--subtle);
+}
+.pluginHead span:first-child {
+  padding-left: 24px;
+}
+.pluginHead span:last-child {
+  text-align: center;
+}
+.pluginItem {
+  border-top: 1px solid var(--line);
+}
+.pluginItem[data-enabled='false'] .pluginGrid {
+  color: var(--muted);
+  background: var(--subtle);
+}
+.pluginName {
+  min-width: 0;
+  justify-content: flex-start;
+  padding: 6px 4px;
+  font-size: 13px;
+  color: var(--ink);
+  font-weight: 550;
+}
+.pluginName:hover {
+  background: var(--hover);
+}
+.pluginName svg {
+  color: var(--muted);
+}
+.pluginName[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.pluginName small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+}
+.pluginName span,
+.pluginDetail,
+.driverFingerprint {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.driverFingerprint summary {
+  cursor: pointer;
+  font-weight: 550;
+  color: var(--ink);
+}
+.driverFingerprint p {
+  margin-top: 4px;
+}
+.pluginToggle {
+  display: grid;
+  place-items: center;
+}
+.pluginToggle button {
+  width: 40px;
+  height: 30px;
+  position: relative;
+}
+.pluginToggle button::before {
+  content: '';
+  width: 30px;
+  height: 17px;
+  border-radius: 9px;
+  background: var(--controlHover);
+}
+.pluginToggle button::after {
+  position: absolute;
+  content: '';
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--surface);
+  left: 8px;
+}
+.pluginToggle [aria-checked='true']::before {
+  background: var(--solid);
+}
+.pluginToggle [aria-checked='true']::after {
+  left: 21px;
+}
+.pluginToggle button:disabled {
+  opacity: 0.52;
+}
+.pluginDetail {
+  display: grid;
+  gap: 8px;
+  color: var(--secondary);
+  padding: 12px 16px 14px 34px;
+  background: var(--subtle);
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.pluginNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: var(--secondary);
+  line-height: 1.6;
+  font-size: 12px;
+}
+.pluginNote svg {
+  margin-top: 2px;
+  color: var(--muted);
+}
+.pluginImport .field textarea {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.pluginPreview {
+  padding: 10px 12px;
+  background: var(--subtle);
+  border-radius: 6px;
+}
+.pluginPreview small {
+  display: block;
+  margin-top: 4px;
+}
+@media (max-width: 650px) {
+  .pluginHead {
+    display: none;
+  }
+  .pluginHead + .pluginItem {
+    border-top: 0;
+  }
+  .pluginItem .pluginGrid {
+    grid-template-columns: 1fr 48px;
+    gap: 1px 8px;
+    padding: 8px;
+  }
+  .pluginToggle {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .pluginGrid [data-col] {
+    grid-column: 1 / -1;
+    padding-left: 23px;
+  }
+  .pluginGrid [data-col]::before {
+    content: attr(data-col);
+    display: inline-block;
+    width: 68px;
+    color: var(--muted);
+  }
+  .pluginDetail {
+    padding-left: 16px;
+  }
+  .pluginDirectory .footer {
+    flex-wrap: wrap;
+    padding: 10px;
+    gap: 4px;
+  }
+}
+
+.pluginDirectory .scopeHint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  margin: -5px 0 0;
+}
+.reuseLocal {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.reuseLocal h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.reuseLocal .row {
+  padding-block: 4px;
+}
+.reuseLocal small {
+  color: var(--muted);
+  margin-right: 8px;
+}

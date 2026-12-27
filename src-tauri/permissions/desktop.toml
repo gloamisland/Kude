@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "desktop-ui"
+description = "Native controls on the authenticated gateway window"
+commands.allow = ["desktop_action"]
+
+[[permission]]
+identifier = "reminder-ui"
+description = "Local notification panel controls"
+commands.allow = ["island_event", "island_review", "island_activity"]

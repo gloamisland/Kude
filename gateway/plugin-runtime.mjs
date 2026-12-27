@@ -1,0 +1,197 @@
+import { defineDriver, activateModule, validateDriverManifest } from './driver-sdk.mjs'
+import { plugins } from './plugins.mjs'
+import { fork } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { join, dirname, basename } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { lstat, readFile, mkdir, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+
+// Bundled hosts use the same interface, retaining private OS handles in-process.
+export function builtinDrivers() {
+  return new Map(
+    plugins
+      .filter((p) => p.driver)
+      .map((p) => {
+        let driver
+        const load = () =>
+          (driver ??= import(new URL(p.module, import.meta.url)).then((m) => activateModule(m, p)))
+        return [
+          p.id,
+          defineDriver({
+            async dispose() {
+              const current = driver
+              driver = undefined
+              if (current) await (await current).dispose?.()
+            },
+            async discover(opts) {
+              return (await load()).discover(opts)
+            },
+            async deliver(...args) {
+              return (await load()).deliver(...args)
+            },
+            ...(p.openSession && {
+              async openSession(options) {
+                return (await load()).openSession(options)
+              },
+            }),
+          }),
+        ]
+      }),
+  )
+}
+const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
+async function bounded(path, size) {
+  const stat = await lstat(path)
+  if (!stat.isFile() || stat.size > size || stat.size < 1) throw Error('插件文件为空、过大或为链接')
+  const data = await readFile(path)
+  if (data.length > size) throw Error('插件超出大小限制')
+  return data
+}
+export async function readPackage(path) {
+  if (basename(path) !== 'plugin.json') throw Error('请选择插件目录里的 plugin.json')
+  const manifest = validateDriverManifest(JSON.parse(await bounded(path, 16384)))
+  const source = await bounded(join(dirname(path), 'driver.mjs'), 1024 * 1024)
+  return { manifest, source, sha256: hash(source) }
+}
+const location = (dir, digest) => {
+  if (!/^[0-9a-f]{64}$/.test(digest)) throw Error('插件摘要无效')
+  return join(dir, 'drivers', digest + '.mjs')
+}
+export async function readInstalledDriver(dir, record) {
+  const path = location(dir, record.sha256)
+  const source = await bounded(path, 1024 * 1024)
+  if (hash(source) !== record.sha256) throw Error('本机驱动已改变，请重新安装')
+  return { path, source, sha256: record.sha256, manifest: validateDriverManifest(record.manifest) }
+}
+export async function storePackage(dir, { source, sha256 }) {
+  const file = location(dir, sha256)
+  await mkdir(dirname(file), { recursive: true, mode: 0o700 })
+  try {
+    await writeFile(file, source, { mode: 0o600, flag: 'wx' })
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error
+  }
+  if (hash(await bounded(file, 1024 * 1024)) !== sha256) throw Error('本机驱动已改变，未加载')
+}
+const runner = fileURLToPath(new URL('./plugin-worker.mjs', import.meta.url))
+export function externalDriver(dir, record) {
+  let child,
+    starting,
+    epoch = 0,
+    serial = 0,
+    idle
+  const pending = new Map()
+  function reset(target = child) {
+    if (!target || target !== child) return
+    child = undefined
+    epoch++
+    clearTimeout(idle)
+    for (const req of pending.values()) req.fail()
+    pending.clear()
+    if (target.connected) target.disconnect()
+    const kill = setTimeout(() => {
+      if (target.exitCode == null) target.kill()
+    }, 500)
+    kill.unref()
+  }
+  async function start() {
+    const generation = epoch
+    const source = await bounded(location(dir, record.sha256), 1024 * 1024)
+    if (hash(source) !== record.sha256 || generation !== epoch) throw Error('插件已变更')
+    const execPath = process.versions.electron
+      ? process.defaultApp
+        ? 'node'
+        : join(process.resourcesPath, 'runtime', 'node.exe')
+      : process.execPath
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) =>
+        /^(SystemRoot|windir|PATH|PATHEXT|USERPROFILE|HOMEDRIVE|HOMEPATH|HOME|LOCALAPPDATA|APPDATA|TEMP|TMP|TMPDIR|LANG|XDG_RUNTIME_DIR|XDG_CONFIG_HOME)$/i.test(
+          key,
+        ),
+      ),
+    )
+    const proc = fork(runner, [], {
+      execPath,
+      execArgv: [],
+      cwd: homedir(),
+      env,
+      windowsHide: true,
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    })
+    child = proc
+    for (const event of ['exit', 'error', 'disconnect']) proc.on(event, () => reset(proc))
+    proc.on('message', (msg) => {
+      if (child !== proc) return
+      const task = pending.get(msg?.key)
+      if (!task) return
+      if (msg.ok === true) task.finish(msg.result)
+      else task.fail()
+    })
+    proc.send({ method: 'init', source: source.toString('base64'), manifest: record.manifest }, (err) => {
+      if (err) reset(proc)
+    })
+    return proc
+  }
+  async function run(method, params, signal) {
+    if (signal?.aborted) throw Error('已取消')
+    const proc =
+      child ||
+      (await (starting ??= start().finally(() => {
+        starting = null
+      })))
+    if (!proc.connected || proc !== child || signal?.aborted) {
+      if (!pending.size) reset(proc)
+      throw Error('驱动不可用')
+    }
+    const key = ++serial
+    clearTimeout(idle)
+    return new Promise((resolve, reject) => {
+      const done = (err, value) => {
+        if (!pending.delete(key)) return
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', abort)
+        if (!pending.size) {
+          idle = setTimeout(() => reset(proc), 60000)
+          idle.unref()
+        }
+        if (err) reject(err)
+        else resolve(value)
+      }
+      const fail = () => done(Error('驱动无响应或操作未确认'))
+      const abort = () => {
+        fail()
+        if (proc.connected) proc.send({ method: 'abort', key }, () => {})
+      }
+      const timer = setTimeout(
+        () => {
+          fail()
+          reset(proc)
+        },
+        method === 'discover' ? 5500 : 15000,
+      )
+      pending.set(key, { fail, finish: (value) => done(null, value) })
+      signal?.addEventListener('abort', abort, { once: true })
+      proc.send({ key, method, params }, (err) => {
+        if (err) reset(proc)
+      })
+    })
+  }
+  return defineDriver({
+    async discover({ ids, signal } = {}) {
+      return run('discover', { ids: ids ? [...ids] : null }, signal)
+    },
+    async deliver(entry, text, { signal, notice } = {}) {
+      return run('deliver', { entry, text, notice }, signal)
+    },
+    ...(record.manifest.openSession && {
+      async openSession({ signal } = {}) {
+        return run('openSession', {}, signal)
+      },
+    }),
+    dispose() {
+      epoch++
+      reset()
+    },
+  })
+}

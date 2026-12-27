@@ -1,0 +1,23 @@
+[Unit]
+Description=Kude Relay
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/kude-relay
+EnvironmentFile=/etc/kude-relay.env
+Environment=RELAY_DB=/var/lib/kude-relay/directory.sqlite
+StateDirectory=kude-relay
+StateDirectoryMode=0700
+ExecStart=/usr/bin/node /opt/kude-relay/relay/server.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

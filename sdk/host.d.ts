@@ -1,0 +1,36 @@
+import type { Delivery } from './index.js'
+export interface SessionTools {
+  readonly action: Delivery['action']
+  list(): Promise<
+    ReadonlyArray<{ readonly name: string; readonly description: string; readonly inputSchema: object }>
+  >
+  perform(args?: Record<string, unknown>): Promise<unknown>
+  call(name: string, args?: Record<string, unknown>): Promise<unknown>
+}
+export declare function sessionTools(options: {
+  pluginId: string
+  sessionId: string
+  notice: Delivery
+  signal?: AbortSignal
+}): SessionTools
+export interface SessionContext {
+  readonly tools?: SessionTools
+  readonly sessionId: string
+  /** Merge only into the selected session's tool subprocess environment. */
+  readonly toolEnv: Readonly<Record<string, string>>
+}
+export interface ExposureOptions {
+  pluginId: string
+  sessionId: string
+  sessionEnv?: string
+  title?: string
+  cwd?: string
+  root?: string
+  /** Return false or throw if the exact session cannot accept this notice. */
+  onNotice(text: string, context: SessionContext): void | boolean | Promise<void | boolean>
+}
+export interface LiveSession {
+  readonly toolEnv: SessionContext['toolEnv']
+  close(): Promise<void>
+}
+export declare function exposeSession(options: ExposureOptions): Promise<LiveSession>

@@ -1,0 +1,189 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright-core'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { tmpdir } from 'node:os'
+import { buildSite, pages } from '../scripts/site.mjs'
+
+test('双语官网、协作路径、主题、子目录、离线手册与键盘检索', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'workspace-site-'))
+  let browser
+  t.after(async () => {
+    await browser?.close()
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 })
+  })
+  await mkdir('artifacts', { recursive: true })
+  const home = join(dir, 'site', 'workspace')
+  await buildSite(home)
+  browser = await chromium.launch({
+    channel: process.env.WORKSPACE_BROWSER || 'msedge',
+    headless: true,
+    args: ['--disable-lcd-text'],
+  })
+  const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, reducedMotion: 'reduce' })
+  page.setDefaultTimeout(5000)
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('requestfailed', (r) => {
+    if (!r.failure()?.errorText.includes('ABORTED')) errors.push(r.url())
+  })
+  await page.route(/^https?:/, (r) => {
+    errors.push(r.request().url())
+    return r.abort()
+  })
+  const open = () => page.goto(pathToFileURL(join(home, 'index.html')).href)
+  const width = async (width) => {
+    await page.setViewportSize({ width, height: width < 490 ? 820 : 950 })
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      'overflow ' + page.url() + ' ' + width,
+    )
+  }
+  const snap = async (name) => {
+    await page.mouse.move(1, 1)
+    await page.screenshot({ path: 'artifacts/' + name + '.png', animations: 'disabled' })
+  }
+  for (const en of [false, true]) {
+    const prefix = en ? 'en-' : ''
+    await page.goto(
+      pathToFileURL(join(home, en ? 'en.html' : 'index.html')).href + '?lang=' + (en ? 'en' : 'zh-CN'),
+    )
+    const theme = page.locator('#theme')
+    const toggle = page.locator('a.language')
+    const mode = () => page.locator('html').getAttribute('data-theme')
+    if ((await mode()) === 'light') await theme.click()
+    assert.equal(await theme.innerText(), '')
+    const shape = () =>
+      theme.evaluate((b) => [b.offsetWidth, b.offsetHeight, getComputedStyle(b).borderRadius, b.innerHTML])
+    const original = await shape()
+    assert.deepEqual(original.slice(0, 2), [36, 36])
+    await snap(en ? 'official-en' : 'official')
+    assert.equal(await page.locator('[data-target=download]').isVisible(), false)
+    for (const w of [320, 390, 770, 980, 1440]) await width(w)
+    assert.equal((await page.locator('.sessions .endpoint').last().innerText()).trim(), en ? 'Other agents' : '其他 Agent')
+    const paths = page.locator('.destinations button')
+    for (const w of [320, 720, 721, 1440]) {
+      await width(w)
+      await page.locator('.wires .rail').first().waitFor({ state: 'attached' })
+      assert.equal(await page.locator('.wires .rail').count(), 6)
+      await page.waitForFunction(() => {
+        const vertical = matchMedia('(max-width: 720px)').matches
+        const nodes = document.querySelectorAll('.destinations button')
+        return [...document.querySelectorAll('.wires .to-team.rail')].every((path, i) => {
+          const line = path.getBoundingClientRect(),
+            button = nodes[i].getBoundingClientRect()
+          return Math.abs(vertical ? line.bottom - button.top : line.right - button.left) < 2
+        })
+      })
+      for (let i = 0; i < 3; i++) {
+        await paths.nth(i).click()
+        assert.equal(await page.locator('.fabric').getAttribute('data-route'), String(i))
+        const note = page.locator('.flow-notes p:visible')
+        assert.equal(await note.getAttribute('id'), await paths.nth(i).getAttribute('aria-controls'))
+        assert.equal((await note.locator('a').getAttribute('href')).includes('/en-'), en)
+      }
+      await paths.last().press('ArrowRight')
+      assert.equal(await paths.first().getAttribute('aria-pressed'), 'true')
+      if (w === 320) await snap(en ? 'flow-small-en' : 'flow-small')
+    }
+    assert.equal(
+      await page.locator('.fabric').evaluate((el) => el.getAnimations({ subtree: true }).length),
+      0,
+    )
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await paths.nth(1).click()
+    await page.waitForFunction(
+      () => document.querySelector('.wires').getAnimations({ subtree: true }).length > 0,
+    )
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    for (const tab of await page.locator('.steps button').all()) {
+      await tab.click()
+      await page.locator('.zoom img').evaluate((el) => el.decode())
+      await page.locator('.zoom').click()
+      await page.locator('dialog[open]').waitFor()
+      await page.keyboard.press('Escape')
+    }
+    await theme.click()
+    assert.equal(await mode(), 'light')
+    await page.locator('nav [data-target=guide]').click()
+    await page.locator('.directory').first().waitFor()
+    assert.equal(await mode(), 'light')
+    assert.deepEqual(await shape(), original)
+    await page.locator('#chapters a[href*="how-it-works"]').click()
+    await page.locator('.routing button').first().click()
+    assert.equal(await page.locator('.path span').count(), 3)
+    await page.locator('.routing button').last().click()
+    assert.equal(await page.locator('.path span').count(), 5)
+    await toggle.click()
+    await page.waitForURL((url) => url.pathname.endsWith('/' + (en ? '' : 'en-') + 'how-it-works.html'))
+    assert.equal(await mode(), 'light')
+    await toggle.click()
+    await page.waitForURL((url) => url.pathname.endsWith('/' + prefix + 'how-it-works.html'))
+    await snap(en ? 'handbook-en' : 'handbook-routes')
+    await theme.click()
+    await width(320)
+    await page.locator('button.menu:visible').click()
+    await page.locator('#chapters:visible').waitFor()
+    await page.keyboard.press('Escape')
+    assert.equal(await page.locator('#chapters').isVisible(), false)
+    await width(1440)
+    await page.keyboard.press('/')
+    await page.keyboard.type('project_guide')
+    const first = page.locator('#matches a').first()
+    await first.waitFor()
+    assert.equal((await first.getAttribute('href')).includes('/en-'), en)
+    await page.keyboard.press('ArrowDown')
+    assert.ok(await first.evaluate((a) => a === document.activeElement))
+    await page.keyboard.press('Enter')
+    await page.locator('main :target').first().waitFor()
+    assert.equal(await mode(), 'dark')
+    await page.locator('.brand').click()
+    assert.equal(await page.locator('html').getAttribute('lang'), en ? 'en' : 'zh-CN')
+    assert.equal(await mode(), 'dark')
+  }
+  await open()
+  await page.waitForURL((url) => url.pathname.endsWith('/en.html'))
+  await page.goto(pathToFileURL(join(home, 'guide', 'desktop.html')).href)
+  await page.waitForURL((url) => url.pathname.endsWith('/en-desktop.html'))
+  await page.locator('header a.language').click()
+  await page.waitForURL((url) => url.pathname.endsWith('/desktop.html'))
+  await open()
+  assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN')
+  for (const [, slug] of pages) {
+    await page.goto(
+      pathToFileURL(join(home, 'guide', slug + '.html')).href +
+        '?lang=' +
+        (slug.startsWith('en-') ? 'en' : 'zh-CN'),
+    )
+    await page.locator('main h1').first().waitFor()
+    assert.equal(await page.locator('#chapters [aria-current]').count(), 1, slug)
+    await width(320)
+    await width(390)
+    await width(1440)
+  }
+  await page.evaluate(() => localStorage.clear())
+  await buildSite(home, {
+    repo: 'example/workspace',
+    release: true,
+    baseURL: 'https://example.org/workspace',
+  })
+  await open()
+  assert.equal(await page.locator('#source-hint').isVisible(), false)
+  assert.equal(
+    await page.locator('meta[property="og:image"]').getAttribute('content'),
+    'https://example.org/workspace/assets/social.png',
+  )
+  for (const k of ['repo', 'guide', 'source', 'download', 'lite', 'relay', 'docs', 'releases']) {
+    const target = page.locator('[data-target="' + k + '"]').first()
+    assert.equal(await target.getAttribute('hidden'), null, k)
+    if (['download', 'lite', 'relay', 'source'].includes(k))
+      assert.match(
+        await target.getAttribute('href'),
+        /^https:\/\/github.com\/example\/workspace\/releases\/download\//,
+      )
+  }
+  for (const w of [320, 390, 780, 980, 1360]) await width(w)
+  assert.deepEqual(errors, [])
+})

@@ -1,0 +1,22 @@
+name: 改进协作流程
+description: 描述哪一步还需要人来回转述，或哪里需要增加人工确认
+title: "[建议] "
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: 你正在与谁一起做什么
+      description: 用虚构项目描述，避免真实用户、文件路径和敏感内容。
+    validations:
+      required: true
+  - type: textarea
+    id: flow
+    attributes:
+      label: 当前步骤与期望结果
+      description: 哪些事可以由 Agent 处理？哪些决定和权限需要留给人？
+    validations:
+      required: true
+  - type: textarea
+    id: verify
+    attributes:
+      label: 怎么验证改进有效

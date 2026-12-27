@@ -1,0 +1,833 @@
+.projectActivity {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  container-type: inline-size;
+}
+.activityControls,
+.activityLine,
+.activityFoot,
+.activityPath,
+.activityActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  min-width: 0;
+}
+.activityControls {
+  justify-content: space-between;
+  padding: 10px var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+.activityTrail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 10px var(--pad);
+}
+.activityTrail .ell {
+  max-width: min(45%, 290px);
+  color: var(--secondary);
+}
+.activityTrail small {
+  margin-left: auto;
+  color: var(--muted);
+}
+.activityActions .activityTrace {
+  gap: 5px;
+  color: var(--ink);
+}
+.activityItem.activityReceipt {
+  padding-block: 10px;
+}
+.activityItem.activityReceipt .activityGlyph {
+  top: 7px;
+}
+.activityItem.activityReceipt:not(:last-child)::after {
+  top: 36px;
+}
+.activityItem.activityReceipt .activityLine {
+  color: var(--muted);
+  font-size: 12px;
+}
+.activityLocation:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.activityFeed[data-chain] .activityFoot:not(:has(.activityReason, button)) {
+  display: none;
+}
+.activityItem.activityReceipt .activityGlyph {
+  color: var(--muted);
+}
+.activityFeed .stepBody {
+  background: var(--hover);
+  color: var(--ink);
+  border-radius: 5px 12px 12px;
+  padding: 9px 12px;
+  max-width: 100%;
+  margin-top: 9px;
+  text-align: start;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.stepBody bdi {
+  min-width: 0;
+}
+.stepBody svg {
+  color: var(--muted);
+  align-self: center;
+}
+.activityFeed .stepBody:hover {
+  background: var(--border);
+}
+.activityActions .activityTrace {
+  border-radius: 6px;
+  background: var(--hover);
+  padding-inline: 7px;
+}
+.activityActions .activityTrace:hover {
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--border);
+}
+@container (max-width: 420px) {
+  .activityTrail .ell {
+    order: 2;
+  }
+  .activityTrail small {
+    order: 3;
+  }
+  .activityTrail strong {
+    flex: 1 0 40%;
+  }
+  .activityItem .activityActions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+.activityControls small {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.activityControls .agentQuery {
+  width: min(228px, 100%);
+  height: 29px;
+  border-color: var(--border);
+}
+.activityControls .btn {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.activityScroll {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  flex: 1;
+}
+.activityFeed {
+  width: min(100%, 928px);
+  margin-inline: auto;
+  padding: 15px var(--pad) 30px;
+}
+.activityFeed .hint {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.activityItem {
+  --tone: var(--secondary);
+  position: relative;
+  padding: 15px 0 15px 41px;
+  overflow-wrap: anywhere;
+}
+.activityItem:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  inset: 43px auto -9px 13px;
+  width: 1px;
+  background: var(--line);
+}
+.activityItem[data-tone='mine'] {
+  --tone: var(--amber);
+}
+.activityItem[data-tone='reading'] {
+  --tone: var(--secondary);
+}
+.activityItem[data-tone='resolved'] {
+  --tone: var(--secondary);
+}
+.activityItem[data-focused] {
+  background: color-mix(in srgb, var(--action) 7%, transparent);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--action) 7%, transparent);
+  border-radius: 6px;
+}
+.activityGlyph {
+  background: var(--surface);
+  color: var(--tone);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  position: absolute;
+  left: 0;
+  top: 12px;
+  width: 27px;
+  height: 27px;
+}
+.activityLine,
+.activityFoot {
+  color: var(--secondary);
+}
+.activityPerson,
+.activityLine strong {
+  color: var(--ink);
+  font-weight: 600;
+  gap: 5px;
+  max-width: 100%;
+}
+.activityPerson bdi {
+  min-width: 0;
+}
+.activityLine time,
+.activityLocation,
+.activityPath code {
+  color: var(--muted);
+  font-size: 12px;
+}
+.activityLine time,
+.activityActions {
+  margin-left: auto;
+}
+.activityLine time {
+  font-variant-numeric: tabular-nums;
+}
+.activityItem p,
+.activityPath {
+  color: var(--bodyText);
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.activityPath bdi {
+  font-family: var(--mono);
+  color: var(--action);
+}
+.activityItem .activityNote {
+  border-left: 2px solid var(--amber);
+  padding-left: 8px;
+  font-size: 12px;
+}
+.activityNote strong {
+  color: var(--amber);
+  margin-right: 8px;
+}
+.activityContext {
+  display: flex;
+  max-width: 100%;
+  margin-top: 8px;
+  padding-left: 8px;
+  border-left: 2px solid var(--border);
+  border-radius: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.activityContext span {
+  flex: none;
+}
+.activityContext:hover {
+  color: var(--ink);
+  border-color: var(--action);
+}
+.activityFoot {
+  margin-top: 6px;
+  font-size: 12px;
+  gap: 4px 12px;
+}
+.activityReason strong {
+  margin-right: 8px;
+  color: var(--tone);
+}
+.activityItem[data-tone='waiting'] .activityReason {
+  color: var(--action);
+}
+.activityItem[data-tone='mine'] .activityActions .link {
+  color: var(--amber);
+  font-weight: 600;
+}
+.activityActions button {
+  gap: 2px;
+  min-height: 23px;
+}
+.activityPerson:hover,
+.activityActions button:hover {
+  color: var(--action);
+  text-decoration: underline;
+}
+@container (max-width: 680px) {
+  .activityControls .agentQuery {
+    width: 100%;
+  }
+  .activityItem {
+    padding-left: 34px;
+  }
+  .activityFoot {
+    gap: 4px 8px;
+  }
+  .activityReason {
+    width: 100%;
+  }
+}
+.overview {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  container-type: inline-size;
+}
+.overviewHeader .teamPrerequisite {
+  font-size: 12px;
+}
+@media (max-width: 940px) {
+  .overviewHeader .teamPrerequisite {
+    display: none;
+  }
+}
+@media (max-width: 420px) {
+  .topbar.overviewHeader {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  .overviewHeader .btn {
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+}
+.topbar.demoOverviewHeader {
+  height: auto;
+  min-height: 46px;
+  padding-block: 8px;
+  flex-wrap: wrap;
+}
+.demoOverviewHint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--secondary);
+  font-size: 12px;
+  margin-right: 5px;
+}
+.demoOverviewHint svg {
+  color: var(--action);
+}
+.demoSetupWarning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--subtle);
+  font-size: 13px;
+}
+.demoSetupWarning span {
+  flex: 1 1 290px;
+}
+@media (max-width: 920px) {
+  .demoOverviewHint {
+    order: 1;
+    width: 100%;
+    margin-right: 0;
+  }
+}
+.spaceIndex {
+  display: flex;
+  flex-direction: column;
+  width: clamp(282px, 31%, 395px);
+  flex: none;
+  min-width: 0;
+  border-right: 1px solid var(--line);
+  background: var(--subtle);
+}
+.indexControls {
+  padding: 15px 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.indexControls label {
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 0 9px;
+  gap: 7px;
+}
+.indexControls label:focus-within {
+  border-color: var(--action);
+}
+.indexControls input[type='search'] {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  box-shadow: none;
+  height: 31px;
+  font-size: 12px;
+}
+.indexControls input::-webkit-search-cancel-button {
+  display: none;
+}
+.indexTabs {
+  display: flex;
+  gap: 16px;
+  margin-top: 7px;
+}
+.indexTabs button {
+  height: 34px;
+}
+.indexTabs span,
+.indexRow small,
+.briefFile small,
+.briefAgents small {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+.indexRows,
+.spaceBrief {
+  overflow: auto;
+  min-height: 0;
+}
+.indexRows {
+  padding: 7px;
+}
+.indexRow {
+  padding: 13px;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  text-align: left;
+  gap: 7px;
+  border-radius: 8px;
+  margin-bottom: 3px;
+}
+.indexRow:hover,
+.briefFile:hover,
+.briefItem:hover,
+.briefAgents button:hover {
+  background: var(--hover);
+}
+.indexRow[aria-pressed='true'] {
+  background: var(--selection);
+}
+.indexRow > span,
+.briefItem .grow {
+  min-width: 0;
+}
+.indexRow > .ell {
+  font-size: 12px;
+  color: var(--secondary);
+}
+.indexRow .row {
+  gap: 6px;
+}
+.indexRow svg,
+.spaceBrief svg {
+  color: var(--muted);
+  flex: none;
+}
+.indexRow em,
+.briefWarning,
+.briefMeta .urgent {
+  color: var(--amber);
+  font-size: 12px;
+  font-style: normal;
+}
+.agentStack {
+  display: flex;
+  padding-left: 2px;
+}
+.agentStack .avatar {
+  margin-left: -2px;
+  box-shadow: 0 0 0 1px var(--surface);
+}
+.briefNoMatch {
+  text-align: center;
+  padding: 35px 5px;
+  color: var(--muted);
+}
+.briefNoMatch p {
+  margin-bottom: 14px;
+}
+.spaceBrief {
+  flex: 1;
+  min-width: 0;
+  padding: clamp(18px, 3cqw, 46px);
+  padding-bottom: 48px;
+}
+.spaceBrief > * {
+  max-width: 870px;
+  margin-inline: auto;
+}
+.briefBack {
+  display: none;
+}
+.briefHeader h2 {
+  font-size: 21px;
+  font-weight: 650;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.briefHeader p {
+  color: var(--secondary);
+  margin: 7px 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.briefActions {
+  margin: 17px 0 24px;
+  flex-wrap: wrap;
+}
+@container (min-width: 430px) {
+  .briefStartHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 22px;
+  }
+  .briefStartHeader .briefActions {
+    flex: none;
+    margin: 0;
+  }
+}
+.briefActions svg {
+  color: inherit;
+}
+.spaceBrief section {
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+}
+.spaceStart > button {
+  display: flex;
+  align-items: center;
+  width: calc(100% + 20px);
+  gap: 14px;
+  text-align: left;
+  padding: 13px 10px;
+  margin: 1px -10px;
+  border-radius: 9px;
+}
+.spaceStart > button:hover,
+.spaceStart > button:focus-visible {
+  background: var(--hover);
+}
+.spaceStart > button b {
+  display: block;
+  font-size: 14px;
+  font-weight: 550;
+}
+.spaceStart > button small {
+  display: block;
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 1.55;
+  margin-top: 4px;
+}
+.startIcon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--subtle);
+  flex: none;
+}
+.startIcon svg {
+  color: var(--ink);
+}
+.spaceStart > button:is(:hover, :focus-visible) svg {
+  color: var(--action);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spaceStart > button,
+  .spaceStart > button > svg {
+    transition:
+      background-color 0.16s ease,
+      transform 0.16s ease;
+  }
+  .spaceStart > button:hover > svg {
+    transform: translateX(3px);
+  }
+}
+.spaceBrief h3,
+.spaceBrief h3 button,
+.briefMore,
+.briefQuiet,
+.briefAgents,
+.briefAgents button,
+.briefFile,
+.briefItem,
+.briefMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.spaceBrief h3 {
+  font-size: 13px;
+  margin: 0 0 7px;
+}
+.spaceBrief h3 span,
+.spaceBrief h3 code,
+.spaceBrief h3 button,
+.briefMore,
+.briefQuiet {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.spaceBrief h3 button,
+.briefMore {
+  gap: 4px;
+  color: var(--secondary);
+}
+.spaceBrief h3 button:hover,
+.briefMore:hover {
+  color: var(--action);
+}
+.briefFile,
+.briefItem {
+  text-align: left;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  gap: 10px;
+}
+.briefItem {
+  align-items: flex-start;
+  padding-block: 9px;
+}
+.briefItem > svg {
+  margin-top: 2px;
+}
+.briefMeta {
+  color: var(--secondary);
+  font-size: 12px;
+  gap: 9px;
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}
+.briefMeta b {
+  color: var(--action);
+  font-weight: 500;
+}
+.briefMeta time {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.briefExcerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  color: var(--bodyText);
+  margin-top: 4px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.briefFile {
+  justify-content: flex-start;
+}
+.briefAnswer .briefSubject {
+  color: var(--secondary);
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 8px;
+  font-size: 12px;
+  margin-top: 6px;
+  -webkit-line-clamp: 1;
+}
+.briefMeta .briefReturned {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--success);
+}
+.briefAnswer .briefMeta em {
+  color: var(--amber);
+  font-style: normal;
+}
+.briefAttachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  margin-top: 4px;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+.briefFile small {
+  min-width: 0;
+}
+.briefFile .briefWarning {
+  flex: none;
+}
+.briefFile .ell:first-of-type {
+  max-width: 66%;
+}
+.briefFile .briefWarning {
+  color: var(--amber);
+}
+.briefAgents {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+.briefParticipant {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.briefParticipant button {
+  border-radius: 7px;
+  padding: 7px 8px;
+  min-width: 0;
+  text-align: left;
+}
+.briefParticipant button > small {
+  max-width: 38%;
+}
+.briefParticipant .ell {
+  display: block;
+}
+.briefParticipant .grow {
+  min-width: 0;
+}
+.briefParticipant b {
+  font-weight: 550;
+  margin-bottom: 2px;
+}
+.briefParticipant .briefAsk {
+  font-size: 12px;
+  color: var(--secondary);
+  flex: none;
+  gap: 5px;
+}
+.briefAsk:hover,
+.briefAsk:hover svg {
+  color: var(--action);
+}
+.briefText {
+  line-height: 1.7;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  resize: vertical;
+  width: 100%;
+  background: var(--subtle);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  user-select: text;
+}
+@container (max-width:710px) {
+  .spaceIndex {
+    width: 100%;
+    border: 0;
+  }
+  .showDetail .spaceIndex,
+  .overview:not(.showDetail) > .spaceBrief,
+  .overview > .empty {
+    display: none;
+  }
+  .briefBack {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--secondary);
+    margin: 0 0 16px;
+  }
+  .indexTabs {
+    gap: 13px;
+  }
+  .briefMeta {
+    gap: 5px;
+  }
+  .briefItem {
+    gap: 6px;
+  }
+  .briefActions {
+    gap: 6px;
+  }
+}
+.handoffFiles {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+.handoffFiles code {
+  color: var(--secondary);
+  font-size: 12px;
+}
+.handoffFiles ul {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  border-block: 1px solid var(--line);
+  max-height: min(176px, 24vh);
+  overflow: auto;
+}
+.handoffFiles li .row {
+  min-height: 32px;
+}
+.linkedReview {
+  font-size: 12px;
+  color: var(--secondary);
+  padding: 0 0 8px 22px;
+  overflow-wrap: anywhere;
+}
+.linkedReview bdi {
+  display: block;
+  color: var(--ink);
+}
+.handoffFiles li small {
+  flex: none;
+}
+.focusSpace {
+  border: 1px solid var(--line);
+  background: var(--subtle);
+  padding: 15px;
+  display: grid;
+  gap: 8px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.focusSpace button,
+.manualBrief button {
+  justify-self: start;
+}
+.manualBrief summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.manualBrief[open] {
+  display: grid;
+  gap: 9px;
+}
+.manualBrief .hint {
+  margin: 7px 0;
+}
+.manualBrief button {
+  margin-top: 6px;
+}

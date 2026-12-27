@@ -1,0 +1,55 @@
+name: Publish website
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: npm run check:docs
+      - name: Use published downloads only when all assets exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if files=$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json assets,isDraft --jq 'select(.isDraft==false) | .assets[] | select(.size>0) | .name'); then
+            for type in win-x64-setup.exe win-x64-lite-setup.exe relay.zip source.zip; do
+              grep -Fxq "Kude-$version-$type" <<<"$files" || exit 0
+            done
+            echo "WORKSPACE_RELEASE=v$version" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/configure-pages@v5
+        id: settings
+      - run: npm run site -- --pages
+        env:
+          WORKSPACE_BASE_URL: ${{ steps.settings.outputs.base_url }}
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: artifacts/site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

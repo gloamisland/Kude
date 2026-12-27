@@ -1,0 +1,164 @@
+using System;
+using Microsoft.Win32;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+class SetupTests {
+    static string sandbox;
+    static string version = typeof(Setup).Assembly.GetName().Version.ToString(3);
+    static void Check(bool ok,string issue){if(!ok)throw new Exception(issue);}
+    static void Reject(Action action) {
+        try { action(); } catch(IOException){return;}
+        throw new Exception("Unsafe installation accepted");
+    }
+    static Setup New(string id) {
+        var root=Path.Combine(sandbox,id);
+        foreach(var name in new[]{"local","home","desktop","menu"})Directory.CreateDirectory(Path.Combine(root,name));
+        return new Setup(AppDomain.CurrentDomain.BaseDirectory,Path.Combine(root,"local"),Path.Combine(root,"home"),
+            Path.Combine(root,"desktop"),Path.Combine(root,"menu"),null);
+    }
+    static void Snapshot(Window window,string path) {
+        var content=(FrameworkElement)window.Content;
+        var visual=new DrawingVisual();
+        double w=content.ActualWidth, h=content.ActualHeight;
+        using(var dc=visual.RenderOpen()){
+            dc.DrawRectangle(Brushes.White,null,new Rect(0,0,w+56,h+46));
+            dc.DrawRectangle(new VisualBrush(content),null,new Rect(28,24,w,h));
+        }
+        var image=new RenderTargetBitmap((int)(w+56)*2,(int)(h+46)*2,192,192,PixelFormats.Pbgra32);
+        image.Render(visual);
+        var enc=new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(image));
+        using(var output=File.Create(path))enc.Save(output);
+    }
+    static void Dialog(Setup setup,string initial,string selection) {
+        var w=setup.CreateWindow();
+        Check(w.Icon!=null,"Missing app icon");
+        w.Opacity=0;
+        w.ShowActivated=false;
+        w.ShowInTaskbar=false;
+        string error=null;
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
+        timer.Tick+=delegate {
+            var problem=(TextBlock)w.FindName("Problem");
+            if(problem.IsVisible){error=problem.Text;w.Close();}
+        };
+        w.ContentRendered+=delegate {
+            var field=(TextBox)w.FindName("Destination");
+            Check(String.Equals(Path.GetFullPath(field.Text),Path.GetFullPath(initial),StringComparison.OrdinalIgnoreCase),"Wrong remembered location");
+            if(selection==null){ w.Close();return; }
+            field.Text=selection;
+            Check(w.FindName("MoveData")==null && w.FindName("DataPath")==null,"Unexpected data controls");
+            var button=(Button)w.FindName("Confirm");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        };
+        timer.Start();
+        bool? result=w.ShowDialog();
+        timer.Stop();
+        Check(error==null && (result==true)==(selection!=null),error??"Incorrect dialog outcome");
+    }
+    [STAThread]
+    static void Main(string[] args) {
+        try { Run(args); }
+        catch(Exception error) {
+            Console.Error.WriteLine(error.GetType().Name+" "+error.Message);
+            Console.Error.WriteLine(error.StackTrace);
+            Environment.ExitCode=1;
+        }
+    }
+    static void Run(string[] args) {
+        sandbox=Path.GetFullPath(args[0]);
+        var root=Path.Combine(sandbox,"new","local","Programs","Kude");
+        var selected=Path.Combine(sandbox,"自选 目录","Kude");
+        var alias=Path.Combine(sandbox,"new","home",".tandem");
+        Dialog(New("new"),root,null);
+        Check(!Directory.Exists(root)&&!Directory.Exists(alias),"Cancel wrote application data");
+        Check(((TextBlock)New("new").CreateWindow().FindName("Hint")).Text.Contains("data"),"Missing data location hint");
+        var path=Environment.GetEnvironmentVariable("PATH");
+        var badge=((TextBlock)New("new").CreateWindow().FindName("Version")).Text;
+        if(badge.Contains("Lite")||badge.Contains("精简")){
+            try {
+                Environment.SetEnvironmentVariable("PATH",null);
+                Reject(()=>New("new").Install(selected));
+                Check(!Directory.Exists(selected),"Missing runtime created installation");
+            } finally {Environment.SetEnvironmentVariable("PATH",path);}
+        }
+        Dialog(New("new"),root,selected);
+        Dialog(New("new"),selected,null);
+        Check(File.Exists(Path.Combine(selected,version,"Kude.exe")),"Missing installed app");
+        Check(File.Exists(Path.Combine(sandbox,"new","desktop","Kude.lnk")),"Missing desktop link");
+        Check(File.Exists(Path.Combine(sandbox,"new","menu","Kude.lnk")),"Missing menu link");
+        var payload=Path.Combine(selected,"data","keep.txt");
+        Check(!Directory.Exists(alias) && Directory.Exists(Path.GetDirectoryName(payload)),"Wrong profile location");
+        File.WriteAllText(payload,"persist");
+        var update=New("new");
+        update.Update(selected);
+        var keyName=@"Software\Kude.SetupTest."+Guid.NewGuid().ToString("N");
+        try {
+            using(var key=Registry.CurrentUser.CreateSubKey(keyName,RegistryKeyPermissionCheck.ReadWriteSubTree,RegistryOptions.Volatile)){
+                update.RegisterIn(key);
+                var helper=Path.Combine(sandbox,"new","local","Kude","KudeMaintenance.exe");
+                Check(File.Exists(helper),"Missing maintenance executable");
+                Check((string)key.GetValue("DisplayVersion")==version,"Wrong uninstall version");
+                Check((string)key.GetValue("UninstallString")=="\""+helper+"\" --uninstall","Wrong uninstall command: "+key.GetValue("UninstallString")+" expected "+helper);
+                Check((string)key.GetValue("InstallLocation")==selected,"Wrong registered installation folder");
+            }
+        } finally { Registry.CurrentUser.DeleteSubKey(keyName,false); }
+        Check(File.ReadAllText(payload)=="persist","Update touched profile");
+        Reject(()=>New("new").Update(root));
+        Reject(()=>New("new").Install(sandbox));
+        Reject(()=>New("new").Install(AppDomain.CurrentDomain.BaseDirectory));
+        Reject(()=>New("new").Install(@"..\bad"));
+        var installed=Path.Combine(selected,version,"Kude.exe");
+        var receipt=Path.Combine(selected,version,"kude-install.json");
+        var inventory=File.ReadAllText(receipt);
+        var unknown=Path.Combine(selected,version,"personal.txt");
+        File.WriteAllText(unknown,"keep");
+        File.WriteAllText(receipt,inventory.Replace("Kude.exe",@"resources\\..\\..\\data\\keep.txt"));
+        Reject(()=>New("new").RemoveInstalledFiles());
+        Check(File.Exists(installed),"Partial uninstall after bad receipt");
+        File.WriteAllText(receipt,inventory);
+        using(var locked=File.Open(installed,FileMode.Open,FileAccess.Read,FileShare.None))
+            Reject(()=>New("new").RemoveInstalledFiles());
+        Check(File.Exists(installed)&&File.Exists(receipt),"Removed running program");
+        New("new").RemoveInstalledFiles();
+        Check(File.ReadAllText(payload)=="persist" && File.ReadAllText(unknown)=="keep","Deleted user data");
+        Check(!File.Exists(installed)&&!File.Exists(Path.Combine(sandbox,"new","desktop","Kude.lnk")),"Uninstall failed");
+        File.Delete(unknown);
+        Directory.Delete(Path.GetDirectoryName(unknown));
+        New("new").Install(selected);
+        Check(File.Exists(installed)&&File.ReadAllText(payload)=="persist","Reinstall lost data");
+
+        var old=Path.Combine(sandbox,"old","home",".tandem");
+        Directory.CreateDirectory(Path.Combine(old,"pairings"));
+        Check(((TextBlock)New("old").CreateWindow().FindName("Hint")).Text.Contains(old),"Missing existing profile path");
+        var fact=Path.Combine(old,"pairings","test.json");
+        File.WriteAllText(fact,"existing");
+        var upgrade=Path.Combine(sandbox,"old","local","Programs","Kude");
+        using(var held=File.Open(Path.Combine(old,"desktop.lock"),FileMode.Create,FileAccess.Write,FileShare.None)){
+            New("old").Install(upgrade);
+            Check(!Directory.Exists(Path.Combine(upgrade,"data")),"Running app moved");
+        }
+        if(args.Length>1){
+            var preview=New("old").CreateWindow();
+            preview.Opacity=0;
+            preview.ShowInTaskbar=false;
+            preview.ShowActivated=false;
+            preview.ContentRendered+=delegate {
+                ((TextBox)preview.FindName("Destination")).Text=@"D:\Apps\Kude";
+                preview.UpdateLayout();
+                Snapshot(preview,args[1]);
+                preview.Close();
+            };
+            preview.ShowDialog();
+        }
+        New("old").Update(upgrade);
+        Check(File.ReadAllText(fact)=="existing","Lost old pairing");
+        Check(!Directory.Exists(Path.Combine(upgrade,"data")),"Duplicate profile");
+        Console.WriteLine("Setup OK: WPF, cancel, custom path, shortcuts, data, update, isolated registry entry, guarded removal and reinstall, existing profile preserved");
+    }
+}

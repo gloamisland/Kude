@@ -1,0 +1,28 @@
+# Kude release checklist
+
+Run **Release Kude → Run workflow** for a private rehearsal. On Windows x64 with the [build tools](../CONTRIBUTING.en.md), Node 24, Git for Windows and WebView2, use `npm ci` and `npm run release:rehearse`. The rehearsal builds in a separate directory under `artifacts`, uses a disposable key and a loopback HTTPS server, and never uploads a release. Do not distribute its binaries.
+
+## Before the first public tag
+
+1. Verify the MIT license in the root and SDK packages. Confirm the public repository name, security contact and default branch. Protect the default branch, release tags and changes to the workflow, installer, lockfiles and signing scripts. Require review before merges and limit release tag creation to maintainers.
+2. For stable releases only, run `npm exec -- tauri signer generate -w <private-path-outside-repository>` on a trusted computer. Use a strong password at the prompt. Keep an encrypted offline backup of the key and password separately. Never put the private key in a commit, artifact or terminal transcript.
+3. For stable releases only, set the repository Actions variable `KUDE_UPDATE_PUBLIC_KEY` to the single line in the generated public key file. In the **release-signing** environment restrict deployments to protected release tags, require review where available, and add environment secrets `TAURI_SIGNING_PRIVATE_KEY` (file contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Avoid repository-wide secrets. The update signature covers the ZIP and version. Windows Authenticode signing requires a separate certificate.
+4. Pick a higher three-part version than any previous local or public distribution. Align npm, Cargo, Tauri, website, changelog, READMEs and guides. Run **Verify Kude** and rehearse from the reviewed commit. A portable or offline client must run the first online installer once.
+
+## Choose a channel
+
+Use a protected `preview-vX.Y.Z` tag for a manual-update GitHub prerelease. It ships seven archives/installers and SHA-256 checksums, skips the signing environment and never publishes update manifests or replaces Latest. Stable clients only follow `vX.Y.Z` releases. Use a higher, distinct version for the next stable build. A previously installed directory cannot be replaced with a different build of the same version.
+
+## Publish and verify
+
+Push a new `vX.Y.Z` tag at the reviewed default-branch commit. The tag must match the package version exactly. The workflow builds five ZIPs, two standalone setup EXEs and checksums, signs both Windows ZIPs, generates detached signatures, `latest.json` and `latest-lite.json`, and tests the Tauri client over HTTPS. Only the last job can write releases. It downloads the draft and compares every file before making the release latest. Signed packages use the public GitHub Releases feed and require no project relay.
+
+Check the public feed and downloads, then run **Publish website** separately. From a previous online installation on a clean Windows account, check for updates, save any pending work, restart and confirm the new version, project and gateway. Verify the installer and portable behavior separately. For the first rollout, use two increasing builds on a separate test repository with separate keys before announcing availability.
+
+## Independent relay
+
+Use `npm ci --omit=dev --ignore-scripts` and `npm run package:relay` from a clean checkout to build just the relay in `release/standalone`. No Windows, Rust or Docker toolchain is required on Linux. The stable release also supports an optional Linux image. Set the repository variable `KUDE_PUBLISH_RELAY_IMAGE=true` to publish the tested image to `ghcr.io/<owner>/<repo>-relay:<version>` after a stable release. Confirm package visibility before advertising image downloads.
+
+## Recovery
+
+If verification fails before publication, inspect any draft first. Remove only a confirmed unpublished draft before re-running all jobs. A failure after publication may only mean the feed has not propagated. Inspect the public release and feed before taking action. Never replace files under a published version. Fix forward with a higher version. The workflow blocks changing the key ID of an existing feed. Plan a trusted transition or manual reinstall before changing keys or repository location.
