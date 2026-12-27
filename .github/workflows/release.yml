@@ -46,19 +46,24 @@ jobs:
         run: npm run release:rehearse
       - name: Build and check the release archives
         if: github.event_name == 'push'
-        shell: bash
         run: |
-          set -euo pipefail
-          if [[ $GITHUB_REF_NAME == preview-v* ]]; then
-            env -u WORKSPACE_UPDATE_URL -u WORKSPACE_UPDATE_PUBKEY npm run package
-          else
+          if ($env:GITHUB_REF_NAME -like 'preview-v*') {
+            $env:WORKSPACE_UPDATE_URL = $null
+            $env:WORKSPACE_UPDATE_PUBKEY = $null
+            npm run package
+          } else {
             npm run package:online
-          fi
+          }
+          if ($LASTEXITCODE) { throw 'Package failed' }
           npm run verify:release -- --try
-          npm run smoke
-          npm run smoke:handoff
-          npm run smoke:team -- --packaged --mixed
-          node scripts/release-channel.mjs stage
+      - name: Exercise the packaged desktop as a standard user
+        if: github.event_name == 'push'
+        env:
+          KUDE_RUNNER: ${{ runner.environment }}
+        run: ./scripts/ci-desktop.ps1
+      - name: Verify and stage release files
+        if: github.event_name == 'push'
+        run: node scripts/release-channel.mjs stage
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: github.event_name == 'push'
         with:

@@ -96,18 +96,14 @@ jobs:
       - run: npm run package
       - id: archives
         run: npm run verify:release -- --try
-      - if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
-        run: npm run smoke:handoff
-      - if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
-        run: npm run smoke:island
+      - name: Exercise the packaged desktop as a standard user
+        env:
+          KUDE_RUNNER: ${{ runner.environment }}
+        run: ./scripts/ci-desktop.ps1
       - if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
         run: npm run smoke:knowledge
       - if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
         run: npm run smoke:decision
-      - if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
-        run: npm run smoke
-      - if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
-        run: npm run smoke:team -- --packaged --mixed
       - name: Build third-party driver SDK
         if: github.event_name == 'workflow_dispatch'
         run: npm run package:sdk
