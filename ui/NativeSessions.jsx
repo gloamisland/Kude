@@ -471,7 +471,7 @@ function Review({ selection, change, space, duplicates, ownMentions, setOwnMenti
         <Radio size={18} />
         <div>
           <b>在「{space.name}」持续自动收信</b>
-          <p>接入后请到原会话核对工具审批。定向问题和回复会提醒它查收。</p>
+          <p>接入后，会话可在原讨论中直接回答可共享的问题。原应用的权限设置仍然生效。</p>
           <OwnMentions checked={ownMentions} onChange={setOwnMentions} />
           <p className="sessionKnowledge">
             {knowledge?.configured
@@ -1586,6 +1586,14 @@ export function DelegateAsk({ initial, back } = {}) {
   const waiting = q?.status === 'waiting'
   const who = (b) => [b.name, b.owner, hostName(b), b.id.slice(-8)].join(' · ')
   const room = spaces.find((s) => s.id === (q?.spaceId || scope))
+  const sendQuestion = () => run('requestQuestion', {
+    id: from,
+    session: review?.session ?? current.session,
+    version: review?.version ?? a.participationVersion,
+    recipient: target,
+    spaceId: scope,
+    body: body.trim(),
+  })
   return (
     <Modal title={q ? '委托提问进展' : review ? '核对提问' : '让会话提问'} icon={LockKeyhole}>
       <div className="modalBody delegatedAsk">
@@ -1615,14 +1623,14 @@ export function DelegateAsk({ initial, back } = {}) {
               {sent
                 ? questionProgress[q.progress] || '原会话已发出。打开原问题查看投递、接手和答复。'
                 : waiting
-                  ? '等待提问方调用本机工具。请在原窗口查看审批。超时不补发，关闭此窗口不取消委托。'
+                  ? '等待提问方发送。可以关闭此窗口，超时后不会补发。'
                   : q
                     ? q.status === 'expired'
                       ? '等待超时，问题未发出。'
                       : '连接或参与范围有变化，问题未发出。'
                     : blocked || stale
                       ? '会话或空间状态已变化，请返回重新核对。'
-                      : '仅授权原会话向上方收件人原样发送一次。可能消耗双方模型额度。收件方仍需自己的答复授权。'}
+                      : '问题将从提问会话发出，答复会回到该会话。可能消耗双方模型额度。'}
             </p>
           </>
         ) : (
@@ -1781,28 +1789,24 @@ export function DelegateAsk({ initial, back } = {}) {
               className="btn primary"
               disabled={blocked || !!stale}
               type="button"
-              onClick={() =>
-                run('requestQuestion', {
-                  id: from,
-                  session: review.session,
-                  version: review.version,
-                  recipient: target,
-                  spaceId: scope,
-                  body: body.trim(),
-                })
-              }
+              onClick={sendQuestion}
             >
               授权提问一次
             </button>
           ) : (
-            <button
-              className="btn primary"
-              disabled={blocked}
-              onClick={() => setReview({ session: current.session, version: a.participationVersion })}
-              type="button"
-            >
-              核对提问
-            </button>
+            <>
+              <button
+                className="btn"
+                disabled={blocked}
+                onClick={() => setReview({ session: current.session, version: a.participationVersion })}
+                type="button"
+              >
+                核对提问
+              </button>
+              <button className="btn primary" type="button" disabled={blocked} onClick={sendQuestion}>
+                发送提问
+              </button>
+            </>
           ))}
       </div>
     </Modal>

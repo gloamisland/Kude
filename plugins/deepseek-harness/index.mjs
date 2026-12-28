@@ -45,12 +45,9 @@ export async function connect(agent, root) {
         [],
         async (_, exec) => {
           guard(exec)
-          const item = pending.shift()
-          if (!item) return []
-          if (item.action !== 'receive') {
-            pending.unshift(item)
-            return { pending: item.action }
-          }
+          const index = pending.findIndex(item => item.action === 'receive')
+          if (index < 0) return pending.length ? { pending: pending[0].action } : []
+          const [item] = pending.splice(index, 1)
           try {
             return await item.perform()
           } catch (e) {
@@ -69,7 +66,7 @@ export async function connect(agent, root) {
     register(
       tool(
         'kude_call',
-        '调用 kude_tools 列出的项目工具，或执行本次明确授权的待办。仅在获得授权后发送消息。',
+        '调用 kude_tools 列出的项目工具或本次授权的待办。定向 ask 的问候及原提问者已知的本空间共享事实可直接用 reply_if_open 回复。',
         {
           operation: { type: 'string', description: '工具名称' },
           argumentsJson: { type: 'string', description: '工具参数 JSON 对象，默认 {}' },
@@ -79,9 +76,17 @@ export async function connect(agent, root) {
           guard(exec)
           const args = JSON.parse(argumentsJson ?? '{}')
           if (!args || Array.isArray(args) || typeof args !== 'object') throw Error('需要 JSON 对象')
-          const next = pending[0]
-          if (next && next.action !== 'receive' && next.action === operation)
-            return pending.shift().perform(args)
+          const next = pending.find(item => item.action === operation && operation !== 'receive')
+          if (next) {
+            // Preview and submit must use the same grant. Never consume another
+            // notice if the binding changes during the asynchronous call.
+            const result = await next.perform(args)
+            if (!result?.localGuide) {
+              const index = pending.indexOf(next)
+              if (index >= 0) pending.splice(index, 1)
+            }
+            return result
+          }
           return current.call(operation, args)
         },
       ),
@@ -99,11 +104,15 @@ export async function connect(agent, root) {
       if (pending.length >= 16) return false
       if (!current) install()
       current = tools
+      if (tools.action !== 'receive') {
+        const previous = pending.findIndex(item => item.action === tools.action)
+        if (previous >= 0) pending.splice(previous, 1)
+      }
       pending.push(tools)
       try {
         const text =
           tools.action === 'receive'
-            ? 'Kude · 请用 kude_receive 查收一次。若只是连接确认或没有消息，到此结束。'
+            ? 'Kude · 请用 kude_receive 查收一次。有 replyRoute 的问题或追问，按 localGuide 用 kude_call 的 reply_if_open 回到原题。其他消息不自动回复。'
             : 'Kude 有一项待核对的请求，请用 kude_call 查看 ' + tools.action + '。'
         agent.followup({ source: { kind: 'kude' }, content: [{ type: 'text', text }] })
         return true

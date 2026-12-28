@@ -294,8 +294,8 @@ export const tools = [
   ),
   tool(
     'reply_if_open',
-    '仅在本人已明确授权的任务中，答复直接发给本会话的原问题。传入 ask 的 id，不传 noticeId。已答、他人接手或转交时停止，勿改用 reply 重发。单次答复授权只用 answer_once。',
-    { id: '原提问消息的 id', body, expectedSpaceId },
+    '直接收到 ask 时，用本空间已共享、可向原提问者披露的事实在原题下回复，无须再次询问是否回复。问候可直接回应。涉及未共享信息、附件、决策或实际操作时先核对授权。有 replyRoute 时照用其中三个字段并加 body；id 是原问题，不是追问。已答、他人接手或转交时停止，勿改用 reply 重发。单次答复授权只用 answer_once。',
+    { id: '原提问消息的 id', body, expectedSpaceId, expectedReplyTip: '查收结果 replyRoute 中的最新消息 id，有追问时必填' },
     ['id', 'body'],
   ),
   tool(
@@ -729,18 +729,18 @@ export async function callTool(runtime, a, name, args = {}, signal) {
       const refer = name === 'refer_question'
       requireValue(
         Object.keys(args).every(
-          (key) => key === 'id' || key === 'expectedSpaceId' || key === (refer ? 'note' : 'body'),
+          (key) => key === 'id' || key === 'expectedSpaceId' || (!refer && key === 'expectedReplyTip') || key === (refer ? 'note' : 'body'),
         ),
         refer
           ? '仅可提供原问题 id、expectedSpaceId 和本机说明 note'
-          : '仅可提供原问题 id、expectedSpaceId 和答复 body',
+          : '仅可提供原题的 id、expectedSpaceId、expectedReplyTip 和答复 body',
       )
       verifyReplySpace()
       const id = field(args.id, 100)
       checkAnswerScope(id)
       return refer
         ? router.referQuestion(a.id, id, field(args.note ?? '', 500, true))
-        : router.replyIfOpen(a.id, id, args.body)
+        : router.replyIfOpen(a.id, id, args.body, args.expectedReplyTip)
     }
     case 'reply': {
       verifyReplySpace()

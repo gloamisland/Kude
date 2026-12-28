@@ -1,6 +1,7 @@
 {
   "host": "Codex",
   "identity": "thread",
+  "companion": true,
   "nativeIndex": true,
   "pushModes": ["queue", "loaded"],
   "noticeMode": "codex",

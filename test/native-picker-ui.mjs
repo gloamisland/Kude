@@ -755,11 +755,11 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
   const outgoingCount = () => calls.filter(({ action }) => ['ask', 'send', 'post'].includes(action)).length
   const beforePeer = outgoingCount()
   await compose.fill('临时核对')
-  await button('引用项目资料', page).click()
-  await page.getByText('添加文本附件', { exact: true }).waitFor()
-  await page
-    .locator('.compose input[type=file]')
-    .setInputFiles({ name: '验收.md', mimeType: 'text/plain', buffer: Buffer.from('验收') })
+  const [fileChooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    button('添加文本附件', page).click(),
+  ])
+  await fileChooser.setFiles({ name: '验收.md', mimeType: 'text/plain', buffer: Buffer.from('验收') })
   await page.locator('.sendPreview summary').filter({ hasText: '验收.md' }).waitFor()
   await page.locator('.sendPreview summary').click()
   assert.equal(await page.locator('.sendPreview pre').innerText(), '验收')

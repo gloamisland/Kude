@@ -39,6 +39,13 @@ const required = {
     'resources/app/gateway/pi.js',
     'resources/app/gateway/plugins.mjs',
     'resources/app/sdk/index.mjs',
+    'resources/extensions/codex/.agents/plugins/marketplace.json',
+    'resources/extensions/codex/plugins/kude/.codex-plugin/plugin.json',
+    'resources/extensions/codex/plugins/kude/.mcp.json',
+    'resources/extensions/codex/plugins/kude/server.mjs',
+    'resources/extensions/codex/plugins/kude/tools.json',
+    'resources/extensions/codex/plugins/kude/sdk/host.mjs',
+    'resources/extensions/codex/plugins/kude/sdk/client.mjs',
     'resources/extensions/claude/.claude-plugin/marketplace.json',
     'resources/extensions/claude/plugins/kude/.claude-plugin/plugin.json',
     'resources/extensions/claude/plugins/kude/.mcp.json',
@@ -254,7 +261,9 @@ function safeName(name, kind) {
     const privateName =
       /^(\.git|\.svn|\.ssh|\.aws|\.config|\.npmrc|\.netrc|\.tandem(?:-relay)?|\.codex|\.claude|\.agents|\.env.*|bindings|pairings|grant\.json|endpoint\.json|mcp\.json|gateway\.lock|selected-project|id_rsa|id_ed25519|credentials(?:\.json)?|.*\.(?:db|sqlite3?)(?:-.*)?|.*\.(?:pem|key|pfx|p12|log|bak|tgz|zip))$/i
     assert.ok(
-      name === 'deploy/.env.example' || !privateName.test(part),
+      name === 'deploy/.env.example' || !privateName.test(part) ||
+        (part === '.agents' && kind.startsWith('win-x64') &&
+          /^resources\/extensions\/codex\/\.agents(?:\/plugins(?:\/marketplace\.json)?)?$/.test(name)),
       'Private or unexpected file: ' + name,
     )
   }

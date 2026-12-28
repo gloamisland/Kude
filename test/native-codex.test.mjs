@@ -10,11 +10,126 @@ import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { zstdDecompressSync } from 'node:zlib'
-import { discoverCodex, deliverCodex } from '../plugins/codex/driver.mjs'
+import activate, { discoverCodex, deliverCodex } from '../plugins/codex/driver.mjs'
+import { defineDriver } from '../sdk/index.mjs'
 import { openGateway } from '../gateway/index.mjs'
 import { isolatedProfile } from './host-fixture.mjs'
 
 const hint = 'Kude 本机收信提醒。请只查收本批消息。'
+
+// Supply an inert executable and a controlled thread index so these cases
+// never inspect or contact the developer's real Codex installation.
+function companionFixture(t) {
+  const { env, cwd, cleanup } = isolatedProfile(t)
+  t.after(cleanup)
+  env.CODEX_APP_RUNTIME_CLI_PATH = join(cwd, process.platform === 'win32' ? 'codex.exe' : 'codex')
+  writeFileSync(env.CODEX_APP_RUNTIME_CLI_PATH, '')
+  const active = join(env.USERPROFILE, '.kude', 'codex-active')
+  mkdirSync(active, { recursive: true })
+  const marker = (home = env.CODEX_HOME) =>
+    writeFileSync(join(active, process.pid + '.json'), JSON.stringify({ pid: process.pid, home }))
+  const id = randomUUID()
+  const other = randomUUID()
+  const events = []
+  const state = { registrations: [], live: [id, other], receipt: id }
+  const companion = {
+    async discover({ ids }) {
+      return state.registrations.filter((item) => ids.has(item.id))
+    },
+    async deliver(extension, text, { notice }) {
+      if (!state.registrations.includes(extension)) throw Error('expired')
+      events.push(['private', extension.id, text, notice.action])
+    },
+  }
+  const options = {
+    env,
+    companion,
+    nativeIndex: async (ids) =>
+      state.live.filter((id) => !ids || ids.includes(id)).map((id) => ({ id, cwd })),
+  }
+  const driver = activate({
+    defineDriver,
+    plugin: { id: 'codex' },
+    async executeQueue(program, args) {
+      assert.equal(program, env.CODEX_APP_RUNTIME_CLI_PATH)
+      events.push(args)
+      state.queued?.()
+      return { stdout: 'Queued message ' + randomUUID() + ' for thread ' + state.receipt + '.\n' }
+    },
+  })
+  const send = (entry, action = 'receive') =>
+    driver.deliver(entry, '不应进入 Codex 命令行的内容', {
+      ...options,
+      notice: { file: 'private-pairing.json', action, id: randomUUID() },
+    })
+  return { options, id, other, state, events, marker, driver, send }
+}
+
+test('Codex 插件首次只排一条短提醒，核验线程后通过私有通道收信，后续先投递再提醒', async (t) => {
+  const { options, id, other, state, events, marker, driver, send } = companionFixture(t)
+  marker()
+  state.registrations.push({ id: other })
+  const [row] = await driver.discover(options)
+  assert.equal(row.companion, true)
+  assert.match(row.detail, /核验/)
+  await assert.rejects(send(row, 'ask_approved'), { code: 'OFFLINE' })
+  await assert.rejects(driver.deliver(row, hint, options), { code: 'OFFLINE' })
+  assert.deepEqual(events, [])
+  state.queued = () => state.registrations.push({ id })
+  await send(row)
+  assert.deepEqual(events[0], [
+    'queue',
+    '--thread',
+    id,
+    '--message',
+    'Kude 本机收信提醒。请用 Kude 插件的 receive 工具处理本次通知。',
+  ])
+  assert.deepEqual(events[1], ['private', id, '不应进入 Codex 命令行的内容', 'receive'])
+  state.queued = undefined
+  const [verified] = await driver.discover(options)
+  assert.match(verified.detail, /通过 MCP/)
+  await send(verified, 'ask_approved')
+  assert.equal(events[2][0], 'private')
+  assert.deepEqual(events[3], [
+    'queue',
+    '--thread',
+    id,
+    '--message',
+    'Kude 本机收信提醒。请用 Kude 插件的 ask_approved 工具处理本次通知。',
+  ])
+  state.registrations = [{ id }]
+  await assert.rejects(send(verified), /expired/)
+  assert.equal(events.length, 4)
+})
+
+test('Codex 拒绝错误回执、重复身份及绑定过程中离线的线程，不切换到命令收信', async (t) => {
+  const { options, id, other, state, events, marker, driver, send } = companionFixture(t)
+  marker()
+  const [row] = await driver.discover(options)
+  state.receipt = other
+  await assert.rejects(send(row), { code: 'UNKNOWN' })
+  assert.equal(events.length, 1)
+  state.receipt = id
+  state.queued = () => {
+    state.live = [other]
+    state.registrations = [{ id }]
+  }
+  await assert.rejects(send(row), { code: 'UNKNOWN' })
+  assert.equal(events.length, 2)
+  state.live = [id]
+  state.registrations.push({ id })
+  assert.equal((await driver.discover(options))[0].available, false)
+})
+
+test('Codex 未加载插件的会话保留命令收信，其他 CODEX_HOME 的活动标记无效', async (t) => {
+  const { options, id, events, marker, driver, send } = companionFixture(t)
+  marker('different-home')
+  const [entry] = await driver.discover(options)
+  assert.equal(entry.companion, undefined)
+  await assert.rejects(send(entry), { code: 'OFFLINE' })
+  await driver.deliver(entry, hint, options)
+  assert.deepEqual(events, [['queue', '--thread', id, '--message', hint]])
+})
 
 test('仅有近期索引与旧的写锁文件不代表 Codex 在线，禁止提交或改用其他实例', async (t) => {
   const { env, cleanup } = isolatedProfile(t)

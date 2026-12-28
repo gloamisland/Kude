@@ -1625,7 +1625,7 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
         {!!mentions.length && (
           <div className="mentionDraft">
             <div className="row wrap mentionRoute">
-              <span>整个空间可见 · @ 只提醒查收</span>
+              <span>整个空间可见 · 需要回复请用定向提问</span>
               {singleMention && !changed && !previousAttempt && (
                 <button
                   type="button"
@@ -1810,12 +1810,22 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
             </IconButton>
           )}
           <IconButton
+            title={file ? '替换文本附件' : '添加文本附件'}
+            disabled={!canAttach || busy || loading}
+            onClick={() => {
+              toggle(null)
+              upload.current.click()
+            }}
+          >
+            <Paperclip size={16} />
+          </IconButton>
+          <IconButton
             title="引用项目资料"
             disabled={!recipient || awaitingAudience}
             aria-expanded={picker === 'files'}
             onClick={() => popup('files')}
           >
-            <Paperclip size={16} />
+            <Files size={16} />
           </IconButton>
           <IconButton
             className="format"
@@ -1878,7 +1888,7 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
             </div>
             {picker === 'mentions' ? (
               <>
-                <div className="tinyTitle">整个空间可见 · @ 只提醒查收</div>
+                <div className="tinyTitle">@ 用于同步信息，定向提问用于收取答复</div>
                 {choices.map((a) => {
                   const selected = mentions.some((m) => m.id === a.id)
                   return (
@@ -1974,15 +1984,6 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
               </>
             ) : (
               <>
-                {!query.trim() && (
-                  <>
-                    <button disabled={busy || loading || departed} onClick={() => upload.current.click()}>
-                      <Paperclip size={15} />
-                      {file ? '替换' : '添加'}文本附件
-                    </button>
-                    <p className="hint">TXT、MD、JSON · 最多 8 KiB · 可粘贴或拖入，随消息发送</p>
-                  </>
-                )}
                 {!query.trim() && (knowledge.head || citation) && (
                   <>
                     <div className="tinyTitle">资料版本 · 仅在正文中附上完整提交号</div>

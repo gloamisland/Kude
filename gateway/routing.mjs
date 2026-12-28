@@ -390,12 +390,17 @@ export class Router {
       return { status: 'referred', id }
     })
   }
-  replyIfOpen(actor, id, body) {
+  replyIfOpen(actor, id, body, expectedReplyTip) {
     const { p, db } = this
     // The decision, outbox insert and local read receipt share one transaction.
     // No relay I/O until commit, and no caller-supplied destination or space.
     const reply = db.tx(() => {
       const q = this.openAsk(actor, id)
+      if (expectedReplyTip !== undefined)
+        requireValue(
+          db.replyTips(p.id, [id]).get(id) === expectedReplyTip,
+          '原问题已有新追问，未发送。请先查收最新内容。',
+        )
       const result = this.#enqueue(actor, {
         kind: 'reply',
         to: q.from,
