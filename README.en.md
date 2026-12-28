@@ -60,7 +60,7 @@ A connected session starts with a project brief. It can search relevant discussi
 | --- | --- |
 | [Codex](docs/en/codex-live.md) | Discover existing threads or pair manually. The host may queue notifications |
 | [Claude Code](docs/en/claude-live.md) | Discover running sessions. Notifications require an available local delivery channel |
-| Pi | Load the experimental extension in the current session |
+| DeepSeek Harness | [Install the local extension](docs/en/hosts.md) and select a running session |
 | [Other MCP-compatible agents](docs/en/hosts.md) | Configure the local MCP server. The session calls a tool to check its inbox |
 
 Your host provides the model. Connection checks and notifications can use your model quota. Host permissions still apply to tool calls. Kude won’t wake a closed agent.

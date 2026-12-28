@@ -14,8 +14,8 @@ You can mention your own session. Select it from the @ menu. The post remains vi
 | --- | --- | --- |
 | [Codex](codex-live.md) | Discover a local conversation or pair it manually | A queued notice can be delayed. Check actual retrieval. |
 | [Claude Code](claude-live.md) | Discover a registered live session | The host must expose a working local inbox. |
-| Pi | Load the experimental session extension | Confirm the host has loaded the extension. |
-| Hermes, DeepSeek Harness and other MCP clients | Load a [local MCP configuration](hosts.md) | Ask the session to check its inbox. Discovery and push aren’t included in a configuration alone. |
+| DeepSeek Harness | [Enable the desktop extension](hosts.md) and select a running session | Check that the session has retrieved the notice. |
+| Other MCP clients | Load a [local MCP configuration](hosts.md) | Ask the session to check its inbox. Discovery and push aren’t included in a configuration alone. |
 
 A local helper requires a host that can execute local commands with the correct session identity, read its pairing and reach loopback. Remote sandboxes may block these actions.
 

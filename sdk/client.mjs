@@ -3,6 +3,10 @@ import { createHmac } from 'node:crypto'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { readFile, lstat } from 'node:fs/promises'
 
+const bindings = new WeakMap()
+export function sameBinding(a, b) {
+  return bindings.has(a) && bindings.get(a) === bindings.get(b)
+}
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 async function read(path) {
   const info = await lstat(path)
@@ -81,7 +85,7 @@ export function sessionTools({ pluginId, sessionId, notice, signal }) {
   let catalog
   const list = () =>
     (catalog ??= send('help', {}).then((items) => Object.freeze(items.map((item) => Object.freeze(item)))))
-  return Object.freeze({
+  const tools = Object.freeze({
     action,
     list,
     async call(name, args = {}) {
@@ -93,4 +97,6 @@ export function sessionTools({ pluginId, sessionId, notice, signal }) {
       return send(action, { ...args, ticket: id })
     },
   })
+  bindings.set(tools, file)
+  return tools
 }

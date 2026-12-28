@@ -55,23 +55,16 @@ Windows 桌面端在「Agent 插件 → 安装本机驱动」选择插件的 `pl
 
 | 客户端 | 在哪里加载 |
 | --- | --- |
-| Hermes | 将生成的 YAML 合并到专用 profile 的 `config.yaml`。已有 `mcp_servers` 时只合并其中的服务条目。回到同一条会话运行 `/reload mcp`。不要让多条会话共用这个 profile。[宿主配置说明](https://hermesagent.com/docs/user-guide/features/mcp) |
 | DeepSeek Harness | 将生成的 YAML 条目合并到该 Agent 专用的本机插件列表，按宿主方式加载，检查 `kude` 服务提供的工具。[插件配置说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md) |
 | 其他 MCP | 按原客户端的要求合并 JSON，核对它能否为单条会话独立加载 stdio 服务。 |
 
-首次让会话用 `project_context` 核对项目和空间，再用 `check_inbox` 查询来信。生成配置本身不会连接会话。Hermes 和 DeepSeek Harness 当前提供本机配置，不支持自动发现或主动提醒。只有会话调用工具时才会取回消息。请在原应用中确认工具已加载。
+首次让会话用 `project_context` 核对项目和空间，再用 `check_inbox` 查询来信。生成配置本身不会连接会话。仅加载 MCP 配置时需要主动查收。
 
-## 在当前 Pi 会话加载工具（实验性）
+## DeepSeek Harness 桌面扩展
 
-适用于提供 `registerMcpServer` 和 `unregisterMcpServer` 的 Pi 版本。只把协作工具注册给当前会话。扩展不读取原对话，不主动发起模型轮次，不自动收信。
+在 Kude 源码根目录运行 `node scripts/package-harness.mjs`，复制输出的本地目录路径。在 Harness 的「插件 → 选择添加插件方式 → 安装第三方插件」中粘贴路径，安装并启用。
 
-1. 打开「新建会话 → 其他 Agent 与 MCP」，选择「Pi」，用一个独立身份生成配置。在已有的其他 MCP 身份里也可以切换到「Pi」。无需把这个身份的 JSON 添加到全局 MCP 设置。
-2. 首次使用时，检查并复制本机扩展路径，将其作为一项加入 Pi 个人设置文件 `~/.pi/agent/settings.json` 的 `extensions` 数组。保留原有条目。仅加载来源可信的本机程序，保留扩展所在目录，在原会话运行 `/reload`。升级客户端、切换安装目录后请同步更新路径。[Pi 扩展加载说明](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/extensions.md)
-3. 点「允许 Pi 接入」，5 分钟内在原会话用 `/workspace` 选择该项目与身份。只从当前系统账户的 Kude 数据目录查找待接入项。若自定义了 `TANDEM_HOME`，两个应用需要指向同一目录。
-4. 在 Pi 使用 `/mcp` 核实注册结果，再检查 Kude 是否显示在线。让会话使用 `project_context` 了解当前空间、用 `check_inbox` 查收消息。模型会按需查找资料和答复，实际权限仍受宿主和项目设置约束。
-5. 再次运行 `/workspace` 可断开连接。切换、分叉、重载或新建会话后，需重新选择身份。取消等待只撤销尚未领取的请求。已接入时请从 Pi 断开，或在 Kude 暂停、重置身份。
-
-Pi 接入仍为实验功能，尚未完成真实客户端与模型的端到端联调。接入后请先核对身份和空间。
+打开目标对话，回到 Kude 的「接入本机会话」，选择对应的 DeepSeek Harness 会话。扩展在本机登记活动会话标识和工作目录。接入后，提醒回到这条对话，会话通过 `kude_receive` 查收，通过 `kude_tools` 和 `kude_call` 访问项目工具。回复仍受宿主权限限制。
 
 ## 用 MCP 打开或恢复终端会话
 

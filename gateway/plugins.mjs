@@ -1,4 +1,5 @@
 import { definePlugin, validateDriverManifest } from './driver-sdk.mjs'
+import harness from '../plugins/deepseek-harness/plugin.json' with { type: 'json' }
 // Browser-safe descriptors. Only the local gateway loads trusted drivers.
 const yamlValue = (value) =>
   JSON.stringify(value).replace(
@@ -60,6 +61,7 @@ const builtins = [
   },
   {
     id: 'pi',
+    legacy: true,
     label: 'Pi',
     host: 'Other',
     capabilities: ['session', 'mcp'],
@@ -67,6 +69,7 @@ const builtins = [
   },
   {
     id: 'hermes',
+    legacy: true,
     label: 'Hermes',
     host: 'Other',
     capabilities: ['mcp'],
@@ -75,12 +78,10 @@ const builtins = [
     render: (server) => 'mcp_servers:\n  kude:\n' + stdio(server),
   },
   {
-    id: 'deepseek',
-    label: 'DeepSeek Harness',
+    ...validateDriverManifest(harness),
     host: 'Other',
-    capabilities: ['mcp'],
-    format: 'deepseek',
-    hint: '把这段 YAML 加到该 Agent 专用的插件列表，加载后检查 kude 工具。请勿放进团队共享配置。',
+    driver: harness.id,
+    capabilities: ['discover', 'notify', 'mcp'],
     render: (server) =>
       "- id: mcp-kude\n  name: '@deepseek-ai/dsh-mcp-client'\n  config:\n    serverName: kude\n    transport: stdio\n" +
       stdio(server),
@@ -147,7 +148,7 @@ export function validateManifest(m) {
     throw Error('标识需要 2 至 40 个小写字母、数字或连字符，以字母开头，不能与内置插件相同。')
   if (!simpleText(m.label, 48) || (m.hint !== undefined && !simpleText(m.hint, 200)))
     throw Error('请填写 48 字以内的插件名称，可附 200 字以内的使用说明。')
-  if (!pluginById(m.format)?.format) throw Error('请选择 config、hermes 或 deepseek 格式。')
+  if (!pluginById(m.format)?.format) throw Error('请选择受支持的配置格式。')
   return {
     schemaVersion: 1,
     id: m.id,

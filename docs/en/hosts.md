@@ -6,7 +6,9 @@ Open **本机 → Agent 插件** in the sidebar or find **Agent 插件** with Ct
 
 Use [session discovery](current.md) for an existing conversation. For a terminal workflow choose the terminal launch option only if you normally work there. For a host that accepts MCP configuration, open **其他接入方式 → 手动配置 MCP** in an empty space and generate a separate configuration for each identity. Merge it into the host’s local settings, reload the host as required, then request `project_guide` and `check_inbox`. Keep the configuration private.
 
-For Pi, load the experimental extension into the intended running session and confirm the identity. If the host can’t expose a session, use a supported manual connection. A configuration plugin only describes how to configure MCP.
+## DeepSeek Harness desktop extension
+
+Run `node scripts/package-harness.mjs` from the Kude source root. In Harness, open Plugins, choose the third-party install option, paste the output directory and enable the plugin. It registers active session IDs and working directories locally. Open the target conversation and select it in Kude’s local session picker. The session receives notices in place and uses `kude_receive`, `kude_tools` and `kude_call` to retrieve messages and use project tools. Host permissions still apply.
 
 ## Install a driver
 

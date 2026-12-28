@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { parse } from 'yaml'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -331,7 +331,7 @@ test('首次引导在已有答复后优先跟进新问题，随后可回到最�
   assert.doesNotMatch(await page.locator('.focusedThread').innerText(), /第1次回复/)
 })
 
-test('其他 MCP 在原客户端配置，窄屏切换格式不会自动授权 Pi', async (t) => {
+test('其他 MCP 在原客户端配置，窄屏切换配置不主动启动会话', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'workspace-mcp-formats-'))
   let g, browser
   t.after(async () => {
@@ -364,17 +364,17 @@ test('其他 MCP 在原客户端配置，窄屏切换格式不会自动授权 Pi
   await page.locator('.firstRun').getByRole('button', { name: '新建会话' }).click()
   await dialog.getByText('其他 Agent 与 MCP').click()
   assert.equal(await button('其他 MCP').getAttribute('aria-pressed'), 'true')
-  await button('Hermes').click()
+  await button('DeepSeek Harness').click()
   await dialog.getByPlaceholder('例如，邀请页面').fill('消息同步')
   await dialog.getByPlaceholder('例如，处理加入团队时的页面提示').fill('检查离线同步')
   await noOverflow()
   await button('生成 MCP 配置').click()
   await dialog.getByRole('group', { name: '配置格式' }).waitFor()
-  assert.equal(await button('Hermes').getAttribute('aria-pressed'), 'true')
+  assert.equal(await button('DeepSeek Harness').getAttribute('aria-pressed'), 'true')
   const code = dialog.locator('.codeBlock pre').first()
-  assert.ok(parse(await code.innerText()).mcp_servers.kude.command)
+  assert.ok(parse(await code.innerText())[0].config.command)
   assert.equal(await button('Pi').count(), 0)
-  assert.equal(await button('DeepSeek Harness').count(), 0)
+  assert.equal(await button('Hermes').count(), 0)
   const addManual = async (client, name) => {
     await button('再接入一个会话').click()
     await button(client).click()
@@ -385,43 +385,22 @@ test('其他 MCP 在原客户端配置，窄屏切换格式不会自动授权 Pi
   }
   await addManual('其他 MCP', '通用配置')
   assert.equal(await button('Pi').count(), 0)
-  await button('Hermes').click()
-  const hermes = parse(await code.innerText()).mcp_servers.kude
+  const server = JSON.parse(await code.innerText()).mcpServers.kude
   await button('DeepSeek Harness').click()
   const [entry] = parse(await code.innerText())
-  assert.deepEqual(entry.config, { serverName: 'kude', transport: 'stdio', ...hermes })
+  assert.deepEqual(entry.config, { serverName: 'kude', transport: 'stdio', ...server })
   await button('JSON').click()
-  assert.deepEqual(JSON.parse(await code.innerText()).mcpServers.kude, hermes)
+  assert.deepEqual(JSON.parse(await code.innerText()).mcpServers.kude, server)
   const summary = dialog.getByText('查看 MCP 工具说明')
   assert.equal(await summary.evaluate((node) => node.parentElement.open), false)
   await button('完成').click()
   await page.locator('.firstRun').getByRole('button', { name: '新建会话' }).click()
   await dialog.getByText('其他 Agent 与 MCP').click()
-  await button('Pi').click()
-  await dialog.getByPlaceholder('例如，邀请页面').fill('编程助手')
-  await dialog.getByPlaceholder('例如，处理加入团队时的页面提示').fill('检查原会话')
-  await button('生成 MCP 配置').click()
-  assert.equal(await button('JSON').count(), 0)
-  await dialog.locator('.piLink').waitFor()
-  assert.equal(await dialog.locator('.codeBlock pre:visible').count(), 0)
-  await noOverflow()
-  assert.ok(!actions.includes('piConnect'))
-  await button('允许 Pi 接入').click()
-  await button('取消等待').waitFor()
-  const offers = () => readdir(join(dir, 'host-links', 'pi'))
-  assert.equal((await offers()).length, 1)
-  await noOverflow()
-  if (process.env.WORKSPACE_CAPTURE_WELCOME)
-    await dialog.screenshot({ path: 'artifacts/pi-waiting-small.png' })
-  await button('取消等待').click()
-  await button('允许 Pi 接入').waitFor()
-  assert.deepEqual(await offers(), [])
-  assert.deepEqual(
-    actions.filter((action) => ['piConnect', 'send', 'launchAgent'].includes(action)),
-    ['piConnect', 'piConnect'],
-  )
+  assert.equal(await button('Pi').count(), 0)
+  assert.equal(await button('Hermes').count(), 0)
+  assert.ok(!actions.some((x) => ['piConnect', 'send', 'launchAgent'].includes(x)))
   const other = (await g.action('state')).agents.filter((a) => a.host === 'Other')
-  assert.deepEqual(other.map((a) => a.pluginId).sort(), ['config', 'hermes', 'pi'])
+  assert.deepEqual(other.map((a) => a.pluginId).sort(), ['config', 'deepseek'])
   assert.ok(other.every((a) => !a.connected))
   assert.deepEqual(errors, [])
 })
@@ -438,7 +417,7 @@ test('插件选择影响新建、手动接入以及重新打开配置，关闭�
   const { id: projectId } = await g.action('createProject', { name: '编辑器接入', owner: '测试' })
   const manifest = { schemaVersion: 1, id: 'local-editor', label: '本机编辑器', format: 'deepseek' }
   await g.action('addPlugin', { projectId, manifest })
-  for (const pluginId of ['codex', 'claude', 'pi', 'hermes'])
+  for (const pluginId of ['codex', 'claude', 'deepseek'])
     await g.action('setPlugin', { projectId, pluginId, enabled: false })
   browser = await chromium.launch({ channel: process.env.WORKSPACE_BROWSER || 'msedge' })
   const page = await browser.newPage()
@@ -457,7 +436,8 @@ test('插件选择影响新建、手动接入以及重新打开配置，关闭�
   assert.equal(await button('查找已打开的会话').count(), 0)
   await dialog.getByText('其他 Agent 与 MCP').click()
   await button(manifest.label).click()
-  for (const label of ['Codex', 'Claude Code', 'Pi', 'Hermes']) assert.equal(await button(label).count(), 0)
+  for (const label of ['Codex', 'Claude Code', 'DeepSeek Harness', 'Pi', 'Hermes'])
+    assert.equal(await button(label).count(), 0)
   await dialog.getByPlaceholder('例如，邀请页面').fill('团队资料')
   await dialog.getByPlaceholder('例如，处理加入团队时的页面提示').fill('核对术语')
   await button('生成 MCP 配置').click()

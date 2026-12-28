@@ -69,6 +69,8 @@ const files = [
   'gateway/schema.sql',
   'gateway/message-rows.sql',
   'sdk/index.mjs',
+  'sdk/template/driver.mjs',
+  'plugins/deepseek-harness/plugin.json',
   ...modules(
     'gateway',
     'attachment binding bridge changes citation claude-live codex-live db demo discovery driver-sdk index native native-claude native-codex notice-bridge notices overview pairing plugin-runtime plugin-worker plugins project routing session tools',

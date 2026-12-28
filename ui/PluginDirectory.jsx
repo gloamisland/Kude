@@ -110,7 +110,7 @@ function ImportPlugin({ back, added }) {
             填入示例
           </button>
         </div>
-        <Field label="插件声明（JSON）" hint="format 可选 config（通用 JSON）、hermes 或 deepseek（YAML）。">
+        <Field label="插件声明（JSON）" hint="format 可选 config（通用 JSON） 或 deepseek（YAML）。">
           <textarea
             autoFocus
             rows={8}

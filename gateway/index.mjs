@@ -121,7 +121,7 @@ export async function openGateway({
     published = false
   const changes = new Changes()
   const profiles = new Map()
-  const directory = new NativeDirectory(nativeAdapters, undefined, undefined, discoverHost)
+  const directory = new NativeDirectory(nativeAdapters, undefined, undefined, discoverHost, sessionRegistry)
   let installing = false
   let operations = 0
   // Watches, lease heartbeats and passive discovery are safe to reconnect.

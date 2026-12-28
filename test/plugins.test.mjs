@@ -28,7 +28,10 @@ test('插件目录与新建会话只展示当前设备可用的启动方式', ()
 
 test('one catalog distinguishes executable drivers, session extensions and configuration profiles', () => {
   assert.ok(Object.isFrozen(plugins))
-  assert.equal(plugins.filter((p) => p.capabilities.includes('discover')).length, 2)
+  assert.deepEqual(
+    plugins.filter((p) => p.capabilities.includes('discover')).map((p) => p.id),
+    ['codex', 'claude', 'deepseek'],
+  )
   assert.equal(pluginForAgent({ host: 'Other' }).id, 'config')
   assert.equal(pluginForAgent({ host: 'Codex', pluginId: 'pi' }), undefined)
   assert.equal(pluginForAgent({ host: 'Claude Code' }).id, 'claude')

@@ -97,7 +97,8 @@ try {
         /^(gateway|knowledge)\//.test(f) ||
         ['relay/client.mjs', 'relay/resources.mjs'].includes(f) ||
         ['desktop/launcher.mjs', 'desktop/handoff.mjs'].includes(f) ||
-        ['sdk/index.mjs', 'sdk/template/driver.mjs'].includes(f),
+        ['sdk/index.mjs', 'sdk/client.mjs', 'sdk/host.mjs', 'sdk/template/driver.mjs'].includes(f) ||
+        f.startsWith('plugins/'),
     ))
       await copyPublic(file, app)
     await writeFile(

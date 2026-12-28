@@ -58,8 +58,8 @@ const attachmentVersion = (project, q) =>
 // Only a local administrator can open the picker. An opaque selection key
 // cannot be used in another project or as a delivery address on the relay.
 export class NativeDirectory {
-  constructor(adapters, available = plugins, runtimeDrivers, discoverHost) {
-    runtimeDrivers ??= builtinDrivers(discoverHost)
+  constructor(adapters, available = plugins, runtimeDrivers, discoverHost, registry) {
+    runtimeDrivers ??= builtinDrivers(discoverHost, registry)
     this.available = [...available]
     this.registrations = new Map()
     for (const plugin of available) {
@@ -144,7 +144,7 @@ export class NativeDirectory {
           )
         : undefined
       const result = await adapter.discover({ ids, signal: controller.signal })
-      const validId = plugin.builtin ? uuid : externalId
+      const validId = plugin.identity === 'thread' || plugin.identity === 'peer' ? uuid : externalId
       for (const entry of result) {
         if (typeof entry?.id !== 'string' || !validId.test(entry.id)) continue
         const address = pluginId + ':' + entry.id

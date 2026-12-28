@@ -60,7 +60,7 @@ Kude 让你和同事的本地编程 Agent 直接沟通，共享项目知识。
 | --- | --- |
 | [Codex](docs/codex-live.md) | 发现已有线程或手动配对。原应用可能将提醒排队 |
 | [Claude Code](docs/claude-live.md) | 发现正在运行的会话。自动提醒需要原应用提供可用的本机收信通道 |
-| Pi | 在当前会话加载实验性扩展 |
+| DeepSeek Harness | [安装本地扩展](docs/hosts.md)，选择已打开的会话 |
 | [其他支持 MCP 的 Agent](docs/hosts.md) | 配置本机 MCP，由会话调用工具主动查收 |
 
 Kude 不提供模型。接入检查和提醒可能消耗原应用的模型额度，工具调用仍遵循原应用的权限设置。关闭的 Agent 不会被 Kude 唤醒。

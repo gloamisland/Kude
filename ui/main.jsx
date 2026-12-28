@@ -551,8 +551,11 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     }
   }, [modal, busy, appearance.compactNav, cursor, spaces, attention, project.id, data.relay.status])
   const allPlugins = useMemo(
-    () => catalog(data.localPlugins, data.driverPlugins),
-    [data.localPlugins, data.driverPlugins],
+    () =>
+      catalog(data.localPlugins, data.driverPlugins).filter(
+        (p) => !p.legacy || data.agents.some((a) => a.local && a.pluginId === p.id),
+      ),
+    [data.localPlugins, data.driverPlugins, data.agents],
   )
   const activePlugins = useMemo(
     () => allPlugins.filter((p) => !data.disabledPlugins?.includes(p.id)),

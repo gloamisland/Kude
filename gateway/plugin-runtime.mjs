@@ -8,11 +8,12 @@ import { lstat, readFile, mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 
 // Bundled hosts use the same interface, retaining private OS handles in-process.
-export function builtinDrivers(discoverHost) {
+export function builtinDrivers(discoverHost, registry) {
   return new Map(
     plugins
       .filter((p) => p.driver)
       .map((p) => {
+        if (p.transport === 'registered') return [p.id, registeredDriver(p, registry)]
         const nativeIndex = discoverHost && p.nativeIndex ? (ids) => discoverHost(p.id, ids) : undefined
         let driver
         const load = () =>
@@ -86,12 +87,27 @@ export async function storePackage(dir, { source, sha256 }) {
   if (hash(await bounded(file, 1024 * 1024)) !== sha256) throw Error('本机驱动已改变，未加载')
 }
 const runner = fileURLToPath(new URL('./plugin-worker.mjs', import.meta.url))
+function registeredDriver(plugin, registry) {
+  let driver
+  const load = () =>
+    (driver ??= import('../sdk/template/driver.mjs').then((m) =>
+      m.default({ plugin, defineDriver, registry }),
+    ))
+  return defineDriver({
+    async discover(options) {
+      return (await load()).discover(options)
+    },
+    async deliver(...args) {
+      return (await load()).deliver(...args)
+    },
+  })
+}
 export function externalDriver(dir, record, registry) {
   if (record.manifest.transport === 'registered') {
     let adapter
     const load = () =>
       (adapter ??= readInstalledDriver(dir, record).then(async ({ manifest }) =>
-        (await import('../sdk/template/driver.mjs')).default({ plugin: manifest, defineDriver, registry }),
+        registeredDriver(manifest, registry),
       ))
     return defineDriver({
       async discover(options) {

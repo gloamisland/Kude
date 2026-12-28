@@ -39,6 +39,9 @@ const required = {
     'resources/app/gateway/pi.js',
     'resources/app/gateway/plugins.mjs',
     'resources/app/sdk/index.mjs',
+    'resources/app/plugins/deepseek-harness/plugin.json',
+    'resources/app/sdk/host.mjs',
+    'resources/app/sdk/client.mjs',
     'resources/app/sdk/template/driver.mjs',
     'resources/app/gateway/driver-sdk.mjs',
     'resources/app/gateway/plugin-runtime.mjs',
@@ -239,7 +242,7 @@ function safeName(name, kind) {
   if (kind.startsWith('win-x64') && name.startsWith('resources/app/'))
     assert.match(
       name,
-      /^resources\/app\/(?:sdk(?:\/index\.mjs|\/template(?:\/driver\.mjs)?)?$|(desktop|dist|gateway|knowledge|relay|node_modules|package\.json)(\/|$))/,
+      /^resources\/app\/(?:plugins(?:\/deepseek-harness(?:\/(?:index\.mjs|cordis\.patch\.yml|(?:plugin|package)\.json))?)?$|sdk(?:\/(?:host|client|index)\.mjs|\/template(?:\/driver\.mjs)?)?$|(desktop|dist|gateway|knowledge|relay|node_modules|package\.json)(\/|$))/,
     )
   if (name.includes('node_modules/')) assert.match(name, /^(resources\/app\/)?node_modules\/ws(\/|$)/)
 }
@@ -422,6 +425,7 @@ try {
       'package-lock.json',
       'gateway',
       'sdk/index.mjs',
+      'plugins',
       'sdk/template/driver.mjs',
       'knowledge',
       'relay',
