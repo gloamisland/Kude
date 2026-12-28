@@ -45,8 +45,8 @@ for (const file of ['README.md', 'README.en.md', 'website/index.html', 'website/
   const home = '](https://gloamisland.github.io/Kude/' + (file === 'README.en.md' ? 'en.html' : '') + ')'
   if (file.startsWith('README')) {
     for (const link of [downloads, home]) assert.ok(body.includes(link), file + ' missing ' + link)
-    for (const asset of ['mark.svg', 'island.png']) {
-      assert.ok(body.includes('src="website/assets/' + asset + '"') && sources.includes('website/assets/' + asset))
+    for (const asset of ['desktop/icon.png', 'website/assets/island.png']) {
+      assert.ok(body.includes('src="' + asset + '"') && sources.includes(asset))
     }
   }
   assert.doesNotMatch(file.startsWith('README') ? body.replace(downloads, '').replace(home, '') : body, /(?:\]\(|(?:href|src)=["'])https?:\/\//i, file + ' external link')

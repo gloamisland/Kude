@@ -1,3 +1,6 @@
+import { useDesktopBridge } from '../gateway/binding.mjs'
+import { fileURLToPath } from 'node:url'
+if (process.env.KUDE_TEST_BRIDGE) useDesktopBridge(process.env.KUDE_TEST_BRIDGE)
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -52,9 +55,11 @@ async function fixture(t) {
   }
   const send = (body) => act('send', { to: id, kind: 'ask', spaceId, body })
   async function connect(name = native, binding, preload) {
-    const { args } = JSON.parse((binding || (await act('binding', { id }))).config).mcpServers.kude
+    const { command, args } = JSON.parse((binding || (await act('binding', { id }))).config).mcpServers.kude
+    if (preload && process.env.KUDE_TEST_BRIDGE)
+      args[0] = fileURLToPath(new URL('../gateway/bridge.mjs', import.meta.url))
     if (preload) args.unshift('--import', 'data:text/javascript,' + encodeURIComponent(preload))
-    const child = spawn(process.execPath, args, {
+    const child = spawn(preload ? process.execPath : command, args, {
       windowsHide: true,
       env: { ...profile.env, PATH: profile.cwd },
       cwd: profile.cwd,

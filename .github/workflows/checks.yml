@@ -148,6 +148,11 @@ jobs:
       - run: cargo --version
       - run: npm ci
       - run: npm run package
+      - name: Verify native MCP transport
+        shell: pwsh
+        run: |
+          $env:KUDE_TEST_BRIDGE = (Resolve-Path "src-tauri/target/release/kude.exe").Path
+          node --test test/bridge.test.mjs test/tauri-service.test.mjs test/thread-binding.test.mjs test/notices.test.mjs test/notice-window.test.mjs test/automatic.test.mjs test/pi.test.mjs
       - id: archives
         run: npm run verify:release -- --try
       - name: Check both packaged renderers and idle handoff without a debug port

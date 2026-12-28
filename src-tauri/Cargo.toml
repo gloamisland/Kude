@@ -1,13 +1,22 @@
 [package]
 license = "MIT"
 name = "kude"
-version = "0.76.4"
+version = "0.77.0"
 edition = "2021"
 rust-version = "1.90"
 publish = false
 
 [dependencies]
-reqwest = { version = "0.13", default-features = false, optional = true }
+getrandom = "0.4"
+hmac = "0.12"
+sha2 = "0.10"
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+reqwest = { version = "0.13", default-features = false }
+tokio = { version = "1", features = ["rt", "sync", "time", "net", "fs", "process"] }
+uuid = { version = "1", features = ["v4"] }
 tauri = { version = "=2.12.4", features = ["tray-icon", "custom-protocol"] }
 tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls", "system-proxy"], optional = true }
 tempfile = { version = "3", optional = true }
@@ -25,7 +34,7 @@ tauri = { version = "=2.12.4", features = ["test"] }
 tauri-build = "=2.7.3"
 
 [features]
-online-updates = ["dep:reqwest", "dep:tauri-plugin-updater", "dep:tempfile"]
+online-updates = ["dep:tauri-plugin-updater", "dep:tempfile"]
 
 [profile.release]
 strip = true

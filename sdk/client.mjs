@@ -3,6 +3,10 @@ import { createHmac } from 'node:crypto'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { readFile, lstat } from 'node:fs/promises'
 
+const bindings = new WeakMap()
+export function sameBinding(a, b) {
+  return bindings.has(a) && bindings.get(a) === bindings.get(b)
+}
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 async function read(path) {
   const info = await lstat(path)
@@ -12,7 +16,7 @@ async function read(path) {
 
 // This is a private handoff between the local driver and its host extension.
 // Never make the descriptor, ticket, raw delivery object or credentials model inputs.
-export function sessionTools({ pluginId, sessionId, notice, signal }) {
+export function sessionTools({ pluginId, sessionId, notice, signal, host = "Other" }) {
   const { file, id, action } = notice
   if (
     typeof file !== 'string' ||
@@ -36,7 +40,7 @@ export function sessionTools({ pluginId, sessionId, notice, signal }) {
       port !== endpoint.port ||
       code + '.json' !== basename(file) ||
       pair.pluginId !== pluginId ||
-      pair.host !== 'Other' ||
+      pair.host !== host ||
       !/^[-\w]{43}$/.test(token)
     )
       throw Error('原会话已变更，请重新接入')
@@ -81,8 +85,10 @@ export function sessionTools({ pluginId, sessionId, notice, signal }) {
   let catalog
   const list = () =>
     (catalog ??= send('help', {}).then((items) => Object.freeze(items.map((item) => Object.freeze(item)))))
-  return Object.freeze({
+  const tools = Object.freeze({
     action,
+    handshake: action === 'receive' && notice.handshake === true,
+    contextStamp: () => send('context_stamp', {}),
     list,
     async call(name, args = {}) {
       if (!(await list()).some((t) => t.name === name)) throw Error('未知项目工具')
@@ -93,4 +99,6 @@ export function sessionTools({ pluginId, sessionId, notice, signal }) {
       return send(action, { ...args, ticket: id })
     },
   })
+  bindings.set(tools, file)
+  return tools
 }

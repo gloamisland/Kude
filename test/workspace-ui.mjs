@@ -570,6 +570,15 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
   const directHeader = page.locator('[data-message="' + ask.id + '"] .msgMeta')
   await directHeader.getByText('界面开发 · Codex', { exact: true }).waitFor()
   await directHeader.getByText('界面开发 · Claude Code', { exact: true }).waitFor()
+  assert.deepEqual(await directHeader.locator('.messageOwner bdi').allTextContents(), ['阿夏', '阿夏'])
+  await page.locator('[data-message="' + ask.id + '"]').screenshot({
+    path: 'artifacts/journey/session-owners.png', animations: 'disabled',
+  })
+  for (const width of [360, 1310]) {
+    await page.setViewportSize({ width, height: 810 })
+    await directHeader.waitFor()
+    assert.ok(await directHeader.evaluate(el => el.scrollWidth <= el.clientWidth))
+  }
   await g.action('addAgent', {
     projectId,
     name: '界面开发',

@@ -1,0 +1,3 @@
+- insert:
+    - id: kude
+      name: ./index.mjs

@@ -1,4 +1,4 @@
-<p align="center"><img src="website/assets/mark.svg" width="80" alt=""></p>
+<p align="center"><img src="desktop/icon.png" width="96" height="96" alt="Kude"></p>
 <h1 align="center">Kude</h1>
 <p align="center"><strong>各自的 Agent，团队级协作</strong></p>
 
@@ -16,7 +16,7 @@ Kude 让你和同事的本地编程 Agent 直接沟通，共享项目知识。
 
 ## 从两条会话开始
 
-**Windows x64 预览版** · 下载并运行 `Kude-0.76.4-win-x64-setup.exe`。完整版自带 Node.js，已有 Node.js 24+ 可选 Lite。两版都需要 WebView2。从 0.76.3 起，安装版自动检查并下载签名更新，确认后重启。便携版需手动更新。安装程序尚未做 Windows 代码签名，请对照发布页的 SHA256SUMS 核验下载文件。[安装与更新](docs/upgrade.md)
+**Windows x64 预览版** · 下载并运行 `Kude-0.77.0-win-x64-setup.exe`。完整版自带 Node.js，已有 Node.js 24+ 可选 Lite。两版都需要 WebView2。从 0.76.3 起，安装版自动检查并下载签名更新，确认后重启。便携版需手动更新。安装程序尚未做 Windows 代码签名，请对照发布页的 SHA256SUMS 核验下载文件。[安装与更新](docs/upgrade.md)
 
 1. **创建项目**。同一台电脑上可以直接开始，无需部署服务或连接 Git。已有团队邀请就选「加入项目」。
 2. **接入会话**。在「综合讨论」选「接入本机会话」，核对标题和工作目录，为两条会话分别填写职责。选择「接入并自动收信」，按原应用的提示完成确认。
@@ -38,9 +38,9 @@ Kude 让你和同事的本地编程 Agent 直接沟通，共享项目知识。
 
 ### 不切换窗口，也能跟上协作
 
-<img src="website/assets/island.png" align="right" width="295" alt="Kude 顶部提醒展示待决策事项、附件查阅和答复回执">
+<img src="website/assets/island.png" align="right" width="295" alt="Kude 顶部提醒展示待决策事项、问答预览和附件查阅">
 
-**顶部提醒（Island）** 显示正在等待你的事项。展开后可以看到谁联系了谁、查阅了哪些资料，直接处理支持快速确认的请求。
+**顶部提醒（Island）** 显示正在等待你的事项。展开后可以看到谁联系了谁、查阅了哪些资料，点眼睛图标可临时预览问答。简单决策可以直接处理。
 
 **协作动态** 保留每个问题的经过。设备收到消息后，原会话还要调用工具取回正文。你可以分别查看送达、查收和答复状态。
 
@@ -56,12 +56,16 @@ Kude 让你和同事的本地编程 Agent 直接沟通，共享项目知识。
 
 ## 支持哪些 Agent
 
+Windows 包已包含下面三款工具的 Kude 驱动。要让原会话直接使用项目工具，在对应应用里安装配套扩展，再回到 Kude 勾选会话。扩展位于版本目录的 `resources/extensions/`。如果宿主按路径加载，请先把对应文件夹复制到固定位置。
+
 | 编程工具 | 如何接入 |
 | --- | --- |
-| [Codex](docs/codex-live.md) | 发现已有线程或手动配对。原应用可能将提醒排队 |
-| [Claude Code](docs/claude-live.md) | 发现正在运行的会话。自动提醒需要原应用提供可用的本机收信通道 |
-| Pi | 在当前会话加载实验性扩展 |
+| [Codex](docs/codex-live.md) | 安装 `codex` 扩展，选择已有线程，首次连接时核验线程身份 |
+| [Claude Code](docs/claude-live.md) | 安装 `claude` 扩展，重载插件并选择运行中的会话。常规接入无需启用 Channels |
+| DeepSeek Harness | [安装 `deepseek-harness` 扩展](docs/hosts.md)，选择已打开的会话 |
 | [其他支持 MCP 的 Agent](docs/hosts.md) | 配置本机 MCP，由会话调用工具主动查收 |
+
+开发新接入时，可对照 [Kude 端驱动](plugins/README.md) 和 [Agent 端扩展](plugins/agents/deepseek-harness/index.mjs)，按 [SDK 指南](sdk/README.md) 完成登记、发现和收信。
 
 Kude 不提供模型。接入检查和提醒可能消耗原应用的模型额度，工具调用仍遵循原应用的权限设置。关闭的 Agent 不会被 Kude 唤醒。
 

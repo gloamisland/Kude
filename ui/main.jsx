@@ -296,9 +296,30 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
   const queued = pending.filter(
     (m) => (data.openItems != null || actor[m.from]?.local) && m.delivery?.queued > 0,
   )
+  // Compare successive live snapshots. Never replay history when switching projects.
+  const lastAnswers = useRef(null)
+  const [burst, setBurst] = useState(null)
+  useEffect(() => {
+    const ids = new Set(messages.filter(m => m.kind === 'reply' && m.to !== '*' &&
+      m.from !== project.humanId && actor[m.to]?.local && m.status !== 'cancelled').map(m => m.id))
+    const last = lastAnswers.current
+    lastAnswers.current = { projectId: project.id, ids }
+    if (!last || last.projectId !== project.id || offline || project.demo) {
+      setBurst(null)
+      return
+    }
+    const added = [...ids].filter(id => !last.ids.has(id)).length
+    if (added) setBurst(old => ({ projectId: project.id, count: Math.min(1000, (old?.count || 0) + added) }))
+  }, [messages, project.id, offline, project.demo, actor, project.humanId])
+  useEffect(() => {
+    if (!burst) return
+    const timer = setTimeout(() => setBurst(null), 4500)
+    return () => clearTimeout(timer)
+  }, [burst])
   const signal = project.demo
     ? ''
-    : compactHint(agents, pending, queued, offline || data.relay.status === 'unauthorized')
+    : compactHint(agents, pending, queued, offline || data.relay.status === 'unauthorized',
+        burst?.projectId === project.id ? burst.count : 0)
   const counts = categories.map(([, items]) => items.length)
   const attention = counts.reduce((sum, n) => sum + n, 0)
   const breakdown = project.demo || offline ? '' : counts.map((n) => Math.min(n, 1000)).join(',')
@@ -551,8 +572,11 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     }
   }, [modal, busy, appearance.compactNav, cursor, spaces, attention, project.id, data.relay.status])
   const allPlugins = useMemo(
-    () => catalog(data.localPlugins, data.driverPlugins),
-    [data.localPlugins, data.driverPlugins],
+    () =>
+      catalog(data.localPlugins, data.driverPlugins).filter(
+        (p) => !p.legacy || data.agents.some((a) => a.local && a.pluginId === p.id),
+      ),
+    [data.localPlugins, data.driverPlugins, data.agents],
   )
   const activePlugins = useMemo(
     () => allPlugins.filter((p) => !data.disabledPlugins?.includes(p.id)),

@@ -8,11 +8,14 @@ import { lstat, readFile, mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 
 // Bundled hosts use the same interface, retaining private OS handles in-process.
-export function builtinDrivers() {
+export function builtinDrivers(discoverHost, registry) {
   return new Map(
     plugins
       .filter((p) => p.driver)
       .map((p) => {
+        if (p.transport === 'registered') return [p.id, registeredDriver(p, registry)]
+        const companion = p.companion ? registeredDriver({...p,shell:'tools'},registry) : undefined
+        const nativeIndex = discoverHost && p.nativeIndex ? (ids) => discoverHost(p.id, ids) : undefined
         let driver
         const load = () =>
           (driver ??= import(new URL(p.module, import.meta.url)).then((m) => activateModule(m, p)))
@@ -25,10 +28,10 @@ export function builtinDrivers() {
               if (current) await (await current).dispose?.()
             },
             async discover(opts) {
-              return (await load()).discover(opts)
+              return (await load()).discover({ ...opts, nativeIndex, companion })
             },
-            async deliver(...args) {
-              return (await load()).deliver(...args)
+            async deliver(entry, text, options) {
+              return (await load()).deliver(entry, text, { ...options, nativeIndex, companion })
             },
             ...(p.openSession && {
               async openSession(options) {
@@ -51,14 +54,24 @@ async function bounded(path, size) {
 export async function readPackage(path) {
   if (basename(path) !== 'plugin.json') throw Error('请选择插件目录里的 plugin.json')
   const manifest = validateDriverManifest(JSON.parse(await bounded(path, 16384)))
+  // Registered hosts use only the shipped adapter. Never inspect or load neighboring code.
+  if (manifest.transport === 'registered') return registeredPackage(manifest)
   const source = await bounded(join(dirname(path), 'driver.mjs'), 1024 * 1024)
   return { manifest, source, sha256: hash(source) }
+}
+function registeredPackage(manifest) {
+  return { manifest, sha256: hash(JSON.stringify(manifest)), path: 'Kude · ' + manifest.id }
 }
 const location = (dir, digest) => {
   if (!/^[0-9a-f]{64}$/.test(digest)) throw Error('插件摘要无效')
   return join(dir, 'drivers', digest + '.mjs')
 }
 export async function readInstalledDriver(dir, record) {
+  if (record.manifest.transport === 'registered') {
+    const item = registeredPackage(validateDriverManifest(record.manifest))
+    if (item.sha256 !== record.sha256) throw Error('会话登记声明已改变')
+    return item
+  }
   const path = location(dir, record.sha256)
   const source = await bounded(path, 1024 * 1024)
   if (hash(source) !== record.sha256) throw Error('本机驱动已改变，请重新安装')
@@ -75,7 +88,67 @@ export async function storePackage(dir, { source, sha256 }) {
   if (hash(await bounded(file, 1024 * 1024)) !== sha256) throw Error('本机驱动已改变，未加载')
 }
 const runner = fileURLToPath(new URL('./plugin-worker.mjs', import.meta.url))
-export function externalDriver(dir, record) {
+function registeredDriver(plugin, registry) {
+  if (typeof registry === 'function') {
+    const handles = new WeakMap()
+    return defineDriver({
+      async discover({ ids, signal } = {}) {
+        signal?.throwIfAborted()
+        const rows = await registry({ plugin: plugin.id, op: 'discover', ids: ids ? [...ids] : null })
+        signal?.throwIfAborted()
+        return rows.map(({ generation, ...entry }) => {
+          handles.set(entry, { id: entry.id, generation })
+          return entry
+        })
+      },
+      async deliver(entry, text, { signal, notice } = {}) {
+        signal?.throwIfAborted()
+        const prior = handles.get(entry)
+        if (
+          !prior ||
+          prior.id !== entry.id ||
+          typeof text !== 'string' ||
+          !text ||
+          text.length > 1600 ||
+          /[\x00-\x1f\x7f]/.test(text)
+        )
+          throw Error('请选择当前会话并提供有效通知')
+        if (plugin.shell === 'tools' && !notice) throw Error('缺少结构化通知')
+        const packet = notice ? 'workspace-tools:' + JSON.stringify({ message: text, notice }) : text
+        await registry({ plugin: plugin.id, op: 'deliver', ...prior, packet })
+      },
+    })
+  }
+  let driver
+  const load = () =>
+    (driver ??= import('../sdk/template/driver.mjs').then((m) =>
+      m.default({ plugin, defineDriver, registry }),
+    ))
+  return defineDriver({
+    async discover(options) {
+      return (await load()).discover(options)
+    },
+    async deliver(...args) {
+      return (await load()).deliver(...args)
+    },
+  })
+}
+export function externalDriver(dir, record, registry) {
+  if (record.manifest.transport === 'registered') {
+    let adapter
+    const load = () =>
+      (adapter ??= readInstalledDriver(dir, record).then(async ({ manifest }) =>
+        registeredDriver(manifest, registry),
+      ))
+    return defineDriver({
+      async discover(options) {
+        return (await load()).discover(options)
+      },
+      async deliver(...args) {
+        return (await load()).deliver(...args)
+      },
+    })
+  }
   let child,
     starting,
     epoch = 0,

@@ -964,6 +964,24 @@ export class Project {
           p.spaces.some((s) => s.id === d.spaceId),
           '空间不存在',
         )
+        if (this.db.readMessages) {
+          const spec = { projectId: p.id, spaceId: d.spaceId, kind: action }
+          if (action === 'thread') spec.id = field(d.id, 100)
+          else {
+            spec.before = d.before
+            spec.limit = d.limit ?? 100
+            requireValue(
+              Number.isInteger(spec.limit) && spec.limit >= 1 && spec.limit <= 250,
+              '每页限 1 至 250 条消息',
+            )
+          }
+          const page = await this.db.readMessages(spec)
+          requireValue(
+            p.spaces.some((s) => s.id === d.spaceId),
+            '空间不存在',
+          )
+          return this.#page(page)
+        }
         if (action === 'thread') return this.#page(this.db.thread(p.id, d.spaceId, field(d.id, 100)))
         const limit = d.limit ?? 100
         requireValue(Number.isInteger(limit) && limit >= 1 && limit <= 250, '每页限 1 至 250 条消息')
@@ -1352,6 +1370,16 @@ export class Project {
         }
       }
       case 'readAttachment': {
+        if (this.db.readMessages) {
+          const file = await this.db.readMessages({
+            kind: 'attachment',
+            projectId: p.id,
+            id: field(d.id),
+            spaceId: d.spaceId,
+          })
+          requireValue(file && p.spaces.some((s) => s.id === d.spaceId), '未找到消息附件')
+          return file
+        }
         const m = this.db.get(p.id, field(d.id))
         requireValue(
           m?.attachment && m.spaceId === d.spaceId && p.spaces.some((s) => s.id === m.spaceId),

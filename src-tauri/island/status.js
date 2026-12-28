@@ -2,13 +2,14 @@
 // isn't a read, a read isn't an answer, and waiting isn't model activity.
 // Keep idle state useful without putting names or message bodies in the
 // compact window. Human tasks are prioritised separately by the desktop.
-export function compactHint(agents, pending, queued, blocked = false) {
+export function compactHint(agents, pending, queued, blocked = false, replies = 0) {
   if (blocked) return 'disconnected'
   if (queued.length) return 'queued:' + Math.min(1000, queued.length)
   const waiting = pending.filter(
     (m) => m.kind === 'ask' && !m.answeredAt && !m.answerId && m.status !== 'cancelled',
   )
   if (waiting.length) return 'waiting:' + Math.min(1000, waiting.length)
+  if (replies > 0) return 'answered:' + Math.min(1000, replies)
   const roster = agents.filter((a) => a.host !== 'Human' && !a.sample)
   const online = roster.filter((a) => a.online && !a.paused).length
   return online ? 'online:' + Math.min(1000, online) : roster.length ? 'offline' : 'empty'

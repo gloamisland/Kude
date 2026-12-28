@@ -88,6 +88,7 @@ impl Indicator {
         let (tone, label, number) = match (kind, n) {
             ("waiting", 1..=1000) => ("waiting", "等答复", n),
             ("queued", 1..=1000) => ("waiting", "待投递", n),
+            ("answered", 1..=1000) => ("online", "新答复", n),
             ("online", 1..=1000) => ("online", "在线", n),
             ("offline", _) => ("quiet", "会话离线", 0),
             ("empty", _) => ("quiet", "未接入", 0),
@@ -169,6 +170,7 @@ impl Indicator {
 #[test]
 fn compact_prioritises_human_actions_and_never_echoes_arbitrary_text() {
     let title = |counts: [u32; 4], hint| Indicator::new(counts.iter().sum(), counts, hint).title();
+    assert_eq!(title([0; 4], "answered:2"), "新答复 2");
     assert_eq!(title([0; 4], "online:3"), "在线 3");
     assert_eq!(title([0; 4], "waiting:1"), "等答复 1");
     assert_eq!(title([0; 4], "queued:1"), "待投递 1");

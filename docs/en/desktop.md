@@ -6,6 +6,8 @@ Run the Windows installer. Both editions use WebView2. Lite uses Node.js 24+ on 
 
 Turn on **顶部提醒** in the title bar. The compact strip summarizes activity in the current project. Hover to expand. To use the keyboard, focus the enabled switch and press ↓. Press Esc to return. Pin the panel to keep it open when you move the pointer away.
 
+New replies briefly appear as a count when no personal action takes priority. Question and answer text stays hidden by default. Select the eye to preview questions, then hover over a question to read its answer. Select the eye again or collapse Island to hide the text. Names and filenames can still appear while you share your screen.
+
 Select an activity to inspect the participant, recipient, file or pending action. A question marked delivered can still be waiting for the host to retrieve it. Open the inbox for the complete thread.
 
 ## Review a decision

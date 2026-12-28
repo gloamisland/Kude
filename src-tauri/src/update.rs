@@ -407,6 +407,32 @@ pub fn inspect() -> Value {
     }
 }
 
+pub(crate) fn prune_after_startup() {
+    use std::os::windows::{fs::MetadataExt, process::CommandExt};
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        if std::env::var_os("TANDEM_HOME").is_some() {
+            return;
+        }
+        let Some(root) = install_root() else { return };
+        let dir = root.join(VERSION);
+        let helper = dir.join("KudeSetup.exe");
+        if read(&root.join("installed.json"))["version"] != VERSION
+            || !std::fs::symlink_metadata(&helper)
+                .is_ok_and(|m| m.is_file() && m.file_attributes() & 0x400 == 0)
+        {
+            return;
+        }
+        thread::spawn(move || {
+            let _ = std::process::Command::new(helper)
+                .current_dir(dir)
+                .arg("--prune")
+                .creation_flags(0x08000000)
+                .status();
+        });
+    });
+}
+
 pub fn launch_registered(expected: &str) -> Result<(), String> {
     let root = install_root().ok_or("无法定位安装目录。")?;
     let (version, exe) = registered(&root)?.ok_or("未找到新版，请重新检查。")?;

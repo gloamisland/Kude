@@ -1,0 +1,14 @@
+{
+  "host": "Claude Code",
+  "identity": "peer",
+  "companion": true,
+  "pushModes": ["pipe"],
+  "noticeMode": "claude",
+  "capabilities": ["discover", "notify", "pair", "terminal", "mcp"],
+  "terminal": {
+    "programs": ["claude.exe", "claude.cmd"],
+    "args": "claudeArgs",
+    "resume": "--resume",
+    "resumeFirst": true
+  }
+}

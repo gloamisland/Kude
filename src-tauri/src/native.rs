@@ -115,6 +115,7 @@ pub fn handle(app: &AppHandle, method: &str, p: &Value) -> Reply {
             ("打开工作会话",format!("在终端打开 {}？\n\n{} · {}\n{}\n{}\n\n仅加载此身份的 MCP 工具。请核对工作目录和程序。",v("host"),v("projectName"),v("name"),v("directory"),v("program")))
         },
         "confirmOpen"=>("新建会话",format!("让已安装的驱动打开 {}？\n\n在原应用里开始工作后，回到这里选择要接入的会话。",v("label"))),
+        "confirmDriver" if v("transport")=="registered"=>("连接已登记的会话",format!("允许 {} {} 在项目「{}」中显示本机登记的会话？\n\n来源 · {}\n\n仅使用 Kude 内置连接器，不运行插件目录中的代码。选择并确认会话后才能投递提醒。",v("label"),v("version"),v("projectName"),v("path"))),
         "confirmDriver"=>("安装本机 Agent 驱动",format!("信任并安装 {} {}？\n\n当前项目 · {}\n来源 · {}\n代码 · 同目录的 driver.mjs\nSHA-256 · {}\n\n该驱动能发现会话和投递提醒，以当前系统账号运行，可读写文件、访问网络。独立进程不限制这些权限。仅安装你已检查且信任的代码。",v("label"),v("version"),v("projectName"),v("path"),v("sha256"))),
         "openProtocol"=>{
             let state=app.state::<crate::Desktop>();

@@ -3,13 +3,24 @@
 import { createInterface } from 'node:readline'
 import { isAbsolute } from 'node:path'
 import { createLauncher } from '../desktop/launcher.mjs'
+import { useDesktopBridge } from './binding.mjs'
 import { openGateway } from './index.mjs'
 import { plugins } from './plugins.mjs'
 import { migrateLegacy } from './legacy-vault.mjs'
 
+const desktopPort = process.argv[2] === '--private-worker' ? Number(process.argv[3]) : undefined
+if (desktopPort !== undefined && !/^[a-f0-9-]{36}$/.test(process.argv[4] || '')) process.exit(1)
+if (
+  desktopPort !== undefined &&
+  !(Number.isInteger(desktopPort) && desktopPort > 1023 && desktopPort <= 65535)
+)
+  process.exit(1)
+const active = new Map()
 const dir = process.env.TANDEM_HOME
 if (!dir || !isAbsolute(dir) || process.stdin.isTTY || process.stdout.isTTY) process.exit(1)
 delete process.env.TANDEM_NODE
+if (isAbsolute(process.env.KUDE_MCP_BINARY || '')) useDesktopBridge(process.env.KUDE_MCP_BINARY)
+delete process.env.KUDE_MCP_BINARY
 const local = createInterface({ input: process.stdin, crlfDelay: Infinity, terminal: false })
 const pending = new Map()
 let serial = 0,
@@ -68,11 +79,13 @@ const launch = createLauncher({
 })
 const driverInstaller = {
   choose: () => pick('chooseDriver'),
-  confirm: ({ path, manifest: { label, version }, sha256, projectName }) =>
-    yes('confirmDriver', { path, label, version, sha256, projectName }),
+  confirm: ({ path, manifest: { label, version, transport }, sha256, projectName }) =>
+    yes('confirmDriver', { path, label, version, sha256, projectName, transport }),
   confirmOpen: (label) => yes('confirmOpen', { label }),
 }
 function stopRequests() {
+  for (const token of active.values()) token.abort()
+  active.clear()
   for (const { timer, reject } of pending.values()) {
     clearTimeout(timer)
     reject(Error('Kude 正在关闭'))
@@ -128,13 +141,36 @@ process.on('SIGTERM', disconnected)
 local.on('line', (line) => {
   let data
   try {
-    if (line.length > 65536) return
+    // Rust bounds browser requests before writing the private pipe. A local
+    // SQLite result (for example a full discussion) can exceed that limit.
+    if (!desktopPort && line.length > 65536) return
     data = JSON.parse(line)
   } catch {
     return
   }
   const id = data?.id
   if (!Number.isSafeInteger(id) || id < 0) return
+  if (desktopPort && data.method === 'cancel') {
+    active.get(id)?.abort()
+    return
+  }
+  if (desktopPort && ['agent', 'session', 'workspace'].includes(data.method)) {
+    if (stopping || !gateway) return notify({ id, error: '本机网关正在关闭' })
+    const token = new AbortController()
+    active.set(id, token)
+    gateway
+      .privateRequest(data.method, data.params, token.signal)
+      .then(
+        (result) => {
+          if (!token.signal.aborted) notify({ id, result: result ?? { ok: true } })
+        },
+        (error) => {
+          if (!token.signal.aborted) notify({ id, error: error.message || '操作失败' })
+        },
+      )
+      .finally(() => active.delete(id))
+    return
+  }
   if (typeof data.method === 'string') {
     command(data).then(
       (result) => {
@@ -159,6 +195,14 @@ try {
   gateway = await openGateway({
     dir,
     tauri: true,
+    desktopPort,
+    sessionRegistry: desktopPort ? (params) => request('registeredHost', params) : undefined,
+    desktopRevision: (revision) => notify({event:'revision',revision}),
+    desktopStore: desktopPort ? request : undefined,
+    desktopInstance: desktopPort ? process.argv[4] : undefined,
+    discoverHost: desktopPort
+      ? (driver, ids) => request('discoverHost', { driver, ids: ids ? [...ids] : null })
+      : undefined,
     vault,
     launch,
     driverInstaller,

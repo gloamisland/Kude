@@ -1,0 +1,15 @@
+{
+  "name": "kude-deepseek-harness",
+  "version": "0.1.2",
+  "description": "在 DeepSeek Harness 中接入 Kude 项目",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": "./index.mjs",
+  "license": "MIT",
+  "icon": "./icon.svg",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

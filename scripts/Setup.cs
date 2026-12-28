@@ -59,8 +59,10 @@ public sealed class Setup {
             throw new IOException(T("请选择普通文件夹。","Choose a regular folder."));
     }
 
-    readonly string source, previous, profile, data, preference, legacyRoot;
-    readonly bool external, existingData;
+    readonly string source, previous, profile, preference, legacyRoot;
+    readonly bool external;
+    string data;
+    bool existingData;
     readonly string[] links;
     // Use Unicode shell links, including when the system code page cannot represent the chosen folder.
     [ComImport,Guid("00021401-0000-0000-C000-000000000046")]
@@ -120,8 +122,17 @@ public sealed class Setup {
         profile=Full(external?custom:Path.Combine(home,".tandem"));
         data=external?profile:(Field(preference,"data")??profile);
         existingData=Directory.Exists(data);
-        if(!external && Field(preference,"data")!=null && !existingData)
-            throw new IOException(T("找不到原数据目录，请检查磁盘和路径。","Original data folder unavailable. Check its path and drive."));
+
+    }
+
+    static bool HasWebView() {
+        const string client=@"\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+        foreach(string prefix in new[]{@"HKEY_CURRENT_USER\Software",@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node"}){
+            Version v;
+            if(Version.TryParse(Registry.GetValue(prefix+client,"pv",null) as string,out v)
+                && v>new Version(0,0,0,0))return true;
+        }
+        return false;
     }
 
     static void CheckLocalNode() {
@@ -142,6 +153,50 @@ public sealed class Setup {
             return Json.Deserialize<Dictionary<string,string>>(reader.ReadToEnd());
     }
 
+    static bool Standalone { get { return App.GetManifestResourceInfo("payload.zip")!=null; } }
+
+    bool Available(string root) {
+        foreach(string item in Directory.EnumerateFileSystemEntries(root)) {
+            if(Standalone && Same(root,source) && File.Exists(item) &&
+                Same(item,Path.Combine(source,Path.GetFileName(App.Location))))continue;
+            // An interrupted setup may have left a staging folder. Never reuse or remove it.
+            if(Directory.Exists(item) && Regex.IsMatch(Path.GetFileName(item),@"^\.install-[0-9a-f]{32}$"))continue;
+            return false;
+        }
+        return true;
+    }
+
+    static void CommitFolder(string staging,string target) {
+        for(int attempt=0;;attempt++) {
+            try { Directory.Move(staging,target);return; }
+            catch(Exception ex) {
+                int code=ex.HResult&65535;
+                if(!(ex is IOException || ex is UnauthorizedAccessException) ||
+                    (code!=5 && code!=32 && code!=33))throw;
+                if(attempt==5 || Directory.Exists(target))
+                    throw new IOException(T("无法将临时文件夹重命名为 "+target+"。请关闭占用该目录的程序后重试，或选择有修改权限的目录。",
+                        "Cannot rename the temporary folder to "+target+". Close apps using it and retry, or choose a folder you can modify."),ex);
+                System.Threading.Thread.Sleep(100<<attempt);
+            }
+        }
+    }
+
+    static void CheckRepair(string target,Dictionary<string,string> expected) {
+        string manifest=Path.Combine(target,"kude-install.json");
+        Plain(manifest);
+        if(!File.Exists(manifest))throw new IOException(T("版本目录已被占用，缺少安装记录。","Version directory has no installation record."));
+        var prior=Json.Deserialize<Dictionary<string,string>>(File.ReadAllText(manifest));
+        foreach(var item in expected) {
+            string hash;
+            if(prior==null || prior.Count!=expected.Count || !prior.TryGetValue(item.Key,out hash) || hash!=item.Value)
+                throw new IOException(T("已安装同版本的其他构建，请先卸载并保留数据。","A different build is installed. Uninstall it first and keep your data."));
+            string path=Path.Combine(target,item.Key);
+            for(string p=path;!Same(p,target);p=Path.GetDirectoryName(p))Plain(p);
+            if(File.Exists(path) && Digest(path)!=hash)
+                throw new IOException(T("安装文件已被修改，请先备份并卸载。","An installed file has changed. Back it up before uninstalling."));
+        }
+    }
+
     void CopyVersion(string root,string target) {
         bool exists=Directory.Exists(target);
         string staging=exists?target:Path.Combine(root,".install-"+Guid.NewGuid().ToString("N"));
@@ -152,30 +207,43 @@ public sealed class Setup {
         using(var archive=payload==null?null:new ZipArchive(payload,ZipArchiveMode.Read)){
             var prefix="Kude-"+VersionText+"-win-x64"+(lite?"-lite":"")+"/";
             if(archive==null)files.Add("KudeSetup.exe",Digest(Path.Combine(source,"KudeSetup.exe")));
+            if(exists)CheckRepair(target,files);
+            bool created=false;
             try {
+                if(!exists){Directory.CreateDirectory(staging);created=true;}
                 foreach(var entry in files) {
                     string path=Path.Combine(staging,entry.Key);
-                    if(!exists){
+                    if(exists && File.Exists(path))continue;
+                    string outputPath=exists ? path+".repair-"+Guid.NewGuid().ToString("N") : path;
+                    try {
                         Directory.CreateDirectory(Path.GetDirectoryName(path));
-                        if(archive==null)File.Copy(Path.Combine(source,entry.Key),path);
+                        if(archive==null)File.Copy(Path.Combine(source,entry.Key),outputPath);
                         else {
                             // Only materialize files from the build manifest, never archive-supplied paths.
                             var file=archive.GetEntry(prefix+entry.Key.Replace('\\','/'));
                             if(file==null)throw new IOException(T("安装包不完整。","Incomplete installation package."));
                             using(var input=file.Open())
-                            using(var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write))
+                            using(var output=new FileStream(outputPath,FileMode.CreateNew,FileAccess.Write))
                                 input.CopyTo(output);
                         }
+                        if(Digest(outputPath)!=entry.Value)
+                            throw new IOException(T("安装包不完整或同版本内容不同。","Incomplete package or different build already installed."));
+                        if(exists)File.Move(outputPath,path);
+                    } finally {
+                        if(exists && File.Exists(outputPath))File.Delete(outputPath);
                     }
-                    if(Digest(path)!=entry.Value)
-                        throw new IOException(T("安装包不完整或同版本内容不同。","Incomplete package or different build already installed."));
                 }
                 if(!exists) {
                     Record(Path.Combine(staging,"kude-install.json"),files);
-                    Directory.Move(staging,target);
+                    CommitFolder(staging,target);
+                    created=false;
                 }
             } finally {
-                if(!exists && Directory.Exists(staging))Directory.Delete(staging,true);
+                // Preserve the original failure if a scanner still holds an extracted file.
+                if(created) {
+                    try { Plain(staging); Directory.Delete(staging,true); }
+                    catch(IOException) {} catch(UnauthorizedAccessException) {}
+                }
             }
         }
     }
@@ -191,19 +259,50 @@ public sealed class Setup {
         Directory.CreateDirectory(destination,acl);
     }
 
+    public void LocateData(string path) {
+        if(external || existingData || Field(preference,"data")==null)
+            throw new IOException(T("当前无需重新定位数据。","Your data folder is already available."));
+        var folder=Full(path);
+        string database=Path.Combine(folder,"workspace.sqlite");
+        Plain(folder);
+        Plain(database);
+        if(!File.Exists(database) || Within(Path.Combine(previous,VersionText),folder))
+            throw new IOException(T("请选择包含 workspace.sqlite 的原 Kude 数据文件夹。","Select the original Kude folder containing workspace.sqlite."));
+        data=folder;
+        existingData=true;
+    }
+
+    bool registerSystem;
+    static Action RestoreFile(string path) {
+        Plain(path);
+        byte[] original=File.Exists(path)?File.ReadAllBytes(path):null;
+        return delegate {
+            Plain(path);
+            if(original==null) { if(File.Exists(path))File.Delete(path); }
+            else File.WriteAllBytes(path,original);
+        };
+    }
     public void Install(string path) {
+        if(!external && Field(preference,"data")!=null && !Directory.Exists(data))
+            throw new IOException(T("原数据目录不可用，请恢复该路径后重试。仍可卸载程序。","Restore the original data folder before installing. You can still uninstall."));
         if(!Regex.IsMatch(path,@"^[a-zA-Z]:\\[^\\]") || Regex.IsMatch(path.Substring(2),@"[:*?""<>|%]|[ .](\\|$)"))
             throw new IOException(T("请输入完整的本地文件夹路径。","Enter a full local folder path."));
         var root=Full(path);
+        if(!Same(previous,root) && File.Exists(Path.Combine(previous,"installed.json")))
+            throw new IOException(T("更新沿用原安装位置。更换目录前请先卸载，数据将保留在原位置。","Updates use the current folder. Uninstall before moving the app. Data stays at its original location."));
         var drive=new DriveInfo(root.Substring(0,1));
-        if(!drive.IsReady || drive.DriveType!=DriveType.Fixed || Within(source,root) || Within(profile,root) || Within(data,root))
-            throw new IOException(T("请选择解压目录和数据目录以外的本地文件夹。","Choose a local folder outside the extracted package and data."));
+        if(!drive.IsReady || drive.DriveType!=DriveType.Fixed)
+            throw new IOException(T("请选择本机固定磁盘上的文件夹。","Choose a folder on a local fixed drive."));
+        if(!Standalone && Within(source,root))
+            throw new IOException(T("请在便携版目录之外安装。","Choose a folder outside the portable copy."));
+        if(Within(profile,root) || Within(data,root) || Within(Path.Combine(root,VersionText),data))
+            throw new IOException(T("不能安装到 Kude 数据目录内。","Choose a folder outside Kude’s data folder."));
         string target=Path.Combine(root,VersionText), marker=Path.Combine(root,"installed.json");
         Plain(root); Plain(target); Plain(marker);
         if(File.Exists(marker)) {
             if(new Version(Field(marker,"version"))>new Version(VersionText))
                 throw new IOException(T("已安装更高版本。","A newer version is installed."));
-        } else if(Directory.Exists(root) && Directory.GetFileSystemEntries(root).Length!=0 && !Directory.Exists(target)
+        } else if(Directory.Exists(root) && !Available(root) && !Directory.Exists(target)
                   && !(File.Exists(preference) && Same(previous,root) && existingData)) {
             throw new IOException(T("请选择空文件夹或现有 Kude 安装目录。","Choose an empty folder or an existing Kude installation."));
         }
@@ -214,33 +313,74 @@ public sealed class Setup {
             if(!Within(previous,old)||!String.Equals(Path.GetFileName(old),"Kude.exe",StringComparison.OrdinalIgnoreCase))
                 throw new IOException(T("已有同名快捷方式属于其他应用。","Existing shortcut belongs to another application."));
         }
-        CopyVersion(root,target);
-        var nextData=data;
-        if(!external && !existingData) {
-            nextData=Path.Combine(root,"data");
-            CreatePrivateFolder(nextData);
+        try { CopyVersion(root,target); }
+        catch(UnauthorizedAccessException ex) {
+            throw new IOException(T("无法在 "+root+" 写入安装文件。请检查文件夹权限和安全软件的拦截记录，或改用默认安装位置。",
+                "Cannot write setup files in "+root+". Check folder permissions and security alerts, or use the default location."),ex);
         }
-        var program=Path.Combine(target,"Kude.exe");
-        foreach(string location in links) {
-            string link=Path.Combine(location,"Kude.lnk");
-            string prior=Path.Combine(location,"\u534f\u4f5c\u5de5\u4f5c\u53f0.lnk");
-            if(!File.Exists(link) && File.Exists(prior)){
-                string old=ShortcutTarget(prior);
-                if(!String.IsNullOrEmpty(old) && Within(legacyRoot,old) && Path.GetFileName(old)=="AgentWorkspace.exe")
-                    File.Move(prior,link);
+        var undo=new Stack<Action>();
+        try {
+            var nextData=data;
+            if(!external && !existingData) {
+                nextData=Path.Combine(root,"data");
+                CreatePrivateFolder(nextData);
+                undo.Push(delegate { Directory.Delete(nextData,false); });
             }
-            WriteShortcut(link,program);
+            var program=Path.Combine(target,"Kude.exe");
+            foreach(string location in links) {
+                string link=Path.Combine(location,"Kude.lnk");
+                undo.Push(RestoreFile(link));
+                string prior=Path.Combine(location,"\u534f\u4f5c\u5de5\u4f5c\u53f0.lnk");
+                if(!File.Exists(link) && File.Exists(prior)){
+                    string old=ShortcutTarget(prior);
+                    if(!String.IsNullOrEmpty(old) && Within(legacyRoot,old) && Path.GetFileName(old)=="AgentWorkspace.exe")
+                    {
+                        undo.Push(RestoreFile(prior));
+                        File.Move(prior,link);
+                    }
+                }
+                WriteShortcut(link,program);
+            }
+            undo.Push(RestoreFile(preference));
+            Record(preference,new { root=root, data=external?Field(preference,"data"):nextData });
+            undo.Push(RestoreFile(marker));
+            Record(marker,new { version=VersionText, healthy=Field(marker,"healthy"), fallback=Field(marker,"fallback") });
+            InstalledProgram=program;
+            if(registerSystem) {
+                undo.Push(RestoreFile(Maintenance));
+                Register();
+            }
+        } catch(Exception error) {
+            InstalledProgram=null;
+            bool incomplete=false;
+            while(undo.Count>0) {
+                try { undo.Pop()(); } catch { incomplete=true; }
+            }
+            if(incomplete)throw new IOException(T("安装中断，未能完全恢复。请检查目录权限后重新运行安装程序。","Rollback incomplete. Check permissions and rerun setup."),error);
+            throw;
         }
-        Record(preference,new { root=root, data=external?Field(preference,"data"):nextData });
-        Record(marker,new { version=VersionText });
-        InstalledProgram=program;
     }
 
     // Keep the small maintenance entry outside version folders. It can uninstall
     // Lite even after Node has been removed and preserves the profile for reinstall.
     string Maintenance { get { return Path.Combine(Path.GetDirectoryName(preference),"KudeMaintenance.exe"); } }
     void Register() {
-        using(var key=Registry.CurrentUser.CreateSubKey(Registration)) RegisterIn(key);
+        using(var key=Registry.CurrentUser.CreateSubKey(Registration)) {
+            var restore=new Stack<Action>();
+            foreach(string field in new[]{"DisplayName","DisplayVersion","DisplayIcon","InstallLocation","UninstallString","NoModify","NoRepair"}){
+                var old=key.GetValue(field,null,RegistryValueOptions.DoNotExpandEnvironmentNames);
+                var kind=old==null?RegistryValueKind.None:key.GetValueKind(field);
+                restore.Push(delegate {
+                    if(old==null)key.DeleteValue(field,false);
+                    else key.SetValue(field,old,kind);
+                });
+            }
+            try { RegisterIn(key); }
+            catch {
+                while(restore.Count>0)restore.Pop()();
+                throw;
+            }
+        }
     }
     public void RegisterIn(RegistryKey key) {
         var input=Path.Combine(Path.GetDirectoryName(InstalledProgram),"KudeSetup.exe");
@@ -256,6 +396,109 @@ public sealed class Setup {
         key.SetValue("UninstallString","\""+Maintenance+"\" --uninstall");
         key.SetValue("NoModify",1);
         key.SetValue("NoRepair",1);
+    }
+
+    static bool ValidEntry(string name) {
+        return Regex.IsMatch(name,@"^(?:(?:resources|help|skills)\\|Kude(?:Setup)?\.exe$|README(?:\.en)?\.md$|LICENSE$|(?:UI-LICENSES|RUST-NOTICES)\.txt$)") &&
+            !name.Contains("..") && name.IndexOfAny(new[]{':','/'})<0;
+    }
+
+    // Only inspect Kude's own generated binding files, never external agent settings.
+    bool Referenced(string dir) {
+        foreach(string location in links) {
+            string link=Path.Combine(location,"Kude.lnk");
+            if(File.Exists(link) && Within(dir,ShortcutTarget(link)))return true;
+        }
+        var bindings=Path.Combine(data,"bindings");
+        Plain(bindings);
+        if(!Directory.Exists(bindings))return false;
+        string prefix=Full(dir).Replace('\\','/')+"/";
+        foreach(var agent in Directory.GetDirectories(bindings)){
+            Plain(agent);
+            foreach(var generation in Directory.GetDirectories(agent)){
+                Plain(generation);
+                var config=Path.Combine(generation,"mcp.json");
+                Plain(config);
+                if(File.Exists(config) && File.ReadAllText(config).Replace(@"\\","/").IndexOf(prefix,StringComparison.OrdinalIgnoreCase)>=0)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    // Inspect every entry first. A locked, untracked or changed file pins the whole build.
+    static void InventoryTree(string dir,HashSet<string> expected,List<string> children) {
+        foreach(var entry in Directory.EnumerateFileSystemEntries(dir)) {
+            if((File.GetAttributes(entry)&FileAttributes.ReparsePoint)!=0)
+                throw new IOException("Linked path");
+            if(Directory.Exists(entry)){
+                if(!expected.Contains(entry))throw new IOException("Unknown directory");
+                InventoryTree(entry,expected,children);
+                children.Add(entry);
+            } else if(!expected.Contains(entry))throw new IOException("Unknown file");
+        }
+    }
+
+    void PruneBuild(string dir) {
+        if(Within(dir,data) || Within(dir,profile) || Referenced(dir))return;
+        var receipt=Path.Combine(dir,"kude-install.json");
+        Plain(dir); Plain(receipt);
+        var names=Json.Deserialize<Dictionary<string,string>>(File.ReadAllText(receipt));
+        if(!names.ContainsKey("Kude.exe") || !names.ContainsKey("KudeSetup.exe") ||
+            !names.ContainsKey(@"resources\app\package.json"))return;
+        var expected=new HashSet<string>(StringComparer.OrdinalIgnoreCase){receipt};
+        var files=new List<string>();
+        foreach(var item in names) {
+            if(!ValidEntry(item.Key))return;
+            var file=Full(Path.Combine(dir,item.Key));
+            if(!Within(dir,file) || Same(dir,file) || !expected.Add(file))return;
+            for(var p=Path.GetDirectoryName(file);!Same(p,dir);p=Path.GetDirectoryName(p))expected.Add(p);
+            files.Add(file);
+        }
+        var folders=new List<string>();
+        InventoryTree(dir,expected,folders);
+        if(Field(Path.Combine(dir,@"resources\app\package.json"),"version")!=Path.GetFileName(dir))return;
+        foreach(var file in files) {
+            using(var input=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.None))
+            using(var hash=SHA256.Create())
+                if(Convert.ToBase64String(hash.ComputeHash(input))!=names[file.Substring(dir.Length+1)])return;
+        }
+        // Never recursively delete a version directory. Leave anything newly added alone.
+        foreach(var file in files)File.Delete(file);
+        foreach(var folder in folders)Directory.Delete(folder,false);
+        File.Delete(receipt);
+        Directory.Delete(dir,false);
+    }
+
+    public void PruneVersions() {
+        if(external || !existingData || !Same(Field(preference,"root"),previous))return;
+        string marker=Path.Combine(previous,"installed.json");
+        Plain(previous); Plain(marker); Plain(data);
+        if(Field(marker,"version")!=VersionText)return;
+        var older=new List<Version>();
+        foreach(var dir in Directory.GetDirectories(previous)) {
+            string name=Path.GetFileName(dir);
+            Version v;
+            if(!Version.TryParse(name,out v) || v.Build<0 || v.Revision>=0 || v.ToString()!=name ||
+                v>=new Version(VersionText) || name=="0.65.0")continue;
+            if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)continue;
+            if(File.Exists(Path.Combine(dir,"kude-install.json")) && File.Exists(Path.Combine(dir,"Kude.exe")))older.Add(v);
+        }
+        older.Sort((a,b)=>b.CompareTo(a));
+        var healthy=Field(marker,"healthy");
+        var keep=healthy==VersionText?Field(marker,"fallback"):healthy;
+        if(!older.Exists(v=>v.ToString()==keep))keep=older.Count>0?older[0].ToString():null;
+        if(healthy!=VersionText)Record(marker,new {version=VersionText,healthy=VersionText,fallback=keep});
+        var pairings=Path.Combine(data,"pairings");
+        Plain(pairings);
+        if(Directory.Exists(pairings))
+            foreach(var file in Directory.EnumerateFiles(pairings,"*.json"))
+                if(File.GetLastWriteTimeUtc(file)>DateTime.UtcNow.AddHours(-9))return;
+        foreach(var v in older){
+            if(v.ToString()==keep)continue;
+            try { PruneBuild(Path.Combine(previous,v.ToString())); }
+            catch(Exception) { /* Best effort. Recheck against the manifest on a later launch. */ }
+        }
     }
 
     public void RemoveInstalledFiles() {
@@ -278,9 +521,7 @@ public sealed class Setup {
             if(!files.ContainsKey("Kude.exe")||!files.ContainsKey("KudeSetup.exe"))throw new IOException("Invalid Kude installation manifest.");
             folders.Add(dir);
             foreach(var entry in files){
-                if(!Regex.IsMatch(entry.Key,@"^(?:(?:resources|help|skills)\\|Kude(?:Setup)?\.exe$|README(?:\.en)?\.md$|LICENSE$|(?:UI-LICENSES|RUST-NOTICES)\.txt$)") ||
-                    entry.Key.Contains("..") || entry.Key.IndexOfAny(new[]{':','/'})>=0)
-                    throw new IOException("Invalid Kude installation path.");
+                if(!ValidEntry(entry.Key))throw new IOException("Invalid Kude installation path.");
                 string file=Full(Path.Combine(dir,entry.Key));
                 if(!Within(dir,file)||Within(data,file)||Within(profile,file))throw new IOException("Invalid Kude installation path.");
                 for(var parent=Path.GetDirectoryName(file);!Same(parent,dir);parent=Path.GetDirectoryName(parent)){
@@ -334,11 +575,41 @@ public sealed class Setup {
             ? T("本机数据继续保存在 ","Local data stays in ")+data
             : T("本机数据保存在安装目录下的 data 文件夹，更新和卸载时都会保留。",
                 "Local data stays in the data folder here, even after updates or uninstall.");
+        var locate=(Button)window.FindName("LocateData");
+        if(!external && !existingData && Field(preference,"data")!=null){
+            var hint=(TextBlock)window.FindName("Hint");
+            hint.Text=T("无法访问原数据目录。请重新连接磁盘或选择原数据文件夹。","Reconnect the drive or locate the original data folder.")+" "+data;
+            locate.Visibility=Visibility.Visible;
+            locate.Content=T("查找原数据文件夹…","Locate data folder…");
+            locate.Click+=delegate {
+                using(var dialog=new System.Windows.Forms.FolderBrowserDialog()){
+                    dialog.ShowNewFolderButton=false;
+                    if(dialog.ShowDialog()!=System.Windows.Forms.DialogResult.OK)return;
+                    try {
+                        LocateData(dialog.SelectedPath);
+                        hint.Text=T("继续使用原数据：","Use existing data in ")+data;
+                        problem.Visibility=locate.Visibility=Visibility.Collapsed;
+                    } catch(Exception ex) {
+                        problem.Text=ex.Message;
+                        problem.Visibility=Visibility.Visible;
+                    }
+                }
+            };
+        }
         ((Button)window.FindName("Cancel")).Content=T("取消","Cancel");
         browse.Content=T("浏览…","Browse…");
         string action=existing?T("更新并打开","Update and open"):T("安装并打开","Install and open");
         confirm.Content=action;
         field.Text=previous;
+        if(existing) {
+            field.IsReadOnly=true;
+            browse.Visibility=Visibility.Collapsed;
+            if(Field(Path.Combine(previous,"installed.json"),"version")==VersionText) {
+                action=T("修复并打开","Repair and open");
+                confirm.Content=action;
+                window.Title=((TextBlock)window.FindName("Heading")).Text=T("修复 Kude","Repair Kude");
+            }
+        }
         field.TextChanged+=delegate { problem.Visibility=Visibility.Collapsed; };
         browse.Click+=delegate {
             using(var picker=new System.Windows.Forms.FolderBrowserDialog()) {
@@ -355,10 +626,19 @@ public sealed class Setup {
         window.Closing+=(o,e)=>{ if(busy)e.Cancel=true; };
         confirm.Click+=async delegate {
             if(busy)return;
+            if(registerSystem && !HasWebView()) {
+                if(MessageBox.Show(window,T("Kude 需要 Microsoft Edge WebView2 运行时。打开微软下载页？安装后请返回此窗口重试。","Kude needs the Microsoft Edge WebView2 Runtime. Open Microsoft's download page? Return here after installing it."),
+                    "Kude",MessageBoxButton.YesNo,MessageBoxImage.Information)==MessageBoxResult.Yes) {
+                    try { Process.Start(new ProcessStartInfo("https://developer.microsoft.com/microsoft-edge/webview2/"){UseShellExecute=true}); }
+                    catch(System.ComponentModel.Win32Exception) { problem.Text="https://developer.microsoft.com/microsoft-edge/webview2/";problem.Visibility=Visibility.Visible; }
+                }
+                return;
+            }
             var path=field.Text.Trim();
+            LastInstallError=null;
             busy=true;
             window.IsEnabled=false;
-            confirm.Content=T("正在安装…","Installing…");
+            confirm.Content=existing?T("正在处理…","Working…"):T("正在安装…","Installing…");
             problem.Visibility=Visibility.Collapsed;
             try {
                 await System.Threading.Tasks.Task.Run(()=>Install(path));
@@ -367,10 +647,13 @@ public sealed class Setup {
             } catch(Exception ex) {
                 busy=false;
                 LastInstallError=ex;
-                problem.Text=ex.Message;
+                problem.Text=ex is UnauthorizedAccessException
+                    ? T("没有访问权限，请检查安装位置、桌面和开始菜单的写入权限。","Check write access to the installation folder, desktop and Start menu.")
+                    : ex.Message;
                 problem.Visibility=Visibility.Visible;
                 window.IsEnabled=true;
                 confirm.Content=action;
+                field.Focus();field.SelectAll();
             }
         };
         return window;
@@ -378,6 +661,16 @@ public sealed class Setup {
 
     [STAThread]
     public static int Main(string[] args) {
+        bool first;
+        using(var guard=new System.Threading.Mutex(false,@"Local\Kude.Setup."+WindowsIdentity.GetCurrent().User.Value,out first)){
+            if(!first){
+                if(args.Length==0)MessageBox.Show(T("另一个安装或更新正在进行，请稍后重试。","Another installation is active. Try again later."),"Kude");
+                return 1618;
+            }
+            return Run(args);
+        }
+    }
+    static int Run(string[] args) {
         bool quiet=args.Length>0;
         try {
             SetCurrentProcessExplicitAppUserModelID("app.kude.setup");
@@ -393,16 +686,19 @@ public sealed class Setup {
                 Registry.CurrentUser.DeleteSubKey(Registration,false);
                 return 0;
             }
+            if(args.Length==1 && args[0]=="--prune" && Same(App.Location,Path.Combine(app.previous,VersionText,"KudeSetup.exe"))){
+                app.PruneVersions();
+                return 0;
+            }
+            app.registerSystem=true;
             if(quiet) {
                 if(args.Length!=2)return 2;
                 if(args[0]=="--update-root")app.Update(args[1]);
                 else if(args[0]=="--install-dir")app.Install(args[1]);
                 else return 2;
-                app.Register();
                 return 0;
             }
             if(app.CreateWindow().ShowDialog()!=true)return 0;
-            app.Register();
             var oldEndpoint=Path.Combine(app.data,"endpoint.json");
             if(File.Exists(oldEndpoint) && !File.Exists(Path.Combine(app.data,"desktop-owner.json"))) {
                 var record=Json.Deserialize<Dictionary<string,object>>(File.ReadAllText(oldEndpoint));

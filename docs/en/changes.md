@@ -2,6 +2,12 @@
 
 [Install or update](upgrade.md) · [Desktop and Island](desktop.md)
 
+## 0.77.0
+
+Connect Codex, Claude Code and DeepSeek Harness sessions through local plugins. Direct questions and replies stay in the original thread. Island can preview a question and its answer until you collapse it.
+
+Windows setup can run from the destination folder and keeps one previous version after a successful update. The standalone relay now supports HTTPS and WSS directly.
+
 ## 0.76.4
 
 Turn a single mention into a direct question before sending, including its attachment. Existing private drafts stay intact. After posting, choose **单独提问** to start a separate question. When delegating a question, you can reuse your draft text without forwarding its attachment.

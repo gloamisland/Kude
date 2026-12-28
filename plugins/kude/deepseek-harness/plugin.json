@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "deepseek",
+  "label": "DeepSeek Harness",
+  "version": "0.1.0",
+  "transport": "registered",
+  "shell": "tools",
+  "format": "deepseek",
+  "hint": "在 Harness 中加载 Kude 扩展后，勾选正在运行的会话。仅配置 MCP 时需主动查收。"
+}

@@ -125,13 +125,15 @@ test(
       assert.doesNotMatch(file, /(^|\/)\.\.?(\/|$)|\\|:|\.key|\.sqlite|endpoint\.json|\.env|relay\/server/)
       assert.match(
         file,
-        /^(?:scripts\/lan-guest\.mjs|sdk\/index\.mjs|(?:gateway|knowledge)\/[\w-]+\.mjs|relay\/(?:client|resources)\.mjs|dist\/(?:index\.html|assets\/(?:(?:index|runtime|rolldown-runtime)-[\w-]+\.js|index-[\w-]+\.css))|node_modules\/(?:ws\/(?:lib\/[\w-]+\.js|index\.js|wrapper\.mjs|package\.json|LICENSE)|(?:react|react-dom|scheduler|lucide-react)\/LICENSE)|Start-Kude\.cmd|package\.json|node\.exe|NODE-LICENSE\.txt|UI-LICENSES\.txt|invitation\.json|trial-ca\.pem)$/,
+        /^(?:scripts\/lan-guest\.mjs|sdk\/(?:index|template\/driver)\.mjs|plugins\/(?:catalog\.mjs|kude\/(?:codex|claude)\/(?:driver\.mjs|(?:desktop|plugin)\.json)|kude\/deepseek-harness\/plugin\.json)|gateway\/(?:schema|message-rows)\.sql|(?:gateway|knowledge)\/[\w-]+\.mjs|relay\/(?:client|resources)\.mjs|dist\/(?:index\.html|assets\/(?:(?:index|runtime|rolldown-runtime)-[\w-]+\.js|index-[\w-]+\.css))|node_modules\/(?:ws\/(?:lib\/[\w-]+\.js|index\.js|wrapper\.mjs|package\.json|LICENSE)|(?:react|react-dom|scheduler|lucide-react)\/LICENSE)|Start-Kude\.cmd|package\.json|node\.exe|NODE-LICENSE\.txt|UI-LICENSES\.txt|invitation\.json|trial-ca\.pem)$/,
       )
     }
     const ui = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')
     for (const [, path] of ui.matchAll(/(?:src|href)="\/(assets\/[^"]+)"/g))
       assert.ok(files.includes('dist/' + path), path)
     assert.equal(files.length, new Set(files).size)
+    assert.ok(files.includes('gateway/schema.sql'))
+    assert.ok(files.includes('gateway/message-rows.sql'))
     assert.ok(files.includes('gateway/plugins.mjs'))
     assert.ok(files.includes('sdk/index.mjs'))
     assert.ok(files.includes('gateway/citation.mjs'))

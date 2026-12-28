@@ -1,3 +1,6 @@
+import { useDesktopBridge } from '../gateway/binding.mjs'
+
+if (process.env.KUDE_TEST_BRIDGE) useDesktopBridge(process.env.KUDE_TEST_BRIDGE)
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
@@ -24,8 +27,8 @@ async function until(fn, what) {
 }
 
 async function connect(config, cleanup) {
-  const { args } = JSON.parse(config).mcpServers.kude
-  const child = spawn(process.execPath, args, { windowsHide: true, timeout: 24000 })
+  const { command, args } = JSON.parse(config).mcpServers.kude
+  const child = spawn(command, args, { windowsHide: true, timeout: 24000 })
   child.stdin.on('error', () => {})
   const closed = once(child, 'close')
   const close = async () => {

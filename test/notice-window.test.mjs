@@ -1,3 +1,6 @@
+import { useDesktopBridge } from '../gateway/binding.mjs'
+
+if (process.env.KUDE_TEST_BRIDGE) useDesktopBridge(process.env.KUDE_TEST_BRIDGE)
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -24,8 +27,8 @@ async function until(check, label) {
 // A simulated Channels client on each side. The bridge, MCP tools, delivery
 // receipts, SQLite stores and loopback relay are real. Neither side runs a CLI.
 async function client(config, profile, cleanup) {
-  const { args } = JSON.parse(config).mcpServers.kude
-  const child = spawn(process.execPath, args, {
+  const { command, args } = JSON.parse(config).mcpServers.kude
+  const child = spawn(command, args, {
     cwd: profile.cwd,
     env: profile.env,
     windowsHide: true,

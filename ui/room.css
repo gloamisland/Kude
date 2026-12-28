@@ -208,13 +208,12 @@
 }
 .msgMeta strong {
   font-size: 13px;
-  max-width: 48%;
+  max-width: 100%;
   font-weight: 600;
 }
 .msgMeta time,
 .msgMeta .localNote,
-.delivery,
-.msgMeta .host {
+.delivery {
   white-space: nowrap;
   color: var(--muted);
   font-size: 11.5px;
@@ -225,18 +224,38 @@
 .msgMeta time {
   font-size: 11px;
 }
-.msgMeta .host {
-  margin-left: 3px;
+.msgMeta .messageIdentity,
+.msgMeta .messageOwner {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+  white-space: nowrap;
+}
+.msgMeta .messageOwner {
+  color: var(--secondary);
+  font-weight: 400;
+  font-size: 12px;
+  flex: none;
+  max-width: 40%;
+  margin-right: 4px;
+}
+.msgMeta .messageOwner bdi {
+  max-width: 10em;
+}
+.msgMeta .messageIdentity > bdi {
+  min-width: 0;
 }
 .msgMeta .address {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 40%;
+  max-width: 100%;
+  min-width: 0;
   font-size: 12.5px;
   color: var(--secondary);
 }
 .msgMeta .address svg {
+  flex: none;
   color: var(--muted);
 }
 .msgBody {
@@ -1077,9 +1096,6 @@
   }
   .room .msgBody {
     font-size: 13.5px;
-  }
-  .room .msgMeta .host {
-    display: none;
   }
   .focusedThread .roomHeader {
     position: relative;

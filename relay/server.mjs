@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
+import { readFileSync, mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { createServer as createSecureServer } from 'node:https'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -56,11 +57,21 @@ export async function createRelay({
   port = 4860,
   dbPath = join(homedir(), '.tandem-relay', 'directory.sqlite'),
   adminKey = '',
+  tls,
+  behindProxy = false,
   heartbeatMs = 20_000,
 } = {}) {
   if (!['127.0.0.1', '::1', 'localhost'].includes(host) && !adminKey) {
     throw new Error('非回环监听请设置 RELAY_ADMIN_KEY 创建项目密钥')
   }
+  if (tls !== undefined && (!tls?.cert || !tls?.key)) throw Error('TLS 证书和私钥必须同时配置')
+  if (!tls && !behindProxy && !['127.0.0.1', '::1', 'localhost'].includes(host)) {
+    throw Error('非回环地址需要 TLS。仅在受保护的反向代理后设置 RELAY_BEHIND_PROXY=1')
+  }
+  const options = { requestTimeout: 15_000, headersTimeout: 10_000, maxHeaderSize: 16384 }
+  const http = tls
+    ? createSecureServer({ ...options, cert: tls.cert, key: tls.key, minVersion: 'TLSv1.2', handshakeTimeout: 10000 })
+    : createServer(options)
   if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 })
   const directory = openDirectory(dbPath)
   const connections = new Map()
@@ -121,7 +132,7 @@ export async function createRelay({
     }
   }
 
-  const http = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, async (req, res) => {
+  http.on('request', async (req, res) => {
     try {
       if (req.method === 'GET' && req.url === '/healthz') return write(res, 200, { ok: true, version: 1 })
       checkRequest(req)
@@ -302,7 +313,7 @@ export async function createRelay({
   }, heartbeatMs)
   heartbeat.unref()
   return {
-    url: 'http://' + (host.includes(':') ? '[' + host + ']' : host) + ':' + http.address().port,
+    url: (tls ? 'https://' : 'http://') + (host.includes(':') ? '[' + host + ']' : host) + ':' + http.address().port,
     async close() {
       if (stopping) return
       stopping = true
@@ -318,7 +329,11 @@ export async function createRelay({
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { RELAY_TLS_CERT: cert, RELAY_TLS_KEY: key } = process.env
+  if (Boolean(cert) !== Boolean(key)) throw Error('同时设置 RELAY_TLS_CERT 和 RELAY_TLS_KEY，或使用反向代理')
   const relay = await createRelay({
+    behindProxy: process.env.RELAY_BEHIND_PROXY === '1',
+    tls: cert ? { cert: readFileSync(cert), key: readFileSync(key) } : undefined,
     host: process.env.RELAY_HOST,
     port: Number(process.env.RELAY_PORT || 4860),
     dbPath: process.env.RELAY_DB,

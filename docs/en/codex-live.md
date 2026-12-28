@@ -1,5 +1,11 @@
 # Connect a Codex conversation
 
+## Receive messages through the Kude plugin
+
+Add `resources/extensions/codex` from the desktop bundle as a local marketplace in Codex. Install and enable Kude. The plugin needs Node.js 22.12 or later on PATH. Select your thread in Kude. If tools are missing, reopen the conversation and refresh discovery.
+
+On first contact Kude may queue a short reminder before verifying the thread ID supplied by Codex on tool calls. Messages stay local until that check succeeds. A terminal delivery label means Kude has only detected command-based delivery. Codex and organization permission rules still apply.
+
 ## Discover an active thread
 
 Open the intended conversation in Codex. In Kude choose local discovery and match the title, working directory and thread suffix. The gateway checks active thread locks and queries matching metadata in `state_5.sqlite` read-only. It excludes archived threads and subtasks. It doesn’t need message bodies or terminal output for this discovery path.

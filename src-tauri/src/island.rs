@@ -425,11 +425,11 @@ pub fn refresh_activity(app: &AppHandle, revision: u64, activity_rows: u8) {
 }
 
 #[tauri::command]
-pub async fn island_activity(window: WebviewWindow) -> Result<Value, String> {
+pub async fn island_activity(window: WebviewWindow, preview: Option<bool>) -> Result<Value, String> {
     let app = window.app_handle();
     let project = active_project(&window, false).ok_or("请展开顶部提醒")?;
     let gateway = app.state::<crate::Desktop>().gateway.clone();
-    let query = json!({"projectId":project});
+    let query = json!({"projectId":project,"previewText":preview.unwrap_or(false)});
     let data = tauri::async_runtime::spawn_blocking(move || gateway.call("islandActivity", query))
         .await
         .map_err(|_| "无法读取协作动态")??;

@@ -1,0 +1,16 @@
+{
+  "host": "Codex",
+  "identity": "thread",
+  "companion": true,
+  "nativeIndex": true,
+  "pushModes": ["queue", "loaded"],
+  "noticeMode": "codex",
+  "capabilities": ["discover", "notify", "pair", "desktop", "terminal", "mcp"],
+  "desktopUrl": "codex://threads/new",
+  "terminal": {
+    "programs": ["codex.exe", "codex.cmd"],
+    "args": "codexArgs",
+    "resume": "resume",
+    "resumeFirst": false
+  }
+}

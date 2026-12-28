@@ -185,6 +185,7 @@ export function noticeLabel(live) {
   return live.questionId ? '等待指定回复' : '等待下一批'
 }
 export function inboxIssue(a) {
+  if (a?.automatic?.awaitingPermission) return '待确认权限'
   if (a?.automatic?.status === 'failed') return '收信异常'
   if (a?.automatic?.checking && a.automatic.status !== 'offline') return '检查中'
   return ''

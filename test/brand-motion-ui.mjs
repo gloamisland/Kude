@@ -21,6 +21,8 @@ test('收起状态只传递可验证的计数，过滤已答复、暂停、演�
     { ...ask, status: 'cancelled' },
   ]
   assert.equal(compactHint(roster, closed, []), 'online:1')
+  assert.equal(compactHint(roster, closed, [], false, 2), 'answered:2')
+  assert.equal(compactHint(roster, [ask], [], false, 2), 'waiting:1')
   assert.equal(compactHint(roster, [ask], []), 'waiting:1')
   assert.equal(compactHint(roster, [ask], [ask]), 'queued:1')
   assert.equal(compactHint(roster, [ask], [ask], true), 'disconnected')
@@ -150,6 +152,32 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
   await refresh()
   await reply('c')
   await idle()
+  await t.test('问答预览限本次展开，悬停显示答复，关闭立即隐藏', async () => {
+    const eye = page.locator('.preview')
+    const show = async () => {
+      await page.waitForFunction(() => !!window.activity)
+      await page.evaluate(() => {
+        window.activity({projectId:'local',items:[{
+          key:'result', questionKey:'c', actorName:'小林的 Claude Code', peerName:'Codex', kind:'reply',
+          questionPreview:'分享会几点开场？', answerPreview:'下午四点半，在云杉厅。', at:Date.now(),
+          reason:'答复已送达', askedAt:Date.now()-60000,
+        }]})
+        window.activity = null
+      })
+    }
+    await eye.click()
+    await show()
+    const row = page.locator('.flow button').first()
+    await row.locator('.question').waitFor()
+    assert.equal(await row.locator('.question').innerText(),'分享会几点开场？')
+    await page.locator('.panel').screenshot({path:'artifacts/preview-island.png', animations:'disabled'})
+    await row.hover()
+    await row.locator('.answer').waitFor()
+    assert.match(await row.locator('.answer').innerText(), /云杉厅/)
+    await eye.click()
+    assert.doesNotMatch(await row.evaluate(el => el.outerHTML), /分享会|云杉厅/)
+    await reply('c')
+  })
   await t.test('四类待办都超过 999 时，按实际剩余宽度切换布局', async () => {
     const sizes = await page.locator('.activity-mode section').evaluate((list) => {
       const panel = list.closest('.panel')

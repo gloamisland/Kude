@@ -1,7 +1,7 @@
 {
   "name": "kude",
   "license": "MIT",
-  "version": "0.76.4",
+  "version": "0.77.0",
   "private": true,
   "type": "module",
   "description": "让你和同事的本地编程会话在同一个项目里协作，查阅团队资料、核对改动，把确认的结论写回项目仓库。",

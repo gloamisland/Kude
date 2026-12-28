@@ -5,7 +5,7 @@ import { constants } from 'node:fs'
 import { lstat, open, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join } from 'node:path'
-import { createClaudeLive } from './claude-live.mjs'
+import { createClaudeLive } from '../../../gateway/claude-live.mjs'
 
 const win = process.platform === 'win32'
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
@@ -127,6 +127,8 @@ async function inspect(dir, reg, pid, ids) {
     updatedAt: Number.isSafeInteger(data.updatedAt) && data.updatedAt > 0 ? data.updatedAt : mtime,
     available: !detail,
     ...(data.status === 'busy' && { busy: true }),
+    // Expose a state, never the text or arguments of a pending host request.
+    ...(data.status === 'waiting' && data.waitingFor === 'permission prompt' && { awaitingPermission: true }),
     detail:
       detail || (data.status === 'busy' ? '忙碌中，提醒将排队' : '本机收信可用，遵循 Claude Code 审批设置'),
     [route]: { dir, pid, id, instance: instance(data) },
@@ -203,5 +205,38 @@ export async function deliverClaude(entry, prompt, { signal } = {}) {
 }
 
 export default function activate({ defineDriver }) {
-  return defineDriver({ discover: discoverClaude, deliver: deliverClaude })
+  const sessions=new WeakMap()
+  return defineDriver({
+    async discover(options={}){
+      const rows=await discoverClaude(options)
+      if(!options.companion || !rows.length)return rows
+      const extensions=await options.companion.discover({ids:new Set(rows.map(r=>r.id)),signal:options.signal})
+      const byId=new Map(extensions.map(e=>[e.id,e]))
+      for(const row of rows){
+        if(!row.available)continue
+        const extension=byId.get(row.id)
+        if(extension){
+          sessions.set(row,extension)
+          row.companion=true
+          row.detail=extension.notificationMode==='channel'?'已连接 Kude 扩展 · Channels 模式':'已连接 Kude 扩展 · 通过 MCP 查收'
+        }else row.detail='终端命令收信 · 可能逐次询问权限'
+      }
+      return rows
+    },
+    async deliver(entry,text,options={}){
+      const extension=sessions.get(entry)
+      if(Boolean(options.notice)!==Boolean(extension))throw offline()
+      if(!extension)return deliverClaude(entry,text,options)
+      const recipient=await selectedHost(entry).catch(()=>{throw offline()})
+      const action=options.notice.action
+      const tool={receive:'receive',ask_approved:'ask_approved',answer_approved:'answer_approved',draft_answer:'draft_answer'}[action]
+      if(!tool)throw offline()
+      await options.companion.deliver(extension,text,options)
+      options.signal?.throwIfAborted()
+      if(extension.notificationMode==='channel'||(extension.notificationMode==='silentHandshake'&&options.notice.handshake))return
+      // Keep the private notice in the paired MCP process. The host receives
+      // no project content, shell instructions, credentials or local paths.
+      await recipient.send('Kude 本机收信提醒。'+tool)
+    }
+  })
 }

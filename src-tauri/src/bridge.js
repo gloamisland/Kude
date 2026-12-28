@@ -208,6 +208,21 @@
         refresh()
         if (s.pending) dispatch('update-pending', s.pending)
         await installed()
+        if (root.dataset.appInstalled === 'true') {
+          // Only after the real renderer has loaded the workspace and remains idle.
+          let timer
+          const idle = new MutationObserver(schedule)
+          function schedule() {
+            clearTimeout(timer)
+            if (root.dataset.workspaceUpdateReady !== 'ready') return
+            timer = setTimeout(() => {
+              idle.disconnect()
+              if (!applying && !root.dataset.installedVersion) invoke('prune-versions').catch(() => {})
+            }, 15000)
+          }
+          idle.observe(root, { attributes: true, attributeFilter: ['data-workspace-update-ready'] })
+          schedule()
+        }
         // Local installs are inexpensive to discover on activation. Only signed
         // release builds contact their update channel, never a project relay.
         window.addEventListener('focus', () => installed())

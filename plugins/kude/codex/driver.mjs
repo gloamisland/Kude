@@ -4,8 +4,9 @@ import { lstat, open, readFile, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
-import { findQueueExecutable, threadFrom } from './notice-bridge.mjs'
-import { createCodexLive } from './codex-live.mjs'
+import { setTimeout as delay } from 'node:timers/promises'
+import { findQueueExecutable, threadFrom } from '../../../gateway/notice-bridge.mjs'
+import { createCodexLive } from '../../../gateway/codex-live.mjs'
 
 const run = promisify(execFile)
 const route = Symbol('Codex session')
@@ -196,11 +197,10 @@ function offline() {
   return Object.assign(Error('Codex 原会话已离线或无法核对，请刷新本机会话'), { code: 'OFFLINE' })
 }
 
-async function scan(env, only) {
+async function scan(env, only, nativeIndex) {
   const home = env.CODEX_HOME || join(env.USERPROFILE || env.HOME || homedir(), '.codex')
   if (!localPath(home)) return []
-  const ids = await writingThreads(home, only)
-  const rows = await metadata(home, ids)
+  const rows = nativeIndex ? await nativeIndex(only) : await metadata(home, await writingThreads(home, only))
   if (!rows.length) return []
   const program = await executable(env)
   const address = env.TANDEM_CODEX_APP_SERVER || ''
@@ -224,9 +224,9 @@ async function scan(env, only) {
   )
 }
 
-export async function discoverCodex({ env = process.env, ids } = {}) {
+export async function discoverCodex({ env = process.env, ids, nativeIndex } = {}) {
   try {
-    return await scan(env, ids)
+    return await scan(env, ids, nativeIndex)
   } catch (err) {
     if (err.code === 'ENOENT') return []
     throw Error('无法读取 Codex 的本机会话索引，请检查访问权限和版本')
@@ -235,17 +235,14 @@ export async function discoverCodex({ env = process.env, ids } = {}) {
 
 // Only the local concrete notice template may be passed here. All native
 // routing fields come from a fresh probe, never a renderer-supplied object.
-export async function deliverCodex(entry, prompt, { env = process.env, signal } = {}) {
-  if (
-    typeof prompt !== 'string' ||
-    !prompt.startsWith('Kude 本机收信提醒。') ||
-    prompt.length > 1600 ||
-    /[\u0000-\u001f\u007f\u2028\u2029]/.test(prompt)
-  )
-    throw Error('无效的 Codex 提醒')
+export async function deliverCodex(entry, prompt, options = {}) {
+  return enqueue(entry, prompt, options, run)
+}
+
+async function verifyThread(entry, { env = process.env, signal, nativeIndex }) {
   const selected = entry?.[route]
   if (!entry?.available || !uuid(entry.id) || entry.id !== selected?.id || signal?.aborted) throw offline()
-  const [live] = await scan(env, [entry.id]).catch(() => [])
+  const [live] = await scan(env, [entry.id], nativeIndex).catch(() => [])
   const current = live?.[route]
   if (
     !live?.available ||
@@ -256,7 +253,24 @@ export async function deliverCodex(entry, prompt, { env = process.env, signal } 
     signal?.aborted
   )
     throw offline()
-  const args = ['queue', '--thread', live.id, '--message', prompt]
+  return current
+}
+
+function uncertain() {
+  return Object.assign(Error('Codex 提交结果未知，请核对原会话'), { code: 'UNKNOWN' })
+}
+
+async function enqueue(entry, prompt, options, execute) {
+  const { env = process.env, signal } = options
+  if (
+    typeof prompt !== 'string' ||
+    !prompt.startsWith('Kude 本机收信提醒。') ||
+    prompt.length > 1600 ||
+    /[\u0000-\u001f\u007f\u2028\u2029]/.test(prompt)
+  )
+    throw Error('无效的 Codex 提醒')
+  const current = await verifyThread(entry, options)
+  const args = ['queue', '--thread', current.id, '--message', prompt]
   if (current.address) args.push('--remote', current.address)
   const childEnv = Object.fromEntries(
     Object.entries(env).filter(([k]) =>
@@ -267,7 +281,7 @@ export async function deliverCodex(entry, prompt, { env = process.env, signal } 
   )
   childEnv.CODEX_HOME = current.home
   try {
-    await run(current.program, args, {
+    const { stdout } = await execute(current.program, args, {
       env: childEnv,
       cwd: current.home,
       windowsHide: true,
@@ -275,17 +289,119 @@ export async function deliverCodex(entry, prompt, { env = process.env, signal } 
       maxBuffer: 65536,
       signal,
     })
+    if (options.notice) {
+      const result = /^Queued message ([\w-]+) for thread ([\da-f-]+)\.?\r?\n?$/i.exec(stdout)
+      if (uuid(result?.[2]) !== current.id) throw uncertain()
+    }
   } catch {
     // Child-process errors would log the full command. Never retry an
     // ambiguous submission or fall back to another host.
-    throw Object.assign(Error('Codex 提交结果未知，请核对原会话'), { code: 'UNKNOWN' })
+    throw uncertain()
   }
 }
 
-export default function activate({ defineDriver, plugin }) {
+// A running plugin is a hint, never a thread identity. A shared MCP process
+// learns the targeted thread only when Codex calls a tool with its metadata.
+async function pluginRunning(env, home) {
+  const dir = join(env.USERPROFILE || env.HOME || homedir(), '.kude', 'codex-active')
+  try {
+    const folder = await lstat(dir)
+    if (!folder.isDirectory() || !self(folder)) return false
+    for (const name of await readdir(dir)) {
+      if (!/^[1-9]\d{0,9}\.json$/.test(name)) continue
+      try {
+        const path = join(dir, name)
+        const info = await lstat(path)
+        if (!info.isFile() || !self(info) || info.size > 8192) continue
+        const data = JSON.parse(await readFile(path, 'utf8'))
+        if (data.pid !== Number(name.slice(0, -5)) || data.home !== home) continue
+        process.kill(data.pid, 0)
+        return true
+      } catch {
+        // Process exited or registration is stale.
+      }
+    }
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err
+  }
+  return false
+}
+
+function exactExtension(extensions, id) {
+  const matches = extensions.filter((item) => item.id === id)
+  if (matches.length > 1 || matches[0]?.available === false) throw offline()
+  return matches[0]
+}
+
+export default function activate({ defineDriver, plugin, executeQueue = run }) {
+  const connections = new WeakMap()
   return defineDriver({
-    discover: discoverCodex,
-    deliver: deliverCodex,
+    async discover(options = {}) {
+      const rows = await discoverCodex(options)
+      const { companion, signal, env = process.env } = options
+      if (!companion || !rows.length) return rows
+      const extensions = await companion.discover({ ids: new Set(rows.map((row) => row.id)), signal })
+      const running = await pluginRunning(env, rows[0][route].home)
+      for (const row of rows) {
+        if (!row.available) continue
+        try {
+          const extension = exactExtension(extensions, row.id)
+          if (extension || running) {
+            connections.set(row, { extension, companion })
+            row.companion = true
+            row.detail = extension ? '已连接 Kude 扩展 · 通过 MCP 查收' : '接入后核验 Kude 扩展'
+          } else row.detail = '终端命令收信 · 可能逐次询问权限'
+        } catch {
+          row.available = false
+          row.detail = '无法核对 Kude 扩展，请重新连接'
+        }
+      }
+      return rows
+    },
+    async deliver(entry, text, options = {}) {
+      const connection = connections.get(entry)
+      const { notice, companion, signal } = options
+      if (Boolean(notice) !== Boolean(connection) || Boolean(entry?.companion) !== Boolean(connection))
+        throw offline()
+      if (!connection) return enqueue(entry, text, options, executeQueue)
+      if (
+        connection.companion !== companion ||
+        !['receive', 'ask_approved', 'answer_approved', 'draft_answer'].includes(notice.action)
+      )
+        throw offline()
+      const reminder = 'Kude 本机收信提醒。请用 Kude 插件的 ' + notice.action + ' 工具处理本次通知。'
+      if (connection.extension) {
+        await verifyThread(entry, options)
+        await companion.deliver(connection.extension, text, options)
+        return enqueue(entry, reminder, options, executeQueue)
+      }
+      // Bootstrap only a read. Never queue a credential, local path, user
+      // content or approved action to a thread without an exact registration.
+      if (
+        notice.action !== 'receive' ||
+        !(await pluginRunning(options.env ?? process.env, entry[route].home))
+      )
+        throw offline()
+      await enqueue(entry, reminder, options, executeQueue)
+      const deadline = Date.now() + 90000
+      try {
+        while (Date.now() < deadline) {
+          signal?.throwIfAborted()
+          const rows = await companion.discover({ ids: new Set([entry.id]), signal })
+          const extension = exactExtension(rows, entry.id)
+          if (extension) {
+            await verifyThread(entry, options)
+            await companion.deliver(extension, text, options)
+            connection.extension = extension
+            return
+          }
+          await delay(500, undefined, { signal })
+        }
+      } catch {
+        // The fixed reminder already entered the queue. Never submit it again.
+      }
+      throw uncertain()
+    },
     async openSession({ signal, openProtocol }) {
       if (openProtocol) {
         signal.throwIfAborted()

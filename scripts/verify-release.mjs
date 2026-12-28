@@ -29,6 +29,8 @@ const required = {
     'resources/app/desktop/launcher.mjs',
     'resources/app/desktop/handoff.mjs',
     'resources/app/gateway/tauri-service.mjs',
+    'resources/app/gateway/schema.sql',
+    'resources/app/gateway/message-rows.sql',
     'resources/app/gateway/legacy-vault.mjs',
     'resources/app/gateway/legacy-vault.cjs',
     'resources/app/gateway/legacy-handoff.mjs',
@@ -37,6 +39,45 @@ const required = {
     'resources/app/gateway/pi.js',
     'resources/app/gateway/plugins.mjs',
     'resources/app/sdk/index.mjs',
+    'resources/extensions/codex/.agents/plugins/marketplace.json',
+    'resources/extensions/codex/plugins/kude/.codex-plugin/plugin.json',
+    'resources/extensions/codex/plugins/kude/.mcp.json',
+    'resources/extensions/codex/plugins/kude/server.mjs',
+    'resources/extensions/codex/plugins/kude/tools.json',
+    'resources/extensions/codex/plugins/kude/sdk/host.mjs',
+    'resources/extensions/codex/plugins/kude/sdk/client.mjs',
+    'resources/extensions/claude/.claude-plugin/marketplace.json',
+    'resources/extensions/claude/plugins/kude/.claude-plugin/plugin.json',
+    'resources/extensions/claude/plugins/kude/.mcp.json',
+    'resources/extensions/claude/plugins/kude/server.mjs',
+    'resources/extensions/claude/plugins/kude/hooks/hooks.json',
+    'resources/extensions/claude/plugins/kude/context.mjs',
+    'resources/extensions/claude/plugins/kude/permission.mjs',
+    'resources/extensions/claude/plugins/kude/tools.json',
+    'resources/extensions/claude/plugins/kude/sdk/host.mjs',
+    'resources/extensions/claude/plugins/kude/sdk/client.mjs',
+    'resources/extensions/codex/plugins/kude/assets/icon.png',
+    'resources/extensions/codex/plugins/kude/README.md',
+    'resources/extensions/claude/plugins/kude/.claude-plugin/icon.png',
+    'resources/extensions/claude/plugins/kude/README.md',
+    'resources/extensions/deepseek-harness/icon.svg',
+    'resources/extensions/deepseek-harness/README.md',
+    'resources/extensions/deepseek-harness/index.mjs',
+    'resources/extensions/deepseek-harness/cordis.patch.yml',
+    'resources/extensions/deepseek-harness/package.json',
+    'resources/extensions/deepseek-harness/sdk/host.mjs',
+    'resources/extensions/deepseek-harness/sdk/client.mjs',
+    'resources/app/plugins/catalog.mjs',
+    'resources/app/plugins/kude/codex/plugin.json',
+    'resources/app/plugins/kude/codex/desktop.json',
+    'resources/app/plugins/kude/codex/driver.mjs',
+    'resources/app/plugins/kude/claude/plugin.json',
+    'resources/app/plugins/kude/claude/desktop.json',
+    'resources/app/plugins/kude/claude/driver.mjs',
+    'resources/app/plugins/kude/deepseek-harness/plugin.json',
+    'resources/app/sdk/host.mjs',
+    'resources/app/sdk/client.mjs',
+    'resources/app/sdk/template/driver.mjs',
     'resources/app/gateway/driver-sdk.mjs',
     'resources/app/gateway/plugin-runtime.mjs',
     'resources/app/gateway/plugin-worker.mjs',
@@ -141,6 +182,13 @@ const required = {
     'ui/main.jsx',
     'src-tauri/Cargo.lock',
     'src-tauri/src/main.rs',
+    'src-tauri/src/mcp.rs',
+    'src-tauri/src/gateway.rs',
+    'src-tauri/src/agent.rs',
+    'src-tauri/src/session.rs',
+    'src-tauri/src/store.rs',
+    'src-tauri/src/messages.rs',
+    'src-tauri/src/mcp_notice.rs',
     'src-tauri/src/update.rs',
     'src-tauri/tauri.conf.json',
     'docs/desktop.md',
@@ -220,16 +268,23 @@ function safeName(name, kind) {
     const privateName =
       /^(\.git|\.svn|\.ssh|\.aws|\.config|\.npmrc|\.netrc|\.tandem(?:-relay)?|\.codex|\.claude|\.agents|\.env.*|bindings|pairings|grant\.json|endpoint\.json|mcp\.json|gateway\.lock|selected-project|id_rsa|id_ed25519|credentials(?:\.json)?|.*\.(?:db|sqlite3?)(?:-.*)?|.*\.(?:pem|key|pfx|p12|log|bak|tgz|zip))$/i
     assert.ok(
-      name === 'deploy/.env.example' || !privateName.test(part),
+      name === 'deploy/.env.example' || !privateName.test(part) ||
+        (part === '.agents' && kind.startsWith('win-x64') &&
+          /^resources\/extensions\/codex\/\.agents(?:\/plugins(?:\/marketplace\.json)?)?$/.test(name)),
       'Private or unexpected file: ' + name,
     )
   }
   if (kind === 'source' || kind === 'site')
     assert.doesNotMatch(name, /^(node_modules|release|artifacts|dist)(\/|$)/i)
+  if (kind.startsWith('win-x64') && (name === 'resources/app/plugins' || name.startsWith('resources/app/plugins/'))) {
+    // The required file list also defines the only allowed driver files and parent folders.
+    assert.ok(required[kind].some((file) => file === name || file.startsWith(name + '/')), 'Unexpected plugin path: ' + name)
+    return
+  }
   if (kind.startsWith('win-x64') && name.startsWith('resources/app/'))
     assert.match(
       name,
-      /^resources\/app\/(?:sdk(?:\/index\.mjs)?$|(desktop|dist|gateway|knowledge|relay|node_modules|package\.json)(\/|$))/,
+      /^resources\/app\/(?:sdk(?:\/(?:host|client|index)\.mjs|\/template(?:\/driver\.mjs)?)?$|(desktop|dist|gateway|knowledge|relay|node_modules|package\.json)(\/|$))/,
     )
   if (name.includes('node_modules/')) assert.match(name, /^(resources\/app\/)?node_modules\/ws(\/|$)/)
 }
@@ -298,6 +353,23 @@ async function verifyDirectory(folder, files, unpacked, kind) {
   }
   await visit('')
   assert.equal(found.length, files.size)
+  if (kind.startsWith('win-x64')) {
+    const extensions = join(folder, 'resources/extensions')
+    const codex = join(extensions, 'codex/plugins/kude')
+    const manifest = JSON.parse(await readFile(join(codex, '.codex-plugin/plugin.json'), 'utf8'))
+    assert.equal(manifest.interface.logo, './assets/icon.png')
+    assert.equal(manifest.interface.composerIcon, './assets/icon.png')
+    const harness = join(extensions, 'deepseek-harness')
+    assert.equal(JSON.parse(await readFile(join(harness, 'package.json'), 'utf8')).icon, './icon.svg')
+    for (const [dir, icon, artwork] of [
+      [codex, './assets/icon.png', 'desktop/icon.png'],
+      [join(extensions, 'claude/plugins/kude'), './.claude-plugin/icon.png', 'desktop/icon.png'],
+      [harness, './icon.svg', 'website/assets/mark.svg'],
+    ]) {
+      assert.equal(await digest(join(dir, icon)), await digest(join(root, artwork)))
+      assert.ok((await readFile(join(dir, 'README.md'), 'utf8')).includes('src="' + icon + '"'))
+    }
+  }
 }
 async function trySource(cwd, scratch) {
   const npm = process.env.npm_execpath || join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')
@@ -412,6 +484,8 @@ try {
       'package-lock.json',
       'gateway',
       'sdk/index.mjs',
+      'plugins',
+      'sdk/template/driver.mjs',
       'knowledge',
       'relay',
       'scripts/mcp-client.mjs',

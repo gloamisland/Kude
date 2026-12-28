@@ -58,7 +58,8 @@ const attachmentVersion = (project, q) =>
 // Only a local administrator can open the picker. An opaque selection key
 // cannot be used in another project or as a delivery address on the relay.
 export class NativeDirectory {
-  constructor(adapters, available = plugins, runtimeDrivers = builtinDrivers()) {
+  constructor(adapters, available = plugins, runtimeDrivers, discoverHost, registry) {
+    runtimeDrivers ??= builtinDrivers(discoverHost, registry)
     this.available = [...available]
     this.registrations = new Map()
     for (const plugin of available) {
@@ -70,7 +71,8 @@ export class NativeDirectory {
           ? runtimeDrivers instanceof Map
             ? runtimeDrivers.get(plugin.id)
             : runtimeDrivers[plugin.id]
-          : (adapters[plugin.id] ?? (plugin.builtin ? adapters[plugin.host] : undefined))
+          : (adapters[plugin.id] ??
+            (plugin.builtin && plugin.host !== 'Other' ? adapters[plugin.host] : undefined))
       if (adapter) this.register(plugin, adapter)
     }
     this.salt = randomBytes(32)
@@ -143,7 +145,7 @@ export class NativeDirectory {
           )
         : undefined
       const result = await adapter.discover({ ids, signal: controller.signal })
-      const validId = plugin.builtin ? uuid : externalId
+      const validId = plugin.identity === 'thread' || plugin.identity === 'peer' ? uuid : externalId
       for (const entry of result) {
         if (typeof entry?.id !== 'string' || !validId.test(entry.id)) continue
         const address = pluginId + ':' + entry.id
@@ -209,12 +211,12 @@ function notice(powershell, purpose, file) {
     '仅用本会话的 ' +
     (powershell ? 'PowerShell' : 'Bash') +
     '，不读凭据、不代填身份。命令需连接本机网关，按宿主策略先申请所需的单次许可。拒绝或失败即停并告知本人。本次命令：' +
-    base(file, powershell)
+    base(file, powershell, true)
   )
 }
 
-function delivery(row, action, id) {
-  return row.plugin.shell === 'tools' ? { notice: { file: row.file, action, id } } : {}
+function delivery(row, action, id, handshake = false) {
+  return row.plugin.shell === 'tools' ? { notice: { file: row.file, action, id, ...(handshake ? { handshake: true } : {}) } } : {}
 }
 
 function prompt(row, batch) {
@@ -342,6 +344,7 @@ export class AutomaticInbox {
         address,
         revision,
         entry.cwd,
+        entry.companion===true,
         this.directory.revision(address),
         match && r.participationVersion(match),
       ]),
@@ -447,8 +450,9 @@ export class AutomaticInbox {
       const digest = fingerprint(a.key, route.entry.id)
       a.autoLinked = true
       // Preserve the two legacy proof formats, including the Codex MCP thread pin.
-      if (route.pluginId === 'codex') a.boundThread = { hint: d.hint, fingerprint: digest }
-      else if (route.pluginId === 'claude') a.claudeFingerprint = digest
+      const { identity } = this.directory.resolve(p, a).plugin
+      if (identity === 'thread') a.boundThread = { hint: d.hint, fingerprint: digest }
+      else if (identity === 'peer') a.claudeFingerprint = digest
       else a.nativeFingerprint = digest
       return { route, a, digest }
     })
@@ -581,7 +585,8 @@ export class AutomaticInbox {
       for (const { route, a, digest } of staged) {
         const { plugin, revision } = this.directory.resolve(p, a)
         requireValue(plugin.id === route.pluginId && revision === route.revision, changed)
-        const { current: row } = r.pairs.prepare(a, plugin)
+        const activePlugin=plugin.companion && route.entry.companion ? {...plugin,shell:'tools'} : plugin
+        const { current: row } = r.pairs.prepare(a, activePlugin)
         rows.push(row)
         const now = Date.now()
         Object.assign(row, {
@@ -599,7 +604,7 @@ export class AutomaticInbox {
             automatic: true,
             reachable: true,
             inboxReady: false,
-            codexClient: plugin.id === 'codex',
+            codexClient: plugin.identity === 'thread',
             inUse: 0,
           },
           auto: {
@@ -836,6 +841,9 @@ export class AutomaticInbox {
       mentionsEnabled: row.auto.mentionsAfter !== undefined,
       ownMentions: row.auto.ownerAfter !== undefined,
       checking: row.auto.welcome,
+      ...(row.auto.awaitingPermission &&
+        row.auto.batch &&
+        status === 'submitted' && { awaitingPermission: true }),
       received: row.auto.received,
       ...(row.auto.peer && { peer: this.peerView(row.auto.peer) }),
       ...(row.auto.answer && { answer: this.answerView(row.auto.answer) }),
@@ -1367,6 +1375,7 @@ export class AutomaticInbox {
       const state = row.auto
       requireValue(
         state.updatedAt === d.expectedUpdatedAt &&
+          !(state.awaitingPermission && state.status === 'submitted') &&
           ['failed', 'submitted'].includes(state.status) &&
           !state.sending,
         stale,
@@ -1423,12 +1432,25 @@ export class AutomaticInbox {
     const state = row.auto
     const now = Date.now()
     state.nextScan = now + 6000
+    if (entry?.available && row.plugin.companion && Boolean(entry.companion)!==(row.plugin.shell==='tools')){
+      this.status(row,'offline','原会话的扩展状态已改变，请重新接入以确认收信方式。')
+      return
+    }
     if (!entry?.available) {
       this.status(row, 'offline', unavailable)
       return
     }
     const retired = this.retireHandled(row)
+    state.awaitingPermission = entry.awaitingPermission === true
     if (state.batch) {
+      if (state.awaitingPermission && !state.batch.failed) {
+        this.status(
+          row,
+          'submitted',
+          '原会话正在等待权限确认。请在原窗口核对请求，消息会保留，无需重复发送。',
+        )
+        return
+      }
       if (state.batch.failed || now - state.batch.time > 120000)
         this.status(
           row,
@@ -1467,7 +1489,7 @@ export class AutomaticInbox {
     const state = row.auto
     try {
       await this.directory.deliver(this.r.project, row.a, entry, prompt(row, batch), {
-        ...delivery(row, 'receive', batch.id),
+        ...delivery(row, 'receive', batch.id, batch.welcome && !batch.ids.length),
         signal: row.controller.signal,
       })
       if (state.batch === batch) this.status(row, 'submitted', '已提交提示，等待原会话查收')

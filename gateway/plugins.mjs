@@ -1,4 +1,5 @@
 import { definePlugin, validateDriverManifest } from './driver-sdk.mjs'
+import { packagedDrivers } from '../plugins/catalog.mjs'
 // Browser-safe descriptors. Only the local gateway loads trusted drivers.
 const yamlValue = (value) =>
   JSON.stringify(value).replace(
@@ -12,47 +13,14 @@ function freeze(value) {
   for (const v of Object.values(value)) freeze(v)
   return Object.freeze(value)
 }
+const renderDeepseek = (server) =>
+  "- id: mcp-kude\n  name: '@deepseek-ai/dsh-mcp-client'\n  config:\n    serverName: kude\n    transport: stdio\n" +
+  stdio(server)
 const builtins = [
-  {
-    id: 'codex',
-    label: 'Codex',
-    host: 'Codex',
-    driver: 'codex',
-    module: './native-codex.mjs',
-    version: '1.0.0',
-    sessionEnv: 'CODEX_THREAD_ID',
-    shell: 'powershell',
-    capabilities: ['discover', 'notify', 'pair', 'desktop', 'terminal', 'mcp'],
-    openSession: true,
-    desktopUrl: 'codex://threads/new',
-    terminal: {
-      programs: ['codex.exe', 'codex.cmd'],
-      args: 'codexArgs',
-      resume: 'resume',
-      resumeFirst: false,
-    },
-    hint: '在原桌面对话中查收，或选用本机终端。',
-  },
-  {
-    id: 'claude',
-    label: 'Claude Code',
-    host: 'Claude Code',
-    driver: 'claude',
-    module: './native-claude.mjs',
-    version: '1.0.0',
-    sessionEnv: 'CLAUDE_CODE_SESSION_ID',
-    shell: 'bash',
-    capabilities: ['discover', 'notify', 'pair', 'terminal', 'mcp'],
-    terminal: {
-      programs: ['claude.exe', 'claude.cmd'],
-      args: 'claudeArgs',
-      resume: '--resume',
-      resumeFirst: true,
-    },
-    hint: '查找正在工作的会话，或在终端加载协作工具。',
-  },
+  ...packagedDrivers.map((p) => (p.format === 'deepseek' ? { ...p, render: renderDeepseek } : p)),
   {
     id: 'pi',
+    legacy: true,
     label: 'Pi',
     host: 'Other',
     capabilities: ['session', 'mcp'],
@@ -60,6 +28,7 @@ const builtins = [
   },
   {
     id: 'hermes',
+    legacy: true,
     label: 'Hermes',
     host: 'Other',
     capabilities: ['mcp'],
@@ -67,17 +36,7 @@ const builtins = [
     hint: '合并到专用 profile 的 config.yaml，在原会话运行 /reload mcp。不要让多个会话共用这个 profile。',
     render: (server) => 'mcp_servers:\n  kude:\n' + stdio(server),
   },
-  {
-    id: 'deepseek',
-    label: 'DeepSeek Harness',
-    host: 'Other',
-    capabilities: ['mcp'],
-    format: 'deepseek',
-    hint: '把这段 YAML 加到该 Agent 专用的插件列表，加载后检查 kude 工具。请勿放进团队共享配置。',
-    render: (server) =>
-      "- id: mcp-kude\n  name: '@deepseek-ai/dsh-mcp-client'\n  config:\n    serverName: kude\n    transport: stdio\n" +
-      stdio(server),
-  },
+
   {
     id: 'config',
     label: 'JSON',
@@ -90,6 +49,25 @@ const builtins = [
   },
 ]
 export const plugins = freeze(builtins.map((plugin) => definePlugin({ builtin: true, ...plugin })))
+// The renderer and the new-session picker must agree on what this device
+// can actually launch. A manifest alone does not grant execution rights.
+export function connectionOptions(
+  plugin,
+  { desktopPlugins = [], canLaunch = false, canInstallDrivers = false } = {},
+) {
+  const has = (flag) => plugin.capabilities.includes(flag)
+  return {
+    discover: has('discover'),
+    notify: has('notify'),
+    extension: has('session'),
+    configure: has('mcp'),
+    terminal: !!canLaunch && has('terminal'),
+    desktop:
+      !!plugin.openSession &&
+      has('desktop') &&
+      (plugin.builtin ? desktopPlugins.includes(plugin.id) : !!canInstallDrivers),
+  }
+}
 export const pluginById = (id, available = plugins) => available.find((p) => p.id === id)
 export const pluginForAgent = (a, available = plugins) => {
   if (!a) return
@@ -121,7 +99,7 @@ export function validateManifest(m) {
     throw Error('标识需要 2 至 40 个小写字母、数字或连字符，以字母开头，不能与内置插件相同。')
   if (!simpleText(m.label, 48) || (m.hint !== undefined && !simpleText(m.hint, 200)))
     throw Error('请填写 48 字以内的插件名称，可附 200 字以内的使用说明。')
-  if (!pluginById(m.format)?.format) throw Error('请选择 config、hermes 或 deepseek 格式。')
+  if (!pluginById(m.format)?.format) throw Error('请选择受支持的配置格式。')
   return {
     schemaVersion: 1,
     id: m.id,
@@ -175,14 +153,16 @@ export function catalog(manifests = [], drivers = []) {
     )
       throw Error('插件标识或名称已存在')
     const base = pluginById(manifest.format)
-    all.push({
-      ...manifest,
-      builtin: false,
-      host: 'Other',
-      capabilities: ['mcp'],
-      hint: manifest.hint || base.hint,
-      render: base.render,
-    })
+    all.push(
+      definePlugin({
+        ...manifest,
+        builtin: false,
+        host: 'Other',
+        capabilities: ['mcp'],
+        hint: manifest.hint || base.hint,
+        render: base.render,
+      }),
+    )
   }
   return freeze(all)
 }

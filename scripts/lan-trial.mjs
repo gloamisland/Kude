@@ -66,10 +66,21 @@ export async function interactiveOptions(ask, interfaces = networkInterfaces()) 
 const modules = (dir, names) => names.split(' ').map((name) => dir + '/' + name + '.mjs')
 const files = [
   'scripts/lan-guest.mjs',
+  'gateway/schema.sql',
+  'gateway/message-rows.sql',
   'sdk/index.mjs',
+  'sdk/template/driver.mjs',
+  'plugins/catalog.mjs',
+  'plugins/kude/codex/plugin.json',
+  'plugins/kude/codex/desktop.json',
+  'plugins/kude/codex/driver.mjs',
+  'plugins/kude/claude/plugin.json',
+  'plugins/kude/claude/desktop.json',
+  'plugins/kude/claude/driver.mjs',
+  'plugins/kude/deepseek-harness/plugin.json',
   ...modules(
     'gateway',
-    'attachment binding bridge changes citation claude-live codex-live db demo discovery driver-sdk index native native-claude native-codex notice-bridge notices overview pairing plugin-runtime plugin-worker plugins project routing session tools',
+    'attachment binding bridge changes citation claude-live codex-live db demo discovery driver-sdk index native notice-bridge notices overview pairing plugin-runtime plugin-worker plugins project routing session tools',
   ),
   ...modules('knowledge', 'changes git index query'),
   ...modules('relay', 'client resources'),

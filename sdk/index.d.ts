@@ -4,6 +4,7 @@ export interface DriverManifest {
   id: string
   label: string
   version: string
+  transport?: 'registered'
   openSession?: boolean
   sessionEnv?: string
   shell: 'bash' | 'powershell' | 'tools'
@@ -14,12 +15,15 @@ export interface Session {
   id: string
   available: boolean
   title?: string
+  notificationMode?: 'silentHandshake' | 'channel'
   cwd?: string
   detail?: string
   busy?: boolean
+  awaitingPermission?: boolean
   updatedAt?: number
 }
 export interface Delivery {
+  readonly handshake?: boolean
   readonly action: 'receive' | 'ask_approved' | 'answer_approved' | 'draft_answer'
   readonly file: string
   readonly id: string

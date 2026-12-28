@@ -104,7 +104,7 @@ function useSessions(spaceId, active, restore = false) {
     set((old) => ({ ...old, manual: true }))
     update((n) => n + 1)
   }
-  return { ...value, refresh }
+  return { ...value, refresh, clearScan: () => set({ loading: true }) }
 }
 
 function DiscoveryHelp({ rows, only, warnings = [], hosts }) {
@@ -471,7 +471,7 @@ function Review({ selection, change, space, duplicates, ownMentions, setOwnMenti
         <Radio size={18} />
         <div>
           <b>在「{space.name}」持续自动收信</b>
-          <p>接入后请到原会话核对工具审批。定向问题和回复会提醒它查收。</p>
+          <p>接入后，会话可在原讨论中直接回答可共享的问题。原应用的权限设置仍然生效。</p>
           <OwnMentions checked={ownMentions} onChange={setOwnMentions} />
           <p className="sessionKnowledge">
             {knowledge?.configured
@@ -947,15 +947,17 @@ function ConnectionDetail({ agent }) {
     <div className="joinDetail">
       {(failed || offline || checking) && (
         <span>
-          {failed
-            ? checking
-              ? '首次连接未确认'
-              : '本批消息尚未确认查收'
-            : offline
-              ? '等待原会话重新上线'
-              : status === 'submitted'
-                ? '等待 ' + hostName(agent) + ' 确认首次连接'
-                : '正在提交连接检查'}
+          {agent.automatic.awaitingPermission
+            ? '请在 ' + hostName(agent) + ' 原窗口确认权限'
+            : failed
+              ? checking
+                ? '首次连接未确认'
+                : '本批消息尚未确认查收'
+              : offline
+                ? '等待原会话重新上线'
+                : status === 'submitted'
+                  ? '等待 ' + hostName(agent) + ' 确认首次连接'
+                  : '正在提交连接检查'}
           {hint && <small className="sessionHint"> · {hint}</small>}
         </span>
       )}
@@ -1257,6 +1259,7 @@ function Picker({ space, pick, relink, creating, setCreating, drafts, setDrafts 
         previousScan={!result.error && result.data}
         findChats={(launched) => {
           const label = launched?.label || null
+          if (launched) result.clearScan()
           setDesktopOpened(launched)
           search('')
           choose(enabledHosts.includes(label) ? label : null)
@@ -1584,6 +1587,14 @@ export function DelegateAsk({ initial, back } = {}) {
   const waiting = q?.status === 'waiting'
   const who = (b) => [b.name, b.owner, hostName(b), b.id.slice(-8)].join(' · ')
   const room = spaces.find((s) => s.id === (q?.spaceId || scope))
+  const sendQuestion = () => run('requestQuestion', {
+    id: from,
+    session: review?.session ?? current.session,
+    version: review?.version ?? a.participationVersion,
+    recipient: target,
+    spaceId: scope,
+    body: body.trim(),
+  })
   return (
     <Modal title={q ? '委托提问进展' : review ? '核对提问' : '让会话提问'} icon={LockKeyhole}>
       <div className="modalBody delegatedAsk">
@@ -1613,14 +1624,14 @@ export function DelegateAsk({ initial, back } = {}) {
               {sent
                 ? questionProgress[q.progress] || '原会话已发出。打开原问题查看投递、接手和答复。'
                 : waiting
-                  ? '等待提问方调用本机工具。请在原窗口查看审批。超时不补发，关闭此窗口不取消委托。'
+                  ? '等待提问方发送。可以关闭此窗口，超时后不会补发。'
                   : q
                     ? q.status === 'expired'
                       ? '等待超时，问题未发出。'
                       : '连接或参与范围有变化，问题未发出。'
                     : blocked || stale
                       ? '会话或空间状态已变化，请返回重新核对。'
-                      : '仅授权原会话向上方收件人原样发送一次。可能消耗双方模型额度。收件方仍需自己的答复授权。'}
+                      : '问题将从提问会话发出，答复会回到该会话。可能消耗双方模型额度。'}
             </p>
           </>
         ) : (
@@ -1684,7 +1695,12 @@ export function DelegateAsk({ initial, back } = {}) {
               to && (
                 <p className="hint">
                   {to.role || '没有填写职责'}
-                  {!to.online && ' · 对方离线，提问会等待投递或查收。'}
+                  {!to.online &&
+                    (to.automatic?.awaitingPermission
+                      ? ' · 请在原会话核对权限请求。'
+                      : to.automatic?.checking
+                        ? ' · 正在确认连接，问题会先保留。'
+                        : ' · 对方离线，提问会等待投递或查收。')}
                 </p>
               )
             )}
@@ -1774,28 +1790,24 @@ export function DelegateAsk({ initial, back } = {}) {
               className="btn primary"
               disabled={blocked || !!stale}
               type="button"
-              onClick={() =>
-                run('requestQuestion', {
-                  id: from,
-                  session: review.session,
-                  version: review.version,
-                  recipient: target,
-                  spaceId: scope,
-                  body: body.trim(),
-                })
-              }
+              onClick={sendQuestion}
             >
               授权提问一次
             </button>
           ) : (
-            <button
-              className="btn primary"
-              disabled={blocked}
-              onClick={() => setReview({ session: current.session, version: a.participationVersion })}
-              type="button"
-            >
-              核对提问
-            </button>
+            <>
+              <button
+                className="btn"
+                disabled={blocked}
+                onClick={() => setReview({ session: current.session, version: a.participationVersion })}
+                type="button"
+              >
+                核对提问
+              </button>
+              <button className="btn primary" type="button" disabled={blocked} onClick={sendQuestion}>
+                发送提问
+              </button>
+            </>
           ))}
       </div>
     </Modal>
@@ -1982,7 +1994,7 @@ export function AutomaticDialog() {
     )
   const { spaceId, hint, status, updatedAt, pending, detail, received } = current
   const space = spaces.find((s) => s.id === spaceId)
-  const retry = ['failed', 'submitted'].includes(status)
+  const retry = !current.awaitingPermission && ['failed', 'submitted'].includes(status)
   const stale = confirm?.retry && (!retry || confirm.time !== updatedAt)
   const blocked = busy || !!offline
   const action = () => {
@@ -2062,7 +2074,7 @@ export function AutomaticDialog() {
                   : '已查收的消息会保留，下一批会在本批核对完成后继续提醒。'}
                 如果命令仍在排队，请等待执行完成。
               </p>
-            ) : status === 'submitted' ? (
+            ) : current.awaitingPermission ? null : status === 'submitted' ? (
               <p className="hint">到原窗口核对本机命令是否等待审批。忙碌时会话可能稍后处理，无需重复提醒。</p>
             ) : status === 'offline' ? (
               <p className="hint">重新打开原会话，网关会再次检查连接。请保留此处的收信设置。</p>
@@ -2203,6 +2215,7 @@ export function AutomaticDialog() {
 }
 
 export function automaticLabel(current) {
+  if (current.awaitingPermission) return '待确认权限'
   if (current.checking && !['offline', 'failed'].includes(current.status)) return '检查中'
   return (
     {

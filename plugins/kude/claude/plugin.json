@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "claude",
+  "label": "Claude Code",
+  "version": "1.1.0",
+  "sessionEnv": "CLAUDE_CODE_SESSION_ID",
+  "shell": "bash",
+  "hint": "启用 Kude 扩展后，通过 MCP 查收。未加载扩展的会话使用终端命令，可能需要逐次确认。"
+}

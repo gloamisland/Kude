@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "codex",
+  "label": "Codex",
+  "version": "1.1.0",
+  "sessionEnv": "CODEX_THREAD_ID",
+  "shell": "powershell",
+  "openSession": true,
+  "hint": "通过 Kude 扩展在原会话中查收。未加载扩展时使用终端命令，可能需要逐次确认。"
+}

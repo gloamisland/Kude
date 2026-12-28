@@ -248,6 +248,11 @@
       header button {
         cursor: pointer;
       }
+      .preview { display: none; margin-left: auto; flex-shrink: 0 }
+      .activity-mode:not(.reviewing) .preview { display: inline-flex }
+      .activity-mode:not(.reviewing) .preview + .pin { margin-left: 0 }
+      .preview[aria-pressed="true"] { color: var(--ink, #fff); background: #ffffff14 }
+      .preview[aria-pressed="true"] .slash { display: none }
       .pin {
         margin-left: auto;
         overflow: hidden;
@@ -762,6 +767,9 @@
         line-height: 17px;
         margin-top: 3px;
       }
+      .detail .answer { display: none }
+      .flow button:is(:hover,:focus-visible) .detail:has(.answer) .question { display: none }
+      .flow button:is(:hover,:focus-visible) .detail .answer { display: inline; color: #cee4db }
       .flow time {
         align-self:flex-start;margin-top:10px;color:#92929b;font-size:10.5px;letter-spacing:.02em;
       }
@@ -1089,6 +1097,9 @@
               <svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg>
             </button>
           </div>
+          <button class="preview" type="button" aria-label="显示问答预览" title="显示问答预览（仅本次展开）" aria-pressed="false">
+            <svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4L20 20"/></svg>
+          </button>
           <button class="pin" type="button" aria-label="固定展开" aria-pressed="false">
             <svg viewBox="0 0 24 24"><path d="m14 3 7 7-3 1-4 5v3L5 10h3l5-4 1-3ZM9.5 14.5 4 20" /></svg>
             <span aria-hidden="true">已固定</span>

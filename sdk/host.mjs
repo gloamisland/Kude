@@ -44,11 +44,13 @@ async function publish(path, record) {
 // host decides how to present a notice. Never execute text received here.
 export async function exposeSession({
   pluginId,
+  host = "Other",
   sessionId,
   sessionEnv = typeof pluginId === 'string'
     ? pluginId.toUpperCase().replaceAll('-', '_') + '_SESSION_ID'
     : '',
   title = '',
+  notificationMode,
   cwd = process.cwd(),
   onNotice,
   root = join(homedir(), '.kude', 'sessions'),
@@ -120,7 +122,7 @@ export async function exposeSession({
           const packet = JSON.parse(text.slice(16))
           if (!safe(packet.message, 1600) || !packet.message) return socket.destroy()
           message = packet.message
-          tools = sessionTools({ pluginId, sessionId, notice: packet.notice, signal: lifetime.signal })
+          tools = sessionTools({ pluginId, host, sessionId, notice: packet.notice, signal: lifetime.signal })
         }
         Promise.resolve(onNotice(message, tools ? Object.freeze({ ...context, tools }) : context)).then(
           (accepted) => (accepted === false ? socket.destroy() : socket.end('ok\n')),
@@ -144,6 +146,7 @@ export async function exposeSession({
     await publish(path, {
       id: sessionId,
       title,
+      ...(['silentHandshake','channel'].includes(notificationMode) ? { notificationMode } : {}),
       cwd,
       pid: process.pid,
       port: server.address().port,

@@ -19,9 +19,12 @@ pub type Reply = Result<Value, String>;
 type Sender = mpsc::Sender<Reply>;
 pub struct Service {
     child: Mutex<Child>,
+    listener: Mutex<Option<(tokio::task::JoinHandle<()>, crate::gateway::Profile)>>,
+    requests: Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Reply>>>,
     writer: Mutex<ChildStdin>,
     pending: Mutex<HashMap<u64, Sender>>,
     serial: AtomicU64,
+    revisions: tokio::sync::watch::Sender<u64>,
     pub stopping: AtomicBool,
     pub paths: Paths,
 }
@@ -42,7 +45,18 @@ pub fn command(paths: &Paths, file: &str) -> Command {
 }
 impl Service {
     pub fn start(paths: Paths, handle: AppHandle) -> Result<(Arc<Self>, Value), String> {
+        Self::launch(paths, Some(handle))
+    }
+    fn launch(paths: Paths, handle: Option<AppHandle>) -> Result<(Arc<Self>, Value), String> {
+        let gateway = crate::gateway::Gateway::bind(&paths.home)?;
         let mut child = command(&paths, "tauri-service.mjs")
+            .arg("--private-worker")
+            .arg(gateway.port().to_string())
+            .arg(gateway.instance.to_string())
+            .env(
+                "KUDE_MCP_BINARY",
+                std::env::current_exe().map_err(|e| e.to_string())?,
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -52,9 +66,12 @@ impl Service {
         let output = child.stdout.take().unwrap();
         let svc = Arc::new(Self {
             child: Mutex::new(child),
+            requests: Mutex::new(HashMap::new()),
+            listener: Mutex::new(None),
             writer: Mutex::new(input),
             pending: Mutex::new(HashMap::new()),
             serial: AtomicU64::new(1),
+            revisions: tokio::sync::watch::channel(0).0,
             stopping: AtomicBool::new(false),
             paths,
         });
@@ -63,10 +80,16 @@ impl Service {
         thread::spawn(move || {
             let mut started = false;
             for line in BufReader::new(output).lines().map_while(Result::ok) {
-                let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                let Ok(mut message) = serde_json::from_str::<Value>(&line) else {
                     continue;
                 };
                 match message["event"].as_str() {
+                    Some("revision") => {
+                        if let Some(n)=message["revision"].as_u64(){
+                            reader.revisions.send_replace(n);
+                        }
+                        continue;
+                    }
                     Some("ready") => {
                         started = true;
                         let _ = tx.send(Ok(message));
@@ -93,17 +116,30 @@ impl Service {
                         let p = &message["params"];
                         let value = || p["value"].as_str().ok_or("无效的凭据请求".to_string());
                         let reply = match message["method"].as_str().unwrap_or_default() {
+                            "registeredHost" => crate::registry::dispatch(p),
+                            "discoverHost" => crate::agent::discover(p),
+                            "initializeStore" => crate::store::initialize(&handler.paths.home),
+                            "createLocal" => crate::store::create(&handler.paths.home, p),
+                            "readMessages" => crate::messages::read(&handler.paths.home, p),
                             "seal" => value().and_then(vault::seal).map(Value::String),
                             "open" => value()
                                 .and_then(|v| vault::open(v, &handler.paths.legacy))
                                 .map(Value::String),
-                            method => native::handle(&app, method, p),
+                            method => app
+                                .as_ref()
+                                .ok_or_else(|| "窗口不可用".to_string())
+                                .and_then(|app| native::handle(app, method, p)),
                         };
                         let response = match reply {
                             Ok(v) => json!({"id":id,"result":v}),
                             Err(e) => json!({"id":id,"error":e}),
                         };
                         let _ = handler.send(&response);
+                    });
+                } else if let Some(waiter) = reader.requests.lock().unwrap().remove(&id) {
+                    let _ = waiter.send(match message["error"].as_str() {
+                        Some(error) => Err(error.into()),
+                        None => Ok(message["result"].take()),
                     });
                 } else if let Some(waiter) = reader.pending.lock().unwrap().remove(&id) {
                     let value = if let Some(error) = message["error"].as_str() {
@@ -114,9 +150,12 @@ impl Service {
                     let _ = waiter.send(value);
                 }
             }
+            reader.requests.lock().unwrap().clear();
             reader.pending.lock().unwrap().clear();
+            reader.release_gateway();
             drop(tx);
             if started && !reader.stopping.load(Ordering::SeqCst) {
+                let Some(handle) = handle else { return };
                 native::error("本地网关意外退出，请重新打开 Kude。");
                 crate::exit(&handle, 1);
             }
@@ -125,12 +164,60 @@ impl Service {
             .recv_timeout(Duration::from_secs(60))
             .unwrap_or_else(|_| Err("本地网关未能启动。请检查数据目录和系统凭据保护。".into()))
         {
-            Ok(v) => Ok((svc, v)),
+            Ok(mut v) => {
+                let result = tauri::async_runtime::block_on(async {
+                    gateway.start(Arc::downgrade(&svc), &mut v)
+                });
+                match result {
+                    Ok(listener) => {
+                        *svc.listener.lock().unwrap() = Some(listener);
+                        Ok((svc, v))
+                    }
+                    Err(error) => {
+                        svc.abort_startup();
+                        Err(error)
+                    }
+                }
+            }
             Err(e) => {
                 svc.abort_startup();
                 Err(e)
             }
         }
+    }
+    fn release_gateway(&self) {
+        if let Some((task, _lock)) = self.listener.lock().unwrap().take() {
+            task.abort()
+        }
+    }
+    pub async fn watch(&self, revision:u64) -> Value {
+        // Subscribe before comparing so a change between snapshot and
+        // subscription or while arming the wait cannot be missed.
+        let mut rx=self.revisions.subscribe();
+        if *rx.borrow_and_update()==revision && !self.stopping.load(Ordering::SeqCst) {
+            let _=tokio::time::timeout(Duration::from_secs(22),rx.changed()).await;
+        }
+        let current=*rx.borrow();
+        json!({"revision":current})
+    }
+    pub async fn dispatch(&self, method: &str, params: Value) -> Reply {
+        struct Pending<'a>(&'a Service, u64);
+        impl Drop for Pending<'_> {
+            fn drop(&mut self) {
+                if self.0.requests.lock().unwrap().remove(&self.1).is_some() {
+                    let _ = self.0.send(&json!({"id":self.1,"method":"cancel"}));
+                }
+            }
+        }
+        if self.stopping.load(Ordering::SeqCst) {
+            return Err("本机网关已关闭".into());
+        }
+        let id = self.serial.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.requests.lock().unwrap().insert(id, tx);
+        let _guard = Pending(self, id);
+        self.send(&json!({"id":id,"method":method,"params":params}))?;
+        rx.await.map_err(|_| "本机网关已关闭".to_string())?
     }
     fn send(&self, data: &Value) -> Result<(), String> {
         let mut bytes = serde_json::to_vec(data).map_err(|_| "消息格式错误")?;
@@ -176,6 +263,7 @@ impl Service {
             return Err(error);
         }
         let _ = self.child.lock().unwrap().wait();
+        self.release_gateway();
         Ok(())
     }
     fn abort_startup(&self) {
@@ -184,5 +272,239 @@ impl Service {
             let _ = child.kill();
             let _ = child.wait();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    async fn post(url: &str, token: &str, body: Value) -> (u16, Value) {
+        let response = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(10))
+            .build()
+            .unwrap()
+            .post(url)
+            .bearer_auth(token)
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        (
+            status,
+            serde_json::from_slice(&response.bytes().await.unwrap()).unwrap(),
+        )
+    }
+    async fn api(url: &str, token: &str, action: &str, data: Value) -> Value {
+        let (s, v) = post(url, token, json!({"action":action,"data":data})).await;
+        assert_eq!(s, 200, "{v}");
+        v
+    }
+    #[test]
+    fn desktop_gateway_roundtrip() {
+        let app = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .to_owned();
+        let home = std::env::temp_dir().join(format!("kude-native-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&home).unwrap();
+        let node = String::from_utf8(
+            Command::new("node")
+                .args(["-p", "process.execPath"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        let paths = Paths {
+            app: app.clone(),
+            root: app,
+            home: home.clone(),
+            legacy: home.clone(),
+            node: node.trim().into(),
+        };
+        let endpoint = home.join("endpoint.json");
+        std::fs::write(&endpoint, b"{}").unwrap();
+        let (svc, ready) = Service::launch(paths.clone(), None).unwrap();
+        let read_endpoint =
+            || serde_json::from_slice::<Value>(&std::fs::read(&endpoint).unwrap()).unwrap();
+        let first = read_endpoint();
+        assert_eq!(first["pid"], std::process::id());
+        assert_eq!(
+            format!("http://127.0.0.1:{}", first["port"]),
+            ready["origin"]
+        );
+        assert!(matches!(Service::launch(paths.clone(),None),Err(e) if e==IN_USE));
+        let id = tauri::async_runtime::block_on(async {
+            let origin = ready["origin"].as_str().unwrap();
+            let url = format!("{origin}/api");
+            let token = ready["url"]
+                .as_str()
+                .unwrap()
+                .split_once("#session=")
+                .unwrap()
+                .1;
+            let client = reqwest::Client::builder().no_proxy().build().unwrap();
+            let html = client.get(origin).send().await.unwrap();
+            assert_eq!(html.status(), 200);
+            assert!(html.headers().contains_key("content-security-policy"));
+            assert_eq!(
+                client
+                    .get(format!("{origin}/assets/a/b.js"))
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                404
+            );
+            assert_eq!(
+                client
+                    .get(origin)
+                    .header("origin", "https://example.org")
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                403
+            );
+            assert_eq!(
+                client
+                    .post(format!("{origin}/current"))
+                    .header("origin", origin)
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                403
+            );
+            assert_eq!(post(&url, "bad", json!({})).await.0, 403);
+            assert_eq!(
+                post(&url, token, json!({"action":"prepareDemo"})).await.0,
+                400
+            );
+            assert_eq!(
+                post(&url, token, json!({"value":"x".repeat(4194305)}))
+                    .await
+                    .0,
+                413
+            );
+            assert_eq!(
+                api(&url, token, "state", json!({})).await["project"],
+                Value::Null
+            );
+            let p = api(
+                &url,
+                token,
+                "createProject",
+                json!({"name":"Native","owner":"Local"}),
+            )
+            .await;
+            let id = &p["id"];
+            let state = api(&url, token, "state", json!({"projectId":id})).await;
+            let old = state["watchRevision"].as_u64().unwrap();
+            api(&url,token,"appearance",json!({"key":"theme","value":"dark"})).await;
+            let changed=tokio::time::timeout(Duration::from_secs(3),api(&url,token,"watch",json!({"revision":old}))).await.unwrap();
+            assert!(changed["revision"].as_u64().unwrap()>old);
+            let space = &state["spaces"][0]["id"];
+            let a=api(&url,token,"addAgent",json!({"projectId":id,"name":"Tester","host":"Other","pluginId":"config","spaceIds":[space]})).await;
+            let agent = &a["id"];
+            let binding = api(&url, token, "binding", json!({"projectId":id,"id":agent})).await;
+            let config: Value = serde_json::from_str(binding["config"].as_str().unwrap()).unwrap();
+            let args = &config["mcpServers"]["kude"]["args"];
+            assert_eq!(args[0], "--mcp-stdio");
+            let grant: Value =
+                serde_json::from_slice(&std::fs::read(args[1].as_str().unwrap()).unwrap()).unwrap();
+            let key = grant["key"].as_str().unwrap();
+            let mcp = format!("{origin}/mcp");
+            let lease = uuid::Uuid::new_v4().to_string();
+            let frame = |action: &str, params: Value| json!({"action":action,"projectId":id,"agentId":agent,"params":params,"lease":lease});
+            assert_eq!(post(&url, key, json!({"action":"state"})).await.0, 403);
+            assert_eq!(post(&mcp, key, frame("attach", json!({}))).await.0, 200);
+            let q = api(
+                &url,
+                token,
+                "send",
+                json!({"projectId":id,"kind":"ask","spaceId":space,"to":agent,"body":"hello","fileName":"notes.md","fileText":"核对附件"}),
+            )
+            .await;
+            let (_, rows) = post(
+                &mcp,
+                key,
+                frame("call", json!({"name":"check_inbox","args":{}})),
+            )
+            .await;
+            assert!(q["id"].is_string());
+            assert_eq!(rows[0]["id"], q["id"]);
+            let file = api(
+                &url,
+                token,
+                "readAttachment",
+                json!({"projectId":id,"spaceId":space,"id":q["id"]}),
+            )
+            .await;
+            assert_eq!(file["content"], "核对附件");
+            assert_eq!(post(&url,token,json!({"action":"readAttachment","data":{"projectId":id,"spaceId":"another","id":q["id"]}})).await.0,400);
+            assert_eq!(
+                post(
+                    &mcp,
+                    key,
+                    frame(
+                        "call",
+                        json!({"name":"reply_if_open","args":{"id":q["id"],"body":"received"}})
+                    )
+                )
+                .await
+                .0,
+                200
+            );
+            let latest = api(
+                &url,
+                token,
+                "history",
+                json!({"projectId":id,"spaceId":space,"limit":1}),
+            )
+            .await;
+            assert_eq!(latest["hasMore"], true);
+            let rid = &latest["items"][0]["id"];
+            let earlier = api(
+                &url,
+                token,
+                "history",
+                json!({"projectId":id,"spaceId":space,"before":rid}),
+            )
+            .await;
+            assert_eq!(earlier["items"][0]["answerId"], *rid);
+            let discussion = api(
+                &url,
+                token,
+                "thread",
+                json!({"projectId":id,"spaceId":space,"id":rid}),
+            )
+            .await;
+            assert_eq!(discussion["items"][0]["id"], q["id"]);
+            assert_eq!(discussion["items"][1]["body"], "received");
+            assert_eq!(post(&mcp, key, frame("detach", json!({}))).await.0, 200);
+            id.clone()
+        });
+        svc.stop(false).unwrap();
+        assert!(!endpoint.exists());
+        let (next, ready) = Service::launch(paths, None).unwrap();
+        assert_ne!(read_endpoint()["instance"], first["instance"]);
+        tauri::async_runtime::block_on(async {
+            let url = format!("{}/api", ready["origin"].as_str().unwrap());
+            let token = ready["url"]
+                .as_str()
+                .unwrap()
+                .split_once("#session=")
+                .unwrap()
+                .1;
+            let state = api(&url, token, "state", json!({"projectId":id})).await;
+            assert_eq!(state["messages"].as_array().unwrap().len(), 2);
+        });
+        next.stop(false).unwrap();
+        std::fs::remove_dir_all(home).unwrap();
     }
 }

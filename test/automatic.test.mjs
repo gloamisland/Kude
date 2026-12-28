@@ -27,6 +27,8 @@ async function until(check, timeout = 14500) {
     await delay(50)
   }
 }
+const binary = process.env.KUDE_TEST_BRIDGE
+if (binary) (await import('../gateway/binding.mjs')).useDesktopBridge(binary)
 async function setup(t, joinTeam) {
   const profile = isolatedProfile(t)
   const dir = join(profile.root, "Kude 私有 '测试'")
@@ -97,11 +99,16 @@ async function setup(t, joinTeam) {
     }
     const code = text.match(/pairings[\\/]([a-f0-9-]{36})\.json/)[1]
     const file = join(dir, 'pairings', code + '.json')
-    const { stdout } = await run(process.execPath, [resolve('gateway/session.mjs'), file, ...args], {
-      env: { ...profile.env, [i ? 'CLAUDE_CODE_SESSION_ID' : 'CODEX_THREAD_ID']: nodes[i].id },
-      timeout: 8000,
-      windowsHide: true,
-    })
+    if (binary) assert.ok(text.includes("'--session'") && !text.includes('session.mjs'))
+    const { stdout } = await run(
+      binary || process.execPath,
+      [binary ? '--session' : resolve('gateway/session.mjs'), file, ...args],
+      {
+        env: { ...profile.env, [i ? 'CLAUDE_CODE_SESSION_ID' : 'CODEX_THREAD_ID']: nodes[i].id },
+        timeout: 8000,
+        windowsHide: true,
+      },
+    )
     return JSON.parse(stdout)
   }
   const receive = (i, n = -1) =>
@@ -115,6 +122,25 @@ async function setup(t, joinTeam) {
   }
   return { dir, act, agent, spaceId, state, discover, pick, bind, nodes, invoke, receive, ask, stop, restart }
 }
+
+test('权限待确认时保留原提醒，超过两分钟不误报失败或允许重复提醒', async (t) => {
+  const advance = automaticClock(t)
+  const { act, bind, pick, nodes, agent, receive } = await setup(t)
+  const [id] = await bind(await pick(1))
+  await until(() => nodes[1].sent.length === 1)
+  nodes[1].awaitingPermission = true
+  await advance(125000)
+  await until(async () => (await agent(id)).automatic.awaitingPermission)
+  const state = (await agent(id)).automatic
+  assert.equal(state.status, 'submitted')
+  await assert.rejects(
+    act('retryAutomatic', { id, session: state.session, expectedUpdatedAt: state.updatedAt }),
+  )
+  nodes[1].awaitingPermission = false
+  await receive(1)
+  assert.equal(nodes[1].sent.length, 1)
+  assert.ok(!(await agent(id)).automatic.awaitingPermission)
+})
 
 test('项目停用插件后不扫描、隐藏在途结果，拒绝已选身份的再发现和投递', async () => {
   const project = { disabledPlugins: ['codex'] }

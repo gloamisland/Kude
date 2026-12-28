@@ -1,6 +1,8 @@
 import type { Delivery } from './index.js'
 export interface SessionTools {
   readonly action: Delivery['action']
+  readonly handshake: boolean
+  contextStamp(): Promise<{knowledge:string;discussion:string}>
   list(): Promise<
     ReadonlyArray<{ readonly name: string; readonly description: string; readonly inputSchema: object }>
   >
@@ -9,10 +11,12 @@ export interface SessionTools {
 }
 export declare function sessionTools(options: {
   pluginId: string
+  host?: string
   sessionId: string
   notice: Delivery
   signal?: AbortSignal
 }): SessionTools
+export declare function sameBinding(a:SessionTools,b:SessionTools):boolean
 export interface SessionContext {
   readonly tools?: SessionTools
   readonly sessionId: string
@@ -21,9 +25,11 @@ export interface SessionContext {
 }
 export interface ExposureOptions {
   pluginId: string
+  host?: string
   sessionId: string
   sessionEnv?: string
   title?: string
+  notificationMode?: 'silentHandshake' | 'channel'
   cwd?: string
   root?: string
   /** Return false or throw if the exact session cannot accept this notice. */

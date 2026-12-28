@@ -8,7 +8,8 @@ import { randomUUID } from 'node:crypto'
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const bridge = fileURLToPath(new URL('./bridge.mjs', import.meta.url))
-const runtime = fileURLToPath(new URL('../../runtime/node.exe', import.meta.url))
+const binary = fileURLToPath(new URL('../../../Kude.exe', import.meta.url))
+const resources = fileURLToPath(new URL('../../', import.meta.url))
 const installed = fileURLToPath(new URL('../', import.meta.url))
 const safe = (s) =>
   typeof s === 'string' && s.length <= 256 && !/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/.test(s)
@@ -37,7 +38,8 @@ function profileDirectory() {
     if (existsSync(file)) {
       const { data } = JSON.parse(readFileSync(file, 'utf8'))
       if (data != null) {
-        if (typeof data !== 'string' || !isAbsolute(data) || !existsSync(data)) throw Error('Kude 数据目录不可用')
+        if (typeof data !== 'string' || !isAbsolute(data) || !existsSync(data))
+          throw Error('Kude 数据目录不可用')
         return data
       }
     }
@@ -75,13 +77,15 @@ export default function workspace(pi) {
             disconnect()
           return
         }
-        const command =
-          process.platform === 'win32' && basename(installed) === 'app' && existsSync(runtime)
-            ? runtime
-            : /^node(?:\.exe)?$/i.test(basename(process.execPath))
-              ? process.execPath
-              : null
-        if (!command || !existsSync(bridge)) return warn('请从 Kude 原安装位置加载扩展，并检查 Node 环境。')
+        const desktop =
+          process.platform === 'win32' && basename(installed) === 'app' && basename(resources) === 'resources'
+        if (
+          desktop
+            ? !existsSync(binary)
+            : !/^node(?:\.exe)?$/i.test(basename(process.execPath)) || !existsSync(bridge)
+        )
+          return warn('请从 Kude 原安装位置加载扩展。')
+        const command = desktop ? binary : process.execPath
         const choices = new Map()
         for (const file of existsSync(folder) ? readdirSync(folder) : []) {
           if (!file.endsWith('.json') || !uuid.test(file.slice(0, -5))) continue
@@ -111,7 +115,7 @@ export default function workspace(pi) {
           const grant = join(home, 'bindings', offer.id, offer.generation, 'grant.json')
           if (!existsSync(grant)) return warn('接入配置已失效，请重新生成。')
           const name = 'workspace_' + offer.token.slice(0, 8)
-          pi.registerMcpServer(name, { command, args: [bridge, grant] })
+          pi.registerMcpServer(name, { command, args: [desktop ? '--mcp-stdio' : bridge, grant] })
           active = name
           ctx.ui.notify('已向当前会话注册工具。请用 /mcp 和 Kude 在线状态确认连接。', 'info')
         } finally {

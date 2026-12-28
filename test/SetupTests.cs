@@ -15,10 +15,10 @@ class SetupTests {
         try { action(); } catch(IOException){return;}
         throw new Exception("Unsafe installation accepted");
     }
-    static Setup New(string id) {
+    static Setup New(string id,string source=null) {
         var root=Path.Combine(sandbox,id);
         foreach(var name in new[]{"local","home","desktop","menu"})Directory.CreateDirectory(Path.Combine(root,name));
-        return new Setup(AppDomain.CurrentDomain.BaseDirectory,Path.Combine(root,"local"),Path.Combine(root,"home"),
+        return new Setup(source??AppDomain.CurrentDomain.BaseDirectory,Path.Combine(root,"local"),Path.Combine(root,"home"),
             Path.Combine(root,"desktop"),Path.Combine(root,"menu"),null);
     }
     static void Snapshot(Window window,string path) {
@@ -35,7 +35,7 @@ class SetupTests {
         enc.Frames.Add(BitmapFrame.Create(image));
         using(var output=File.Create(path))enc.Save(output);
     }
-    static void Dialog(Setup setup,string initial,string selection) {
+    static void Dialog(Setup setup,string initial,string selection,string rejectFirst=null) {
         var w=setup.CreateWindow();
         Check(w.Icon!=null,"Missing app icon");
         w.Opacity=0;
@@ -45,13 +45,20 @@ class SetupTests {
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
         timer.Tick+=delegate {
             var problem=(TextBlock)w.FindName("Problem");
-            if(problem.IsVisible){error=problem.Text;w.Close();}
+            if(problem.IsVisible && rejectFirst!=null) {
+                Check(setup.LastInstallError!=null,"Missing failure");
+                rejectFirst=null;
+                var field=(TextBox)w.FindName("Destination");
+                field.Text=selection;
+                Check(!problem.IsVisible,"Error persisted after changing location");
+                ((Button)w.FindName("Confirm")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            } else if(problem.IsVisible){error=problem.Text;w.Close();}
         };
         w.ContentRendered+=delegate {
             var field=(TextBox)w.FindName("Destination");
             Check(String.Equals(Path.GetFullPath(field.Text),Path.GetFullPath(initial),StringComparison.OrdinalIgnoreCase),"Wrong remembered location");
             if(selection==null){ w.Close();return; }
-            field.Text=selection;
+            field.Text=rejectFirst??selection;
             Check(w.FindName("MoveData")==null && w.FindName("DataPath")==null,"Unexpected data controls");
             var button=(Button)w.FindName("Confirm");
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -59,6 +66,7 @@ class SetupTests {
         timer.Start();
         bool? result=w.ShowDialog();
         timer.Stop();
+        Check(rejectFirst==null,"Expected the first selection to fail");
         if(setup.LastInstallError!=null)throw new Exception(setup.LastInstallError.ToString());
         Check(error==null && (result==true)==(selection!=null),error??"Incorrect dialog outcome");
     }
@@ -71,6 +79,44 @@ class SetupTests {
             Environment.ExitCode=1;
         }
     }
+    static string History(string root,string v) {
+        var folder=Path.Combine(root,v);
+        Directory.CreateDirectory(Path.Combine(folder,@"resources\app"));
+        var rows=new System.Collections.Generic.Dictionary<string,string>();
+        foreach(string item in new[]{"Kude.exe","KudeSetup.exe",@"resources\app\package.json"}){
+            string path=Path.Combine(folder,item);
+            File.WriteAllText(path,"{\"version\":\""+v+"\"}");
+            using(var hash=System.Security.Cryptography.SHA256.Create())
+                rows.Add(item,Convert.ToBase64String(hash.ComputeHash(File.ReadAllBytes(path))));
+        }
+        var json=new System.Web.Script.Serialization.JavaScriptSerializer();
+        File.WriteAllText(Path.Combine(folder,"kude-install.json"),json.Serialize(rows));
+        return folder;
+    }
+
+    static void HistoryChecks(string root) {
+        string prior=History(root,"0.9.10"), stale=History(root,"0.9.9");
+        string held=History(root,"0.9.8"), changed=History(root,"0.9.7");
+        string extra=History(root,"0.9.6"), pinned=History(root,"0.9.5");
+        string future=History(root,"99.0.0");
+        File.AppendAllText(Path.Combine(changed,"Kude.exe"),"edit");
+        File.WriteAllText(Path.Combine(extra,"notes.txt"),"mine");
+        string binding=Path.Combine(root,@"data\bindings\agent\generation");
+        Directory.CreateDirectory(binding);
+        var config=Path.Combine(binding,"mcp.json");
+        File.WriteAllText(config,pinned.Replace('\\','/')+"/resources/app/gateway/bridge.mjs");
+        var app=New("new");
+        using(var lease=File.Open(Path.Combine(held,"Kude.exe"),FileMode.Open,FileAccess.Read,FileShare.None))
+            app.PruneVersions();
+        Check(!Directory.Exists(stale),"Old version was not collected");
+        foreach(var keep in new[]{prior,held,changed,extra,pinned,future,Path.Combine(root,version)})
+            Check(File.Exists(Path.Combine(keep,"Kude.exe")),"Removed protected build: "+keep);
+        File.Delete(config);
+        app.PruneVersions();
+        Check(!Directory.Exists(held)&&!Directory.Exists(pinned),"Deferred cleanup failed");
+        Check(File.ReadAllText(Path.Combine(extra,"notes.txt"))=="mine","Personal file removed");
+    }
+
     static void Run(string[] args) {
         sandbox=Path.GetFullPath(args[0]);
         var root=Path.Combine(sandbox,"new","local","Programs","Kude");
@@ -114,9 +160,67 @@ class SetupTests {
         Check(File.ReadAllText(payload)=="persist","Update touched profile");
         Reject(()=>New("new").Update(root));
         Reject(()=>New("new").Install(sandbox));
-        Reject(()=>New("new").Install(AppDomain.CurrentDomain.BaseDirectory));
+        var download=AppDomain.CurrentDomain.BaseDirectory;
+        if(typeof(Setup).Assembly.GetManifestResourceInfo("payload.zip")!=null) {
+            var installer=typeof(Setup).Assembly.Location;
+            string adjacent=Path.Combine(download,"Other");
+            New("child").Install(adjacent);
+            Check(File.Exists(Path.Combine(adjacent,version,"Kude.exe")),"Child installation failed");
+            // Run the same installer in a folder containing only its own file.
+            var own=Path.Combine(sandbox,"Software","Kude");
+            Directory.CreateDirectory(own);
+            var original=Path.Combine(own,Path.GetFileName(installer));
+            File.Copy(installer,original);
+            var same=New("same",own);
+            var blocked=Path.Combine(sandbox,"Software","Blocked");
+            Directory.CreateDirectory(blocked);
+            var acl=Directory.GetAccessControl(blocked);
+            var denied=Directory.GetAccessControl(blocked);
+            denied.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(
+                System.Security.Principal.WindowsIdentity.GetCurrent().User,
+                System.Security.AccessControl.FileSystemRights.CreateDirectories,
+                System.Security.AccessControl.AccessControlType.Deny));
+            Directory.SetAccessControl(blocked,denied);
+            try {
+                Dialog(same,Path.Combine(sandbox,"same","local","Programs","Kude"),own,blocked);
+                Check(!File.Exists(Path.Combine(blocked,"installed.json")),"Unexpected blocked install");
+            } finally { Directory.SetAccessControl(blocked,acl); }
+            New("same",own).Update(own);
+            New("same",own).RemoveInstalledFiles();
+            Check(File.Exists(original) && Directory.Exists(Path.Combine(own,"data")),"Uninstall removed the download or data");
+        } else Reject(()=>New("new").Install(download));
         Reject(()=>New("new").Install(@"..\bad"));
         var installed=Path.Combine(selected,version,"Kude.exe");
+        Reject(()=>New("new").Install(Path.Combine(sandbox,"unexpected-move")));
+        File.Delete(installed);
+        New("new").Install(selected);
+        Check(File.Exists(installed) && File.ReadAllText(payload)=="persist","Missing executable was not repaired");
+        var failure=New("failure");
+        var failedRoot=Path.Combine(sandbox,"retry-root");
+        var menu=Path.Combine(sandbox,"failure","menu");
+        Directory.Delete(menu);
+        File.WriteAllText(menu,"blocked");
+        bool failed=false;
+        try { failure.Install(failedRoot); } catch(Exception){failed=true;}
+        Check(failed && !Directory.Exists(Path.Combine(failedRoot,"data")) &&
+            !File.Exists(Path.Combine(sandbox,"failure","desktop","Kude.lnk")),"Partial install not restored");
+        File.Delete(menu);
+        Directory.CreateDirectory(menu);
+        failure.Install(failedRoot);
+        Directory.Move(Path.Combine(failedRoot,"data"),Path.Combine(failedRoot,"backup"));
+        Reject(()=>New("failure").Install(failedRoot));
+        var recovery=New("failure");
+        Check(((Button)recovery.CreateWindow().FindName("LocateData")).Visibility==Visibility.Visible,"Missing recovery option");
+        Reject(()=>recovery.LocateData(sandbox));
+        var backup=Path.Combine(failedRoot,"backup");
+        File.WriteAllText(Path.Combine(backup,"workspace.sqlite"),"fixture");
+        recovery.LocateData(backup);
+        recovery.Install(failedRoot);
+        Check(((TextBlock)New("failure").CreateWindow().FindName("Hint")).Text.Contains(backup),"Recovery not persisted");
+        Directory.Move(backup,backup+"-offline");
+        New("failure").RemoveInstalledFiles();
+        Check(!File.Exists(Path.Combine(failedRoot,version,"Kude.exe")),"Missing profile blocked uninstall");
+        HistoryChecks(selected);
         var receipt=Path.Combine(selected,version,"kude-install.json");
         var inventory=File.ReadAllText(receipt);
         var unknown=Path.Combine(selected,version,"personal.txt");

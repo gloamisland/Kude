@@ -4,11 +4,12 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { openGateway } from '../gateway/index.mjs'
+import { useDesktopBridge } from '../gateway/binding.mjs'
 import { Changes } from '../gateway/changes.mjs'
 
 // Bound every observation, including cleanup. A broken 20-second long poll must
@@ -21,9 +22,18 @@ async function until(predicate, description) {
   }
 }
 
+const binary = process.env.KUDE_TEST_BRIDGE
+if (binary) useDesktopBridge(binary)
 function bridge(binding) {
-  const { args } = JSON.parse(binding.config).mcpServers.kude
-  const child = spawn(process.execPath, args, { windowsHide: true, timeout: 14000 })
+  const { command, args } = JSON.parse(binding.config).mcpServers.kude
+  if (binary) {
+    assert.equal(resolve(command), resolve(binary))
+    assert.equal(args[0], '--mcp-stdio')
+  }
+  const child = spawn(command || process.execPath, args, {
+    windowsHide: true,
+    timeout: 14000,
+  })
   const frames = new Map()
   let ended = false,
     failed
@@ -127,7 +137,11 @@ test('桥接仅在同一网关上重试一次登记，不重放工具或跟随�
   const connect = async (denied) => {
     publish('initial')
     frames.length = 0
-    const c = bridge({ config: JSON.stringify({ mcpServers: { kude: { args } } }) })
+    const c = bridge({
+      config: JSON.stringify({
+        mcpServers: { kude: binary ? { command: binary, args: ['--mcp-stdio', grant] } : { args } },
+      }),
+    })
     clients.push(c)
     await c.initialize(denied)
     return c
