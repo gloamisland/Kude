@@ -4,7 +4,7 @@ Use a relay when project members work on different devices. On one computer, ses
 
 ## Check the service locally
 
-Extract `Kude-0.76.4-relay.zip` and run `node relay/server.mjs` with Node.js 24+ or double-click `Start-Relay.cmd` on Windows. No desktop app, Docker or npm install is needed for the archive. From source, run `npm ci` first. The default listener is loopback. Open [the health endpoint](http://127.0.0.1:4860/healthz) and check that `ok` is true.
+Extract `Kude-0.77.0-relay.zip` and run `node relay/server.mjs` with Node.js 24+ or double-click `Start-Relay.cmd` on Windows. No desktop app, Docker or npm install is needed for the archive. From source, run `npm ci` first. The default listener is loopback. Open [the health endpoint](http://127.0.0.1:4860/healthz) and check that `ok` is true.
 
 ## Run without Docker
 
@@ -40,7 +40,7 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml --profile https up 
 
 ## Configuration and backup
 
-Source builds support native HTTPS and WSS. The 0.76.4 release still needs a TLS proxy. For native TLS set `RELAY_TLS_CERT` to the PEM certificate chain and `RELAY_TLS_KEY` to the matching private key file. Limit key access to the service account. Set the listener and creation key, restart, then check `https://your-domain:4860/healthz`. Use a trusted certificate matching the hostname. Restart after renewal. Incomplete TLS configuration stops startup.
+The relay supports native HTTPS and WSS. For native TLS set `RELAY_TLS_CERT` to the PEM certificate chain and `RELAY_TLS_KEY` to the matching private key file. Limit key access to the service account. Set the listener and creation key, restart, then check `https://your-domain:4860/healthz`. Use a trusted certificate matching the hostname. Restart after renewal. Incomplete TLS configuration stops startup.
 
 For a local reverse proxy keep the loopback binding. Set `RELAY_BEHIND_PROXY=1` only for an isolated proxy network that blocks direct access. This permits plaintext on a non-loopback listener and does not authenticate the proxy. Compose sets it inside its private network. TLS protects the connection. The relay can still read forwarded messages.
 

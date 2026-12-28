@@ -1,8 +1,8 @@
-# Install or update Kude 0.76.4
+# Install or update Kude 0.77.0
 
 ## Windows x64 preview
 
-Run `Kude-0.76.4-win-x64-setup.exe` directly. The full edition includes Node.js. To use Node.js 24+ on PATH, choose `Kude-0.76.4-win-x64-lite-setup.exe` instead. Lite checks for SQLite support at launch. Keep a compatible Node.js installation on PATH. Each edition downloads its own updates. Both require WebView2. Install Git separately for project knowledge.
+Run `Kude-0.77.0-win-x64-setup.exe` directly. The full edition includes Node.js. To use Node.js 24+ on PATH, choose `Kude-0.77.0-win-x64-lite-setup.exe` instead. Lite checks for SQLite support at launch. Keep a compatible Node.js installation on PATH. Each edition downloads its own updates. Both require WebView2. Install Git separately for project knowledge.
 
 The installer defaults to `%LOCALAPPDATA%\Programs\Kude` for your Windows account. Choose **Browse** or enter the full path to an empty, writable folder on a fixed local drive. Online updates reuse that location. Source builds lock the location during updates. To move the app, back up your data, uninstall, then reinstall. Data stays at the previous location. Rerun the same build to restore missing program files. If the data folder is unavailable, reconnect the drive or locate the original folder containing `workspace.sqlite` in setup. The installer uses the Windows .NET Framework.
 
@@ -27,7 +27,7 @@ Sign in to each coding tool separately. Start with [two existing sessions](quick
 
 Save drafts and finish active operations before handoff. Installation directories are versioned. The new app takes over when the previous version is idle.
 
-**Installers built from source** clean up older versions after the new desktop is ready. Kude keeps the current version and one previous version. It skips modified or locked builds and those referenced by registered sessions or shortcuts. Cleanup leaves `data` intact and does not roll back the app. The public 0.76.4 build does not include this feature.
+**Installed copies** clean up older versions after the new desktop is ready. Kude keeps the current version and one previous version. It skips modified or locked builds and those referenced by registered sessions or shortcuts. Cleanup leaves `data` intact and does not roll back the app.
 
 Installed builds with online updates enabled check GitHub Releases shortly after launch and every six hours. To check manually, choose **应用设置 → 版本与更新 → 检查更新**. Kude verifies the package signature and version before offering **重启更新**. Failed downloads or verification leave the current installation in place. Updates bypass the team relay.
 
