@@ -978,6 +978,25 @@ function Mention({ id, m, mine, askAgent }) {
     </span>
   )
 }
+// Keep the owner visible even for unique names. indexActors may already use
+// the owner as its disambiguator, so render that part only once.
+function messageIdentity(a, plugins, fallback) {
+  const owner = a && !human(a) ? a.owner : ''
+  const name = (owner && a.tag === owner ? a.name : a?.displayName) || a?.name || fallback
+  const label = owner ? owner + '的 ' + name : name
+  const host = hostLabel(a, plugins)
+  return {
+    label,
+    title: [label, host && !name.includes(host) && host, a?.role].filter(Boolean).join(' · '),
+    content: (
+      <>
+        {owner && <span className="messageOwner"><bdi className="ell">{owner}</bdi>的 </span>}
+        <bdi className="ell">{name}</bdi>
+      </>
+    ),
+  }
+}
+
 function Message({ m, thread, parent, replies, showThread, contiguous, askAgent }) {
   const { me, actor, open, go, allPlugins, openById, relay } = useApp()
   const from = actor[m.from],
@@ -986,9 +1005,8 @@ function Message({ m, thread, parent, replies, showThread, contiguous, askAgent 
     mine = m.from === me.id
   const decision = m.kind === 'decision',
     pending = decision && m.status === 'pending'
-  const name = from?.displayName || from?.name || '已离开的成员'
-  const host = hostLabel(from, allPlugins)
-  const source = host || (from?.owner !== name && from?.owner)
+  const sender = messageIdentity(from, allPlugins, '已离开的成员')
+  const target = messageIdentity(to, allPlugins, '指定会话')
   const owned = pending && m.to === me.id
   const canTrack = from?.local && m.delivery?.total > 0
   const canThread = !thread && (!parent || (parent.to === '*') === (m.to === '*'))
@@ -1013,7 +1031,7 @@ function Message({ m, thread, parent, replies, showThread, contiguous, askAgent 
     >
       <button
         className="asAvatar"
-        aria-label={name}
+        aria-label={sender.label}
         disabled={!from || human(from) || from.removed}
         onClick={() => open('agent', { id: from.id })}
       >
@@ -1021,24 +1039,14 @@ function Message({ m, thread, parent, replies, showThread, contiguous, askAgent 
       </button>
       <div className="grow min0 messageContent">
         <div className="msgMeta">
-          <strong
-            className="ell"
-            title={[name, from?.owner !== from?.tag && from?.name !== from?.owner && from?.owner, from?.role]
-              .filter(Boolean)
-              .join(' · ')}
-          >
-            {name}
+          <strong className="messageIdentity" title={sender.title}>
+            {sender.content}
           </strong>
           {from?.removed && <small>已移除</small>}
           {direct && !decision && (
-            <span className="address ell" title={'仅发给 ' + (to?.displayName || to?.name || '指定会话')}>
+            <span className="address" title={'仅发给 ' + target.title}>
               <ArrowRight size={13} />
-              <span className="ell">{to?.displayName || to?.name || '指定会话'}</span>
-            </span>
-          )}
-          {!mine && from && !human(from) && source && from.tag !== source && (
-            <span className="host ell" title={[host, from.owner, from.role].filter(Boolean).join(' · ')}>
-              {source}
+              <span className="messageIdentity">{target.content}</span>
             </span>
           )}
           <time title={pretty(m.createdAt)}>{clock(m.createdAt)}</time>
@@ -1058,7 +1066,7 @@ function Message({ m, thread, parent, replies, showThread, contiguous, askAgent 
           <button className="quote" onClick={() => showThread(m)}>
             <MessageSquareText size={13} />
             <span className="ell">
-              <b>{actor[parent.from]?.displayName || actor[parent.from]?.name || '原消息'}</b>
+              <b>{messageIdentity(actor[parent.from], allPlugins, '原消息').label}</b>
               <span className="quoteSep" aria-hidden="true">
                 ·
               </span>
