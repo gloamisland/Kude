@@ -5,8 +5,8 @@ import { homedir } from 'node:os'
 import { basename, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
-import { findQueueExecutable, threadFrom } from '../../gateway/notice-bridge.mjs'
-import { createCodexLive } from '../../gateway/codex-live.mjs'
+import { findQueueExecutable, threadFrom } from '../../../gateway/notice-bridge.mjs'
+import { createCodexLive } from '../../../gateway/codex-live.mjs'
 
 const run = promisify(execFile)
 const route = Symbol('Codex session')

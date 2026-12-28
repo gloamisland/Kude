@@ -39,7 +39,7 @@ await json(join(plugin, '.mcp.json'), {
 for (const file of ['host.mjs', 'client.mjs'])
   await copyFile(join(root, 'sdk', file), join(plugin, 'sdk', file))
 for (const file of ['README.md', 'server.mjs'])
-  await copyFile(join(root, 'plugins', 'codex', 'extension', file), join(plugin, file))
+  await copyFile(join(root, 'plugins', 'agents', 'codex', file), join(plugin, file))
 await copyFile(join(root, 'LICENSE'), join(plugin, 'LICENSE'))
 const allowed = new Set([
   'project_context',

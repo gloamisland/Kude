@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { openGateway } from '../gateway/index.mjs'
-import activate from '../plugins/codex/driver.mjs'
+import activate from '../plugins/kude/codex/driver.mjs'
 import registryDriver from '../sdk/template/driver.mjs'
 import { isolatedProfile } from './host-fixture.mjs'
 

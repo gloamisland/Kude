@@ -104,7 +104,7 @@ function useSessions(spaceId, active, restore = false) {
     set((old) => ({ ...old, manual: true }))
     update((n) => n + 1)
   }
-  return { ...value, refresh }
+  return { ...value, refresh, clearScan: () => set({ loading: true }) }
 }
 
 function DiscoveryHelp({ rows, only, warnings = [], hosts }) {
@@ -1259,6 +1259,7 @@ function Picker({ space, pick, relink, creating, setCreating, drafts, setDrafts 
         previousScan={!result.error && result.data}
         findChats={(launched) => {
           const label = launched?.label || null
+          if (launched) result.clearScan()
           setDesktopOpened(launched)
           search('')
           choose(enabledHosts.includes(label) ? label : null)

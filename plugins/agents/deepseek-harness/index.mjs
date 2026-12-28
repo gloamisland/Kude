@@ -1,6 +1,6 @@
-import { exposeSession } from '../../sdk/host.mjs'
+import { exposeSession } from '../../../sdk/host.mjs'
 
-import { sameBinding } from '../../sdk/client.mjs'
+import { sameBinding } from '../../../sdk/client.mjs'
 export const name = 'kude'
 export const inject = ['agents', 'tools']
 

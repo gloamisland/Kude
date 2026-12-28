@@ -7,7 +7,7 @@ import { openGateway } from '../gateway/index.mjs'
 import driver from '../sdk/template/driver.mjs'
 import { defineDriver } from '../sdk/index.mjs'
 import { pluginById } from '../gateway/plugins.mjs'
-import { connect } from '../plugins/deepseek-harness/index.mjs'
+import { connect } from '../plugins/agents/deepseek-harness/index.mjs'
 
 test('Harness 只登记活动主会话，勾选后按会话隔离通知、项目工具与回复', async (t) => {
   const { root, cleanup } = isolatedProfile()

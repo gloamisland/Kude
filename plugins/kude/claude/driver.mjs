@@ -5,7 +5,7 @@ import { constants } from 'node:fs'
 import { lstat, open, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join } from 'node:path'
-import { createClaudeLive } from '../../gateway/claude-live.mjs'
+import { createClaudeLive } from '../../../gateway/claude-live.mjs'
 
 const win = process.platform === 'win32'
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i

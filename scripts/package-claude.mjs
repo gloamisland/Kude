@@ -16,13 +16,13 @@ await json(join(plugin,'.mcp.json'),{inbox:{command:'node',args:['${CLAUDE_PLUGI
 for(const file of ['host.mjs','client.mjs'])await copyFile(join(root,'sdk',file),join(plugin,'sdk',file))
 await copyFile(join(root,'LICENSE'),join(plugin,'LICENSE'))
 await copyFile(join(root,'desktop/icon.png'),join(plugin,'.claude-plugin','icon.png'))
-await copyFile(join(root,'plugins/claude/extension/README.md'),join(plugin,'README.md'))
-await copyFile(join(root,'plugins/claude/extension/server.mjs'),join(plugin,'server.mjs'))
+await copyFile(join(root,'plugins/agents/claude/README.md'),join(plugin,'README.md'))
+await copyFile(join(root,'plugins/agents/claude/server.mjs'),join(plugin,'server.mjs'))
 const allowed=new Set(['project_context','project_guide','space_brief','find_context','read_file','read_attachment','ask','wait_for_reply','reply_if_open','read_question','read_update'])
 await json(join(plugin,'tools.json'),tools.filter(t=>allowed.has(t.name)).map(({name,description,inputSchema})=>({name,description,inputSchema})))
 await mkdir(join(plugin,'hooks'),{recursive:true})
-await copyFile(join(root,'plugins/claude/extension/permission.mjs'),join(plugin,'permission.mjs'))
-await copyFile(join(root,'plugins/claude/extension/context.mjs'),join(plugin,'context.mjs'))
+await copyFile(join(root,'plugins/agents/claude/permission.mjs'),join(plugin,'permission.mjs'))
+await copyFile(join(root,'plugins/agents/claude/context.mjs'),join(plugin,'context.mjs'))
 await json(join(plugin,'hooks/hooks.json'),{
   hooks:{UserPromptSubmit:[{hooks:[{type:'command',command:'node "${CLAUDE_PLUGIN_ROOT}/context.mjs"',timeout:2}]}],PreToolUse:[{
     matcher:'^mcp__plugin_kude_inbox__[a-z_]+$',
