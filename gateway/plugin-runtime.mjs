@@ -14,6 +14,7 @@ export function builtinDrivers(discoverHost, registry) {
       .filter((p) => p.driver)
       .map((p) => {
         if (p.transport === 'registered') return [p.id, registeredDriver(p, registry)]
+        const companion = p.companion ? registeredDriver({...p,shell:'tools'},registry) : undefined
         const nativeIndex = discoverHost && p.nativeIndex ? (ids) => discoverHost(p.id, ids) : undefined
         let driver
         const load = () =>
@@ -27,10 +28,10 @@ export function builtinDrivers(discoverHost, registry) {
               if (current) await (await current).dispose?.()
             },
             async discover(opts) {
-              return (await load()).discover({ ...opts, nativeIndex })
+              return (await load()).discover({ ...opts, nativeIndex, companion })
             },
             async deliver(entry, text, options) {
-              return (await load()).deliver(entry, text, { ...options, nativeIndex })
+              return (await load()).deliver(entry, text, { ...options, nativeIndex, companion })
             },
             ...(p.openSession && {
               async openSession(options) {
@@ -88,6 +89,36 @@ export async function storePackage(dir, { source, sha256 }) {
 }
 const runner = fileURLToPath(new URL('./plugin-worker.mjs', import.meta.url))
 function registeredDriver(plugin, registry) {
+  if (typeof registry === 'function') {
+    const handles = new WeakMap()
+    return defineDriver({
+      async discover({ ids, signal } = {}) {
+        signal?.throwIfAborted()
+        const rows = await registry({ plugin: plugin.id, op: 'discover', ids: ids ? [...ids] : null })
+        signal?.throwIfAborted()
+        return rows.map(({ generation, ...entry }) => {
+          handles.set(entry, { id: entry.id, generation })
+          return entry
+        })
+      },
+      async deliver(entry, text, { signal, notice } = {}) {
+        signal?.throwIfAborted()
+        const prior = handles.get(entry)
+        if (
+          !prior ||
+          prior.id !== entry.id ||
+          typeof text !== 'string' ||
+          !text ||
+          text.length > 1600 ||
+          /[\x00-\x1f\x7f]/.test(text)
+        )
+          throw Error('请选择当前会话并提供有效通知')
+        if (plugin.shell === 'tools' && !notice) throw Error('缺少结构化通知')
+        const packet = notice ? 'workspace-tools:' + JSON.stringify({ message: text, notice }) : text
+        await registry({ plugin: plugin.id, op: 'deliver', ...prior, packet })
+      },
+    })
+  }
   let driver
   const load = () =>
     (driver ??= import('../sdk/template/driver.mjs').then((m) =>

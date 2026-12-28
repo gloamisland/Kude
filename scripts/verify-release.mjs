@@ -39,6 +39,25 @@ const required = {
     'resources/app/gateway/pi.js',
     'resources/app/gateway/plugins.mjs',
     'resources/app/sdk/index.mjs',
+    'resources/extensions/claude/.claude-plugin/marketplace.json',
+    'resources/extensions/claude/plugins/kude/.claude-plugin/plugin.json',
+    'resources/extensions/claude/plugins/kude/.mcp.json',
+    'resources/extensions/claude/plugins/kude/server.mjs',
+    'resources/extensions/claude/plugins/kude/tools.json',
+    'resources/extensions/claude/plugins/kude/sdk/host.mjs',
+    'resources/extensions/claude/plugins/kude/sdk/client.mjs',
+    'resources/extensions/deepseek-harness/index.mjs',
+    'resources/extensions/deepseek-harness/cordis.patch.yml',
+    'resources/extensions/deepseek-harness/package.json',
+    'resources/extensions/deepseek-harness/sdk/host.mjs',
+    'resources/extensions/deepseek-harness/sdk/client.mjs',
+    'resources/app/plugins/catalog.mjs',
+    'resources/app/plugins/codex/plugin.json',
+    'resources/app/plugins/codex/desktop.json',
+    'resources/app/plugins/codex/driver.mjs',
+    'resources/app/plugins/claude/plugin.json',
+    'resources/app/plugins/claude/desktop.json',
+    'resources/app/plugins/claude/driver.mjs',
     'resources/app/plugins/deepseek-harness/plugin.json',
     'resources/app/sdk/host.mjs',
     'resources/app/sdk/client.mjs',
@@ -242,7 +261,7 @@ function safeName(name, kind) {
   if (kind.startsWith('win-x64') && name.startsWith('resources/app/'))
     assert.match(
       name,
-      /^resources\/app\/(?:plugins(?:\/deepseek-harness(?:\/(?:index\.mjs|cordis\.patch\.yml|(?:plugin|package)\.json))?)?$|sdk(?:\/(?:host|client|index)\.mjs|\/template(?:\/driver\.mjs)?)?$|(desktop|dist|gateway|knowledge|relay|node_modules|package\.json)(\/|$))/,
+      /^resources\/app\/(?:plugins(?:\/catalog\.mjs|\/(?:codex|claude)(?:\/(?:driver\.mjs|(?:desktop|plugin)\.json))?|\/deepseek-harness(?:\/(?:index\.mjs|cordis\.patch\.yml|(?:plugin|package)\.json))?)?$|sdk(?:\/(?:host|client|index)\.mjs|\/template(?:\/driver\.mjs)?)?$|(desktop|dist|gateway|knowledge|relay|node_modules|package\.json)(\/|$))/,
     )
   if (name.includes('node_modules/')) assert.match(name, /^(resources\/app\/)?node_modules\/ws(\/|$)/)
 }

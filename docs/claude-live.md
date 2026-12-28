@@ -2,6 +2,17 @@
 
 **首选[接入本机会话](current.md)。** 网关读取当前账号配置目录的 `sessions` 登记和本机进程状态，探测会话自己的收信通道。确认接入后，投递时核对所选会话和进程生命周期，仅使用对应的本机通信密钥认证。不会向中继、项目成员或模型提供这把密钥。不同实例对同一标识的声明有冲突时停止接入。
 
+## 通过 Kude 扩展收信
+
+桌面端的驱动负责找到会话。Claude Code 中的扩展提供 MCP 工具。扩展仅登记本机会话标识、进程和工作目录，接入前不接收项目消息。
+
+1. 从桌面包的 `resources/extensions/claude` 取得插件源。源码用户可运行 `node scripts/package-claude.mjs` 生成。请将插件源保存在固定目录，确保本机 PATH 中有 Node.js 22.12 或更高版本。
+2. 在目标工作区运行 `claude plugin marketplace add "<插件源绝对路径>" --scope local`，再运行 `claude plugin install kude@kude-local --scope local`。
+3. 在 Claude Code 交互会话中执行 `/reload-plugins` 或重新打开会话。在 Kude 的「接入本机会话」核对标识和「通过 MCP 查收」。若显示「终端命令收信」，请先检查扩展是否加载。切换收信方式后须重新接入。
+4. 在 Claude Code 的 `/permissions` 中按需允许 `mcp__plugin_kude_inbox__receive`。它只查收本次通知。`mcp__plugin_kude_inbox__ask_approved` 只能发送你已在 Kude 核对的单次提问。主动提问、回复和读取项目文件是独立的工具。
+
+执行 `/clear` 后请重新连接插件并核对会话。停止自动收信后，旧通知不可再用。
+
 ## 手动配对与收信
 
 1. 在 Kude 的「项目 Agent」选择对应的 Claude Code 身份。核对项目与空间，把接入指令只交给正在工作的那条会话。允许它运行本机命令。其他终端无法替它提供正确的会话信息。

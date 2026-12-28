@@ -98,7 +98,7 @@ try {
         ['relay/client.mjs', 'relay/resources.mjs'].includes(f) ||
         ['desktop/launcher.mjs', 'desktop/handoff.mjs'].includes(f) ||
         ['sdk/index.mjs', 'sdk/client.mjs', 'sdk/host.mjs', 'sdk/template/driver.mjs'].includes(f) ||
-        f.startsWith('plugins/'),
+        (f.startsWith('plugins/') && !f.startsWith('plugins/claude/extension/')),
     ))
       await copyPublic(file, app)
     await writeFile(
@@ -106,6 +106,8 @@ try {
       JSON.stringify({ name: 'kude', version, type: 'module', license: 'MIT' }) + '\n',
     )
     for (const file of ['dist', 'node_modules/ws']) await copy(file, join(app, file))
+    for (const [script,folder] of [['claude','claude'],['harness','deepseek-harness']])
+      execFileSync(process.execPath,['scripts/package-'+script+'.mjs',join(out,'resources','extensions',folder)],{windowsHide:true})
     await buildSite(join(work, site))
     await copy(join(work, site), join(out, 'help'))
     await copyPublic('skills/project-collaboration/SKILL.md', out)

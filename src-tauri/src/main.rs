@@ -3,6 +3,7 @@
 mod channel;
 mod agent;
 mod gateway;
+mod registry;
 mod island;
 mod mcp;
 mod messages;

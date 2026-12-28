@@ -947,15 +947,17 @@ function ConnectionDetail({ agent }) {
     <div className="joinDetail">
       {(failed || offline || checking) && (
         <span>
-          {failed
-            ? checking
-              ? '首次连接未确认'
-              : '本批消息尚未确认查收'
-            : offline
-              ? '等待原会话重新上线'
-              : status === 'submitted'
-                ? '等待 ' + hostName(agent) + ' 确认首次连接'
-                : '正在提交连接检查'}
+          {agent.automatic.awaitingPermission
+            ? '请在 ' + hostName(agent) + ' 原窗口确认权限'
+            : failed
+              ? checking
+                ? '首次连接未确认'
+                : '本批消息尚未确认查收'
+              : offline
+                ? '等待原会话重新上线'
+                : status === 'submitted'
+                  ? '等待 ' + hostName(agent) + ' 确认首次连接'
+                  : '正在提交连接检查'}
           {hint && <small className="sessionHint"> · {hint}</small>}
         </span>
       )}
@@ -1684,7 +1686,12 @@ export function DelegateAsk({ initial, back } = {}) {
               to && (
                 <p className="hint">
                   {to.role || '没有填写职责'}
-                  {!to.online && ' · 对方离线，提问会等待投递或查收。'}
+                  {!to.online &&
+                    (to.automatic?.awaitingPermission
+                      ? ' · 请在原会话核对权限请求。'
+                      : to.automatic?.checking
+                        ? ' · 正在确认连接，问题会先保留。'
+                        : ' · 对方离线，提问会等待投递或查收。')}
                 </p>
               )
             )}
@@ -1982,7 +1989,7 @@ export function AutomaticDialog() {
     )
   const { spaceId, hint, status, updatedAt, pending, detail, received } = current
   const space = spaces.find((s) => s.id === spaceId)
-  const retry = ['failed', 'submitted'].includes(status)
+  const retry = !current.awaitingPermission && ['failed', 'submitted'].includes(status)
   const stale = confirm?.retry && (!retry || confirm.time !== updatedAt)
   const blocked = busy || !!offline
   const action = () => {
@@ -2062,7 +2069,7 @@ export function AutomaticDialog() {
                   : '已查收的消息会保留，下一批会在本批核对完成后继续提醒。'}
                 如果命令仍在排队，请等待执行完成。
               </p>
-            ) : status === 'submitted' ? (
+            ) : current.awaitingPermission ? null : status === 'submitted' ? (
               <p className="hint">到原窗口核对本机命令是否等待审批。忙碌时会话可能稍后处理，无需重复提醒。</p>
             ) : status === 'offline' ? (
               <p className="hint">重新打开原会话，网关会再次检查连接。请保留此处的收信设置。</p>
@@ -2203,6 +2210,7 @@ export function AutomaticDialog() {
 }
 
 export function automaticLabel(current) {
+  if (current.awaitingPermission) return '待确认权限'
   if (current.checking && !['offline', 'failed'].includes(current.status)) return '检查中'
   return (
     {

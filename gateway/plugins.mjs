@@ -1,5 +1,5 @@
 import { definePlugin, validateDriverManifest } from './driver-sdk.mjs'
-import harness from '../plugins/deepseek-harness/plugin.json' with { type: 'json' }
+import { packagedDrivers } from '../plugins/catalog.mjs'
 // Browser-safe descriptors. Only the local gateway loads trusted drivers.
 const yamlValue = (value) =>
   JSON.stringify(value).replace(
@@ -13,52 +13,11 @@ function freeze(value) {
   for (const v of Object.values(value)) freeze(v)
   return Object.freeze(value)
 }
+const renderDeepseek = (server) =>
+  "- id: mcp-kude\n  name: '@deepseek-ai/dsh-mcp-client'\n  config:\n    serverName: kude\n    transport: stdio\n" +
+  stdio(server)
 const builtins = [
-  {
-    id: 'codex',
-    label: 'Codex',
-    host: 'Codex',
-    driver: 'codex',
-    module: './native-codex.mjs',
-    identity: 'thread',
-    nativeIndex: true,
-    pushModes: ['queue', 'loaded'],
-    noticeMode: 'codex',
-    version: '1.0.0',
-    sessionEnv: 'CODEX_THREAD_ID',
-    shell: 'powershell',
-    capabilities: ['discover', 'notify', 'pair', 'desktop', 'terminal', 'mcp'],
-    openSession: true,
-    desktopUrl: 'codex://threads/new',
-    terminal: {
-      programs: ['codex.exe', 'codex.cmd'],
-      args: 'codexArgs',
-      resume: 'resume',
-      resumeFirst: false,
-    },
-    hint: '在原桌面对话中查收，或选用本机终端。',
-  },
-  {
-    id: 'claude',
-    label: 'Claude Code',
-    host: 'Claude Code',
-    driver: 'claude',
-    module: './native-claude.mjs',
-    identity: 'peer',
-    pushModes: ['pipe'],
-    noticeMode: 'claude',
-    version: '1.0.0',
-    sessionEnv: 'CLAUDE_CODE_SESSION_ID',
-    shell: 'bash',
-    capabilities: ['discover', 'notify', 'pair', 'terminal', 'mcp'],
-    terminal: {
-      programs: ['claude.exe', 'claude.cmd'],
-      args: 'claudeArgs',
-      resume: '--resume',
-      resumeFirst: true,
-    },
-    hint: '查找正在工作的会话，或在终端加载协作工具。',
-  },
+  ...packagedDrivers.map((p) => (p.format === 'deepseek' ? { ...p, render: renderDeepseek } : p)),
   {
     id: 'pi',
     legacy: true,
@@ -77,15 +36,7 @@ const builtins = [
     hint: '合并到专用 profile 的 config.yaml，在原会话运行 /reload mcp。不要让多个会话共用这个 profile。',
     render: (server) => 'mcp_servers:\n  kude:\n' + stdio(server),
   },
-  {
-    ...validateDriverManifest(harness),
-    host: 'Other',
-    driver: harness.id,
-    capabilities: ['discover', 'notify', 'mcp'],
-    render: (server) =>
-      "- id: mcp-kude\n  name: '@deepseek-ai/dsh-mcp-client'\n  config:\n    serverName: kude\n    transport: stdio\n" +
-      stdio(server),
-  },
+
   {
     id: 'config',
     label: 'JSON',

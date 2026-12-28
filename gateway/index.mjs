@@ -78,6 +78,7 @@ export async function openGateway({
   desktopPort,
   desktopInstance,
   desktopStore,
+  desktopRevision,
 }) {
   dir = resolve(dir)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -120,6 +121,7 @@ export async function openGateway({
   let closed = false,
     published = false
   const changes = new Changes()
+  if(worker && desktopRevision) changes.listeners.add(()=>desktopRevision(changes.revision))
   const profiles = new Map()
   const directory = new NativeDirectory(nativeAdapters, undefined, undefined, discoverHost, sessionRegistry)
   let installing = false

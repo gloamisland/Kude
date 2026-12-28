@@ -4,8 +4,8 @@ import { lstat, open, readFile, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
-import { findQueueExecutable, threadFrom } from './notice-bridge.mjs'
-import { createCodexLive } from './codex-live.mjs'
+import { findQueueExecutable, threadFrom } from '../../gateway/notice-bridge.mjs'
+import { createCodexLive } from '../../gateway/codex-live.mjs'
 
 const run = promisify(execFile)
 const route = Symbol('Codex session')

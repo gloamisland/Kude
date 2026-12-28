@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn,execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -9,7 +9,7 @@ import { delimiter, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { discoverClaude, deliverClaude } from '../gateway/native-claude.mjs'
+import { discoverClaude, deliverClaude } from '../plugins/claude/driver.mjs'
 import { openGateway } from '../gateway/index.mjs'
 import { isolatedProfile } from './host-fixture.mjs'
 import { attach } from '../scripts/mcp-client.mjs'
@@ -69,8 +69,21 @@ async function fixture(t) {
   const discover = () => discoverClaude({ dir })
   register()
   authorize()
-  return { dir, folder, record, key, payloads, register, authorize, revoke, discover, close, save }
+  return { env,cwd,dir, folder, record, key, payloads, register, authorize, revoke, discover, close, save }
 }
+
+test('仅报告原窗口正在等待权限，不传播等待内容或将普通等待当成权限请求', async (t) => {
+  const f = await fixture(t)
+  f.register({ status: 'waiting', waitingFor: 'permission prompt' })
+  const [entry] = await f.discover()
+  assert.equal(entry.awaitingPermission, true)
+  assert.equal(entry.available, true)
+  assert.ok(!JSON.stringify(entry).includes('permission prompt'))
+  f.register({ status: 'waiting', waitingFor: 'PRIVATE_INPUT' })
+  const [idle] = await f.discover()
+  assert.ok(!idle.awaitingPermission)
+  assert.ok(!JSON.stringify(idle).includes('PRIVATE_INPUT'))
+})
 
 test('Claude Code 发现仅读进程登记，不探读聊天或在探测时写入认证和消息', async (t) => {
   const f = await fixture(t)
@@ -518,3 +531,59 @@ for (const [policy, description] of [
     },
   )
 }
+
+test('打包的 Claude 扩展以 MCP 查收，插件提醒不含命令或私密参数，重置会话后拒绝访问',async t=>{
+ const f=await fixture(t)
+ const out=join(f.cwd,'market')
+ execFileSync(process.execPath,['scripts/package-claude.mjs',out],{windowsHide:true})
+ const child=spawn(process.execPath,[join(out,'plugins/kude/server.mjs')],{env:{...f.env,CLAUDE_CODE_SESSION_ID:f.record.sessionId},stdio:['pipe','pipe','inherit'],windowsHide:true})
+ const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]()
+ let id=0
+ const rpc=async(method,params={})=>{
+ child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:++id,method,params})+'\n')
+ const row=await lines.next()
+ assert.ok(!row.done)
+ const response=JSON.parse(row.value)
+ assert.equal(response.id,id)
+ return response.result
+ }
+ let g
+ try{
+ await rpc('initialize',{protocolVersion:'2025-06-18'})
+ const list=await rpc('tools/list')
+ assert.ok(list.tools.some(t=>t.name==='receive'))
+ const call=(name,args={})=>rpc('tools/call',{name,arguments:args})
+ const reg=join(f.env.USERPROFILE,'.kude','sessions')
+ const {builtinDrivers}=await import('../gateway/plugin-runtime.mjs')
+ const driver=builtinDrivers(undefined,reg).get('claude')
+ const adapter={discover:opts=>driver.discover({...opts,dir:f.dir}),deliver:driver.deliver}
+ g=await openGateway({dir:join(f.cwd,'workspace'),nativeAdapters:{claude:adapter}})
+ const {id:projectId}=await g.action('createProject',{name:'测试',owner:'成员'})
+ const act=(op,data)=>g.action(op,{projectId,...data})
+ const spaceId=(await act('state')).spaces[0].id
+ const [entry]=(await act('discoverSessions',{spaceId})).sessions
+ assert.match(entry.detail,/MCP/)
+ const {ids:[to]}=await act('bindSessions',{spaceId,items:[{key:entry.key,name:'对话'}]})
+ const waitFor=async count=>{
+ for(let i=0;i<200&&f.payloads.length<count;i++)await delay(60)
+ assert.equal(f.payloads.length,count)
+ const msg=JSON.parse(f.payloads.at(-1).split('\n')[1]).message.content
+ assert.match(msg,/receive/)
+ assert.doesNotMatch(msg,/noticeId|pairings|--session|Bash|PRIVATE|\.exe|\.json/)
+ }
+ await waitFor(1)
+ assert.equal((await call('receive',{body:'PRIVATE'})).isError,true)
+ assert.equal(JSON.parse((await call('receive')).content[0].text).connected,true)
+ await act('send',{kind:'ask',body:'PRIVATE',to,spaceId})
+ await waitFor(2)
+ assert.equal(JSON.parse((await call('receive')).content[0].text)[0].body,'PRIVATE')
+ assert.deepEqual(JSON.parse((await call('receive')).content[0].text),[])
+ assert.equal(JSON.parse((await call('project_context')).content[0].text).project,'测试')
+ f.register({sessionId:randomUUID()})
+ assert.equal((await call('project_context')).isError,true)
+ }finally{
+ child.stdin.end()
+ if(child.exitCode===null)await once(child,'exit')
+ await g?.close()
+ }
+})

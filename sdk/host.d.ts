@@ -9,10 +9,12 @@ export interface SessionTools {
 }
 export declare function sessionTools(options: {
   pluginId: string
+  host?: string
   sessionId: string
   notice: Delivery
   signal?: AbortSignal
 }): SessionTools
+export declare function sameBinding(a:SessionTools,b:SessionTools):boolean
 export interface SessionContext {
   readonly tools?: SessionTools
   readonly sessionId: string
@@ -21,6 +23,7 @@ export interface SessionContext {
 }
 export interface ExposureOptions {
   pluginId: string
+  host?: string
   sessionId: string
   sessionEnv?: string
   title?: string

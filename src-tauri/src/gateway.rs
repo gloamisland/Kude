@@ -279,6 +279,16 @@ impl Context {
         let Ok(raw) = std::str::from_utf8(&data) else {
             return err(400, "内容无效");
         };
+        if path=="/api" && raw.contains("\"watch\"") {
+            if let Ok(body)=serde_json::from_str::<Value>(raw) {
+                if body["action"]=="watch" {
+                    return match body["data"]["revision"].as_u64().filter(|r| *r<=9_007_199_254_740_991) {
+                        Some(r)=>reply(200,svc.watch(r).await),
+                        None=>err(400,"无效的订阅版本"),
+                    }
+                }
+            }
+        }
         let method = match path {
             "/api" => "workspace",
             "/mcp" => "agent",

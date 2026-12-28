@@ -24,6 +24,7 @@ pub struct Service {
     writer: Mutex<ChildStdin>,
     pending: Mutex<HashMap<u64, Sender>>,
     serial: AtomicU64,
+    revisions: tokio::sync::watch::Sender<u64>,
     pub stopping: AtomicBool,
     pub paths: Paths,
 }
@@ -70,6 +71,7 @@ impl Service {
             writer: Mutex::new(input),
             pending: Mutex::new(HashMap::new()),
             serial: AtomicU64::new(1),
+            revisions: tokio::sync::watch::channel(0).0,
             stopping: AtomicBool::new(false),
             paths,
         });
@@ -82,6 +84,12 @@ impl Service {
                     continue;
                 };
                 match message["event"].as_str() {
+                    Some("revision") => {
+                        if let Some(n)=message["revision"].as_u64(){
+                            reader.revisions.send_replace(n);
+                        }
+                        continue;
+                    }
                     Some("ready") => {
                         started = true;
                         let _ = tx.send(Ok(message));
@@ -108,6 +116,7 @@ impl Service {
                         let p = &message["params"];
                         let value = || p["value"].as_str().ok_or("无效的凭据请求".to_string());
                         let reply = match message["method"].as_str().unwrap_or_default() {
+                            "registeredHost" => crate::registry::dispatch(p),
                             "discoverHost" => crate::agent::discover(p),
                             "initializeStore" => crate::store::initialize(&handler.paths.home),
                             "createLocal" => crate::store::create(&handler.paths.home, p),
@@ -180,6 +189,16 @@ impl Service {
         if let Some((task, _lock)) = self.listener.lock().unwrap().take() {
             task.abort()
         }
+    }
+    pub async fn watch(&self, revision:u64) -> Value {
+        // Subscribe before comparing so a change between snapshot and
+        // subscription or while arming the wait cannot be missed.
+        let mut rx=self.revisions.subscribe();
+        if *rx.borrow_and_update()==revision && !self.stopping.load(Ordering::SeqCst) {
+            let _=tokio::time::timeout(Duration::from_secs(22),rx.changed()).await;
+        }
+        let current=*rx.borrow();
+        json!({"revision":current})
     }
     pub async fn dispatch(&self, method: &str, params: Value) -> Reply {
         struct Pending<'a>(&'a Service, u64);
@@ -385,6 +404,10 @@ mod tests {
             .await;
             let id = &p["id"];
             let state = api(&url, token, "state", json!({"projectId":id})).await;
+            let old = state["watchRevision"].as_u64().unwrap();
+            api(&url,token,"appearance",json!({"key":"theme","value":"dark"})).await;
+            let changed=tokio::time::timeout(Duration::from_secs(3),api(&url,token,"watch",json!({"revision":old}))).await.unwrap();
+            assert!(changed["revision"].as_u64().unwrap()>old);
             let space = &state["spaces"][0]["id"];
             let a=api(&url,token,"addAgent",json!({"projectId":id,"name":"Tester","host":"Other","pluginId":"config","spaceIds":[space]})).await;
             let agent = &a["id"];

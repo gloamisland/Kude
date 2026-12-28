@@ -16,7 +16,7 @@ async function read(path) {
 
 // This is a private handoff between the local driver and its host extension.
 // Never make the descriptor, ticket, raw delivery object or credentials model inputs.
-export function sessionTools({ pluginId, sessionId, notice, signal }) {
+export function sessionTools({ pluginId, sessionId, notice, signal, host = "Other" }) {
   const { file, id, action } = notice
   if (
     typeof file !== 'string' ||
@@ -40,7 +40,7 @@ export function sessionTools({ pluginId, sessionId, notice, signal }) {
       port !== endpoint.port ||
       code + '.json' !== basename(file) ||
       pair.pluginId !== pluginId ||
-      pair.host !== 'Other' ||
+      pair.host !== host ||
       !/^[-\w]{43}$/.test(token)
     )
       throw Error('原会话已变更，请重新接入')

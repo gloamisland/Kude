@@ -71,7 +71,8 @@ export class NativeDirectory {
           ? runtimeDrivers instanceof Map
             ? runtimeDrivers.get(plugin.id)
             : runtimeDrivers[plugin.id]
-          : (adapters[plugin.id] ?? (plugin.builtin ? adapters[plugin.host] : undefined))
+          : (adapters[plugin.id] ??
+            (plugin.builtin && plugin.host !== 'Other' ? adapters[plugin.host] : undefined))
       if (adapter) this.register(plugin, adapter)
     }
     this.salt = randomBytes(32)
@@ -343,6 +344,7 @@ export class AutomaticInbox {
         address,
         revision,
         entry.cwd,
+        entry.companion===true,
         this.directory.revision(address),
         match && r.participationVersion(match),
       ]),
@@ -583,7 +585,8 @@ export class AutomaticInbox {
       for (const { route, a, digest } of staged) {
         const { plugin, revision } = this.directory.resolve(p, a)
         requireValue(plugin.id === route.pluginId && revision === route.revision, changed)
-        const { current: row } = r.pairs.prepare(a, plugin)
+        const activePlugin=plugin.companion && route.entry.companion ? {...plugin,shell:'tools'} : plugin
+        const { current: row } = r.pairs.prepare(a, activePlugin)
         rows.push(row)
         const now = Date.now()
         Object.assign(row, {
@@ -838,6 +841,9 @@ export class AutomaticInbox {
       mentionsEnabled: row.auto.mentionsAfter !== undefined,
       ownMentions: row.auto.ownerAfter !== undefined,
       checking: row.auto.welcome,
+      ...(row.auto.awaitingPermission &&
+        row.auto.batch &&
+        status === 'submitted' && { awaitingPermission: true }),
       received: row.auto.received,
       ...(row.auto.peer && { peer: this.peerView(row.auto.peer) }),
       ...(row.auto.answer && { answer: this.answerView(row.auto.answer) }),
@@ -1369,6 +1375,7 @@ export class AutomaticInbox {
       const state = row.auto
       requireValue(
         state.updatedAt === d.expectedUpdatedAt &&
+          !(state.awaitingPermission && state.status === 'submitted') &&
           ['failed', 'submitted'].includes(state.status) &&
           !state.sending,
         stale,
@@ -1425,12 +1432,25 @@ export class AutomaticInbox {
     const state = row.auto
     const now = Date.now()
     state.nextScan = now + 6000
+    if (entry?.available && row.plugin.companion && Boolean(entry.companion)!==(row.plugin.shell==='tools')){
+      this.status(row,'offline','原会话的扩展状态已改变，请重新接入以确认收信方式。')
+      return
+    }
     if (!entry?.available) {
       this.status(row, 'offline', unavailable)
       return
     }
     const retired = this.retireHandled(row)
+    state.awaitingPermission = entry.awaitingPermission === true
     if (state.batch) {
+      if (state.awaitingPermission && !state.batch.failed) {
+        this.status(
+          row,
+          'submitted',
+          '原会话正在等待权限确认。请在原窗口核对请求，消息会保留，无需重复发送。',
+        )
+        return
+      }
       if (state.batch.failed || now - state.batch.time > 120000)
         this.status(
           row,

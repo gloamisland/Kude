@@ -183,6 +183,15 @@ function welcome({ exchange, direct, recover, own, peers, available, canLaunch }
   }
   if (exchange || (direct?.automatic && peers.some((a) => !a.paused)))
     return ['发起协作', '答复会回到提问的会话或本人。']
+  if (direct && own.length > 1) {
+    const other = own.find((a) => a.id !== direct.id && a.automatic?.awaitingPermission)
+    return [
+      '向会话提问',
+      other
+        ? '请在「' + other.name + '」原窗口核对权限请求。确认连接后，两个会话就能互相提问。'
+        : '可以先向已连接的会话提问。选择另一条会话查看连接状态。',
+    ]
+  }
   if (direct) return ['向会话提问', '答复会发给你。再接入一条会话，就能让它们互相提问。']
   if (own.some(readySession)) return ['会话已连接', '可以核对收发状态，或在原会话中发起协作。']
   if (peers.length) return ['加入协作', '可以直接向同事的会话提问，也可以接入自己的会话。']

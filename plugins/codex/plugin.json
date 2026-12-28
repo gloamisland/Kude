@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "codex",
+  "label": "Codex",
+  "version": "1.0.0",
+  "sessionEnv": "CODEX_THREAD_ID",
+  "shell": "powershell",
+  "openSession": true,
+  "hint": "在原桌面对话中查收，或选用本机终端。"
+}

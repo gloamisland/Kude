@@ -196,6 +196,8 @@ try {
     dir,
     tauri: true,
     desktopPort,
+    sessionRegistry: desktopPort ? (params) => request('registeredHost', params) : undefined,
+    desktopRevision: (revision) => notify({event:'revision',revision}),
     desktopStore: desktopPort ? request : undefined,
     desktopInstance: desktopPort ? process.argv[4] : undefined,
     discoverHost: desktopPort

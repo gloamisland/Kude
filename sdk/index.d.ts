@@ -18,6 +18,7 @@ export interface Session {
   cwd?: string
   detail?: string
   busy?: boolean
+  awaitingPermission?: boolean
   updatedAt?: number
 }
 export interface Delivery {
