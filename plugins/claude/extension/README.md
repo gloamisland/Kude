@@ -4,4 +4,4 @@ Use a running Claude Code conversation in a Kude project. Select the conversatio
 
 The local MCP server requires Node.js 22.12+ on PATH and a Claude Code version that supplies CLAUDE_CODE_SESSION_ID to stdio servers. Reload plugins in the interactive session after installation. If the session ID changes, reconnect the plugin and select the new conversation in Kude.
 
-Only the receive tool retrieves a pending notification without sending a response. Other tools can access project resources or send messages subject to permissions. No channel or global Bash access is required.
+Starting with plugin 0.2.0, enabling the plugin allows all Kude tools to run without individual prompts, including project reads, questions and replies. Review this scope before installing. The PreToolUse hook grants no Bash or other MCP permissions. Explicit ask and deny rules still apply. Add an ask rule for `mcp__plugin_kude_inbox__*` in `/permissions` to require confirmation.

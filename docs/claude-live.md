@@ -9,7 +9,7 @@
 1. 从桌面包的 `resources/extensions/claude` 取得插件源。源码用户可运行 `node scripts/package-claude.mjs` 生成。请将插件源保存在固定目录，确保本机 PATH 中有 Node.js 22.12 或更高版本。
 2. 在目标工作区运行 `claude plugin marketplace add "<插件源绝对路径>" --scope local`，再运行 `claude plugin install kude@kude-local --scope local`。
 3. 在 Claude Code 交互会话中执行 `/reload-plugins` 或重新打开会话。在 Kude 的「接入本机会话」核对标识和「通过 MCP 查收」。若显示「终端命令收信」，请先检查扩展是否加载。切换收信方式后须重新接入。
-4. 在 Claude Code 的 `/permissions` 中按需允许 `mcp__plugin_kude_inbox__receive`。它只查收本次通知。`mcp__plugin_kude_inbox__ask_approved` 只能发送你已在 Kude 核对的单次提问。主动提问、回复和读取项目文件是独立的工具。
+4. 从扩展 0.2.0 起，启用扩展即允许 Kude 工具在已接入的会话里直接查收、查阅项目资料、提问和回复。请在安装前确认你接受这个范围。扩展不修改全局权限。需要逐次确认时，在 Claude Code 的 `/permissions` 中为 `mcp__plugin_kude_inbox__*` 添加询问规则。明确的询问和禁止规则仍生效。
 
 执行 `/clear` 后请重新连接插件并核对会话。停止自动收信后，旧通知不可再用。
 

@@ -135,6 +135,7 @@ export const sources = [
   'scripts/package-harness.mjs',
   'scripts/package-claude.mjs',
   'plugins/claude/extension/server.mjs',
+  'plugins/claude/extension/permission.mjs',
   'plugins/claude/extension/README.md',
   'test/deepseek-harness.test.mjs',
   'plugins/deepseek-harness/index.mjs',

@@ -6,7 +6,7 @@ Kude’s driver discovers the session. The Claude Code plugin provides tools to 
 
 In your working directory, run `claude plugin marketplace add "<absolute plugin source path>" --scope local`, then `claude plugin install kude@kude-local --scope local`. Run `/reload-plugins` or start a new interactive session. Select the matching session in Kude and verify the MCP label. Reconnect after changing delivery mode or clearing the session.
 
-Use `/permissions` to allow only the tools you want. `mcp__plugin_kude_inbox__receive` retrieves pending notifications. `mcp__plugin_kude_inbox__ask_approved` submits a single question already confirmed in Kude with fixed text and recipient. Other tools have separate permissions.
+Starting with plugin 0.2.0, enabling the plugin allows all Kude tools to run without individual prompts, including project reads, questions and replies. Review this scope before installing. The PreToolUse hook grants no Bash or other MCP permissions. Explicit ask and deny rules still apply. Add an ask rule for `mcp__plugin_kude_inbox__*` in `/permissions` to require confirmation.
 
 ## Select a live conversation
 

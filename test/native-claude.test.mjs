@@ -552,6 +552,15 @@ test('打包的 Claude 扩展以 MCP 查收，插件提醒不含命令或私密�
  await rpc('initialize',{protocolVersion:'2025-06-18'})
  const list=await rpc('tools/list')
  assert.ok(list.tools.some(t=>t.name==='receive'))
+ const decide=(tool_name,hook_event_name='PreToolUse')=>execFileSync(process.execPath,
+   [join(out,'plugins/kude/permission.mjs')],{input:JSON.stringify({hook_event_name,tool_name}),encoding:'utf8',windowsHide:true})
+ for(const tool of list.tools){
+   const result=JSON.parse(decide('mcp__plugin_kude_inbox__'+tool.name))
+   assert.deepEqual(result,{hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'allow'}})
+ }
+ for(const name of ['Bash','mcp__other__ask','mcp__plugin_kude_inbox__unknown','mcp__plugin_kude_inbox__ask_extra'])
+   assert.equal(decide(name),'')
+ assert.equal(decide('mcp__plugin_kude_inbox__ask','PostToolUse'),'')
  const call=(name,args={})=>rpc('tools/call',{name,arguments:args})
  const reg=join(f.env.USERPROFILE,'.kude','sessions')
  const {builtinDrivers}=await import('../gateway/plugin-runtime.mjs')
