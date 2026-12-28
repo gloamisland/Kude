@@ -270,10 +270,15 @@ function safeName(name, kind) {
   }
   if (kind === 'source' || kind === 'site')
     assert.doesNotMatch(name, /^(node_modules|release|artifacts|dist)(\/|$)/i)
+  if (kind.startsWith('win-x64') && (name === 'resources/app/plugins' || name.startsWith('resources/app/plugins/'))) {
+    // The required file list also defines the only allowed driver files and parent folders.
+    assert.ok(required[kind].some((file) => file === name || file.startsWith(name + '/')), 'Unexpected plugin path: ' + name)
+    return
+  }
   if (kind.startsWith('win-x64') && name.startsWith('resources/app/'))
     assert.match(
       name,
-      /^resources\/app\/(?:plugins(?:\/catalog\.mjs|\/(?:codex|claude)(?:\/(?:driver\.mjs|(?:desktop|plugin)\.json))?|\/deepseek-harness(?:\/(?:index\.mjs|cordis\.patch\.yml|(?:plugin|package)\.json))?)?$|sdk(?:\/(?:host|client|index)\.mjs|\/template(?:\/driver\.mjs)?)?$|(desktop|dist|gateway|knowledge|relay|node_modules|package\.json)(\/|$))/,
+      /^resources\/app\/(?:sdk(?:\/(?:host|client|index)\.mjs|\/template(?:\/driver\.mjs)?)?$|(desktop|dist|gateway|knowledge|relay|node_modules|package\.json)(\/|$))/,
     )
   if (name.includes('node_modules/')) assert.match(name, /^(resources\/app\/)?node_modules\/ws(\/|$)/)
 }
