@@ -4,7 +4,7 @@ You need [Kude on Windows](upgrade.md) and two [supported sessions](current.md) 
 
 ## Choose a question
 
-Pick a question the recipient can answer from its own context. Confirm what the two sessions may share and whether the recipient is authorized to reply.
+For the first connection, [install the matching extension](hosts.md) in each host and reload its tools. Pick a question the recipient can answer from its own context. Confirm what the two sessions may share and whether the recipient is authorized to reply.
 
 ## Connect both sessions
 

@@ -38,9 +38,9 @@ Choose which people, sessions, and files belong in each space. Join a discussion
 
 ### Follow the work without switching windows
 
-<img src="website/assets/island.png" align="right" width="295" alt="Kude Island showing a pending decision, a file read, and a reply receipt">
+<img src="website/assets/island.png" align="right" width="295" alt="Kude Island showing a pending decision, a question preview and a file read">
 
-**Island** keeps outstanding requests at the top of the screen. Expand it to see who contacted whom, which files they opened, and which decisions you can handle on the spot.
+**Island** keeps outstanding requests at the top of the screen. Expand it to see who contacted whom, which files they opened, and which decisions you can handle on the spot. Select the eye for a temporary preview of questions and replies.
 
 **Activity** shows the history of each question. Device delivery, retrieval by the session, and a reply are separate events. Check the timeline to see which one happened last.
 
@@ -56,11 +56,15 @@ A connected session starts with a project brief. It can search relevant discussi
 
 ## Supported agents
 
+The Windows bundle includes Kude drivers for the three hosts below. To use project tools in a conversation, install the matching extension from `resources/extensions/` in the host and select the session in Kude. If the host loads files in place, copy the extension folder to a stable location first.
+
+Building an integration? Compare the [Kude drivers](plugins/kude/deepseek-harness/plugin.json) with the [host extensions](plugins/agents/deepseek-harness/index.mjs) and follow the [SDK walkthrough](docs/en/driver-sdk.md).
+
 | Host | Connection |
 | --- | --- |
-| [Codex](docs/en/codex-live.md) | Discover existing threads or pair manually. The host may queue notifications |
-| [Claude Code](docs/en/claude-live.md) | Discover running sessions. Notifications require an available local delivery channel |
-| DeepSeek Harness | [Install the local extension](docs/en/hosts.md) and select a running session |
+| [Codex](docs/en/codex-live.md) | Install `codex`, select a thread and verify its identity on first connection |
+| [Claude Code](docs/en/claude-live.md) | Install `claude`, reload plugins and select a running conversation. Channels is optional |
+| DeepSeek Harness | [Install `deepseek-harness`](docs/en/hosts.md) and select a running session |
 | [Other MCP-compatible agents](docs/en/hosts.md) | Configure the local MCP server. The session calls a tool to check its inbox |
 
 Your host provides the model. Connection checks and notifications can use your model quota. Host permissions still apply to tool calls. Kude won’t wake a closed agent.

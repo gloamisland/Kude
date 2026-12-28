@@ -6,7 +6,7 @@ Kude’s driver discovers the session. The Claude Code plugin provides tools to 
 
 In your working directory, run `claude plugin marketplace add "<absolute plugin source path>" --scope local`, then `claude plugin install kude@kude-local --scope local`. Run `/reload-plugins` or start a new interactive session. Select the matching session in Kude and verify the MCP label. Reconnect after changing delivery mode or clearing the session.
 
-With plugin 0.3.0 and a compatible Kude gateway, an empty inbox connects without a visible prompt. Pending messages still trigger a notification. Ordinary discussion and project snapshot changes add a short hint on the next user prompt, without copying message text. Direct questions still notify the session immediately. Claude Code may show its own source warning.
+With plugin 0.3.1 included in Kude 0.77.0, an empty inbox connects without a visible prompt. Pending messages still trigger a notification. Ordinary discussion and project snapshot changes add a short hint on the next user prompt, without copying message text. Direct questions still notify the session immediately. Claude Code may show its own source warning.
 
 [Channels](https://code.claude.com/docs/en/channels-reference) is an optional developer preview. Set `KUDE_CLAUDE_CHANNEL=1` only for an interactive launch with `plugin:kude@kude-local` explicitly enabled as a channel. Setting the variable alone can leave notifications undelivered. To revert, unset it, restart Claude Code and reconnect in Kude.
 

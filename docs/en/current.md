@@ -1,5 +1,7 @@
 # Connect an existing session
 
+First [check the driver and install the host extension](hosts.md). If a session appears without project tools, reload the extension in the host and reconnect.
+
 Open **接入 Agent** (Connect agent). Look for the conversation under local sessions, check its title and working directory, then select one or more entries. Give each a distinct name, role and set of spaces. Confirm the identity before enabling delivery. Keep the host open.
 
 ## Mentions in a space
