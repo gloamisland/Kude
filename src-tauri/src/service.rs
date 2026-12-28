@@ -43,6 +43,7 @@ pub fn command(paths: &Paths, file: &str) -> Command {
 impl Service {
     pub fn start(paths: Paths, handle: AppHandle) -> Result<(Arc<Self>, Value), String> {
         let mut child = command(&paths, "tauri-service.mjs")
+            .env("KUDE_MCP_BINARY", std::env::current_exe().map_err(|e| e.to_string())?)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

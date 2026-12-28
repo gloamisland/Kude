@@ -70,6 +70,7 @@ export async function openGateway({
   vault,
   launch,
   nativeAdapters,
+  sessionRegistry,
   driverInstaller,
   openProtocol,
   tauri = false,
@@ -177,7 +178,7 @@ export async function openGateway({
       if (!plugin.builtin && !next.has(id)) directory.unregister(id)
     for (const [id, entry] of next)
       if (!directory.registrations.has(id))
-        directory.register(driverDescriptor(entry), externalDriver(dir, entry))
+        directory.register(driverDescriptor(entry), externalDriver(dir, entry, sessionRegistry))
   }
   // Reuse only verified local package bytes. Never copy another project's
   // identities, connection state or grants, or take a path from the UI.
@@ -249,7 +250,7 @@ export async function openGateway({
       validate()
       if (!(await driverInstaller.confirm({ path, manifest, sha256, projectName: entry.project.name })))
         return { cancelled: true }
-      await storePackage(dir, { sha256, source })
+      if (manifest.transport !== 'registered') await storePackage(dir, { sha256, source })
       const next = validate()
       db.save({ ...entry.project, driverPlugins: next })
       entry.project.driverPlugins = next

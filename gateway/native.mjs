@@ -447,8 +447,9 @@ export class AutomaticInbox {
       const digest = fingerprint(a.key, route.entry.id)
       a.autoLinked = true
       // Preserve the two legacy proof formats, including the Codex MCP thread pin.
-      if (route.pluginId === 'codex') a.boundThread = { hint: d.hint, fingerprint: digest }
-      else if (route.pluginId === 'claude') a.claudeFingerprint = digest
+      const { identity } = this.directory.resolve(p, a).plugin
+      if (identity === 'thread') a.boundThread = { hint: d.hint, fingerprint: digest }
+      else if (identity === 'peer') a.claudeFingerprint = digest
       else a.nativeFingerprint = digest
       return { route, a, digest }
     })
@@ -599,7 +600,7 @@ export class AutomaticInbox {
             automatic: true,
             reachable: true,
             inboxReady: false,
-            codexClient: plugin.id === 'codex',
+            codexClient: plugin.identity === 'thread',
             inUse: 0,
           },
           auto: {

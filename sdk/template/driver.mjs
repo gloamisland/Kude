@@ -52,9 +52,9 @@ function exchange(pluginId, record, text, signal) {
   })
 }
 
-export default function activate({ plugin, defineDriver }) {
+export default function activate({ plugin, defineDriver, registry = root }) {
   if (!/^[a-z][a-z0-9-]{1,39}$/.test(plugin.id)) throw Error('无效的插件标识')
-  const dir = join(root, plugin.id)
+  const dir = join(registry, plugin.id)
   const records = new WeakMap()
   async function read(name) {
     const path = join(dir, name)

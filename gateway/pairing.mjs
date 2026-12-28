@@ -218,7 +218,7 @@ export class Pairings {
         !row.approved,
       invalid,
     )
-    const codex = row.plugin.id === 'codex'
+    const codex = row.plugin.identity === 'thread'
     if (codex) {
       requireValue(!a.boundThread || a.boundThread.fingerprint === row.fingerprint, '与原 Codex 线程不符')
       if (!a.boundThread) {
@@ -283,9 +283,7 @@ export class Pairings {
       row.fingerprint = fingerprint
       row.proof = proof
       row.hint = source.slice(-8)
-      row.push = (row.plugin.id === 'codex' ? ['queue', 'loaded'] : ['pipe']).includes(data.push)
-        ? data.push
-        : null
+      row.push = row.plugin.pushModes?.includes(data.push) ? data.push : null
       r.changes.notify()
       return {
         hint: row.hint,
@@ -433,7 +431,7 @@ export class Pairings {
           a,
           lease,
           {
-            mode: a.host === 'Codex' ? 'codex' : 'claude',
+            mode: row.plugin.noticeMode,
             threadHint: row.hint,
             supportsWindow: false,
             supportsAnswer: true,

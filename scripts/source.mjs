@@ -60,6 +60,7 @@ export const sources = [
   'src-tauri/island/island.js',
   'src-tauri/island/status.js',
   'src-tauri/src/main.rs',
+  'src-tauri/src/mcp.rs',
   'src-tauri/src/runtime.rs',
   'src-tauri/src/service.rs',
   'src-tauri/src/window.rs',

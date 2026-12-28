@@ -2,6 +2,7 @@
 #[cfg(feature = "online-updates")]
 mod channel;
 mod island;
+mod mcp;
 mod native;
 mod runtime;
 mod service;
@@ -464,6 +465,14 @@ fn smoke() -> bool {
     env::var_os("TANDEM_HOME").is_some() && env::var("TANDEM_SMOKE").as_deref() == Ok("1")
 }
 fn main() {
+    let mut args = env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("--mcp-stdio")) {
+        let Some(path) = args.next() else { std::process::exit(2) };
+        if args.next().is_some() || mcp::run(std::path::Path::new(&path)).is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Err(e) = run() {
         native::error(&e);
         std::process::exit(1)

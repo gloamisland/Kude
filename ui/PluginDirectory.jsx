@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react'
-import { pluginForAgent, validateManifest } from '../gateway/plugins.mjs'
+import { connectionOptions, pluginForAgent, validateManifest } from '../gateway/plugins.mjs'
 import { Field, Modal, useApp } from './kit'
 import { useDesktop } from './DesktopControls'
 import './plugins.css'
@@ -167,10 +167,14 @@ function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
   const fixed = id === 'config'
   const reason = fixed ? '通用 MCP 配置始终可用' : linked ? '已有关联的本机身份，请先在项目 Agent 中核对' : ''
   const locked = busy || !!offline
-  const desktop = has('desktop') && (builtin ? desktopPlugins.includes(id) : canInstallDrivers)
+  const { desktop, terminal, discover, notify, extension } = connectionOptions(plugin, {
+    desktopPlugins,
+    canLaunch,
+    canInstallDrivers,
+  })
+  const registered = plugin.transport === 'registered'
   const localDriver = !builtin && plugin.driver
-  const terminal = canLaunch && has('terminal')
-  const mode = has('discover') ? '勾选会话' : has('session') ? '会话扩展' : 'MCP 配置'
+  const mode = discover ? '勾选会话' : extension ? '会话扩展' : 'MCP 配置'
   return (
     <section ref={row} className="pluginItem" data-enabled={enabled}>
       <div className="pluginGrid">
@@ -187,7 +191,7 @@ function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
           <ChevronRight size={14} />
           <span>
             <bdi>{label}</bdi>
-            {!builtin && <small>{plugin.driver ? '本机驱动' : '本人添加'}</small>}
+            {!builtin && <small>{registered ? '会话登记' : plugin.driver ? '本机驱动' : '本人添加'}</small>}
             {!!linked && <small>{linked} 个身份使用中</small>}
           </span>
         </button>
@@ -195,7 +199,7 @@ function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
         <span data-col="新建入口">
           {desktop && terminal ? '桌面端 / 终端' : desktop ? '桌面端' : terminal ? '终端' : '在原应用新建'}
         </span>
-        <span data-col="消息">{has('notify') ? '可自动收信' : '按需查收'}</span>
+        <span data-col="消息">{notify ? '可自动收信' : '按需查收'}</span>
         <div className="pluginToggle">
           {fixed ? (
             <small title={reason}>常开</small>
@@ -219,9 +223,11 @@ function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
       {expanded && (
         <div className="pluginDetail" id={'plugin-' + id}>
           <p>
-            {localDriver
-              ? '请在原应用里打开会话，再从这里查找并勾选。确认接入后，驱动才能向该会话投递协作提醒。'
-              : hint}
+            {registered
+              ? '在原应用中打开会话。登记后即可勾选接入，关闭会话后停止收信。'
+              : localDriver
+                ? '请在原应用里打开会话，再从这里查找并勾选。确认接入后，驱动才能向该会话投递协作提醒。'
+                : hint}
           </p>
           {!builtin && (
             <small>
@@ -237,11 +243,15 @@ function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
               }}
             >
               <summary>查看安装的驱动信息</summary>
-              <p>本机代码以你的系统账号运行，可以读写文件、访问网络。</p>
+              <p>
+                {registered
+                  ? '使用 Kude 内置连接器，不加载外部驱动代码。'
+                  : '本机代码以你的系统账号运行，可以读写文件、访问网络。'}
+              </p>
               <p>
                 版本 {plugin.version} · {plugin.shell} · {plugin.sessionEnv}
               </p>
-              <p>driver.mjs · SHA-256</p>
+              <p>{registered ? '插件声明' : 'driver.mjs'} · SHA-256</p>
               <code>{plugin.sha256}</code>
             </details>
           )}
@@ -421,7 +431,7 @@ export function PluginDirectory() {
           <p>
             配置插件只生成连接参数。
             {canInstallDrivers &&
-              '安装本机驱动时请选择 plugin.json，先核实同目录的 driver.mjs。驱动会以你的系统账号运行代码。'}
+              '安装时选择 plugin.json。已登记的会话使用内置连接器。自定义驱动会以你的系统账号运行，请先核实 driver.mjs。'}
           </p>
         </div>
       </div>

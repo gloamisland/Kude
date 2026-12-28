@@ -30,6 +30,7 @@ async function fixture(t, dir, delegate) {
       CLAUDE_CONFIG_DIR: join(dir, 'cc'),
       CODEX_HOME: join(dir, 'cx'),
       TANDEM_NODE: 'untrusted-node',
+      KUDE_MCP_BINARY: process.env.KUDE_TEST_BRIDGE || '',
     },
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'ignore'],
@@ -231,8 +232,14 @@ test(
     })
     assert.equal(protectedValues.size, 1)
     const server = JSON.parse((await first.call('binding', { projectId, id })).config).mcpServers.kude
-    assert.equal(server.command, process.execPath.replaceAll('\\', '/'))
-    assert.ok((await readFile(server.args[0], 'utf8')).includes('node:'))
+    if (process.env.KUDE_TEST_BRIDGE) {
+      assert.equal(resolve(server.command), resolve(process.env.KUDE_TEST_BRIDGE))
+      assert.equal(server.args[0], '--mcp-stdio')
+      assert.equal(server.args.length, 2)
+    } else {
+      assert.equal(server.command, process.execPath.replaceAll('\\', '/'))
+      assert.ok((await readFile(server.args[0], 'utf8')).includes('node:'))
+    }
     assert.equal(await first.control('blocker'), '')
     assert.equal(await first.control('shutdown', { update: true }), '')
     assert.equal(await first.finished, 0)

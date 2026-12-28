@@ -4,9 +4,27 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { plugins, catalog, pluginForAgent, validateManifest } from '../gateway/plugins.mjs'
+import { plugins, catalog, pluginForAgent, validateManifest, connectionOptions } from '../gateway/plugins.mjs'
 import { openGateway } from '../gateway/index.mjs'
 const manifest = { schemaVersion: 1, id: 'editor-demo', label: '编辑器', format: 'config' }
+
+test('插件目录与新建会话只展示当前设备可用的启动方式', () => {
+  const desktop = plugins.find((p) => p.id === 'codex')
+  assert.equal(connectionOptions(desktop).desktop, false)
+  assert.equal(connectionOptions(desktop, { desktopPlugins: [desktop.id] }).desktop, true)
+  assert.equal(connectionOptions(desktop, { canInstallDrivers: true }).desktop, false)
+  assert.equal(connectionOptions(desktop).terminal, false)
+  assert.equal(connectionOptions(desktop, { canLaunch: true }).terminal, true)
+  const imported = catalog([manifest]).at(-1)
+  assert.deepEqual(connectionOptions(imported, { canLaunch: true, canInstallDrivers: true }), {
+    configure: true,
+    notify: false,
+    discover: false,
+    extension: false,
+    terminal: false,
+    desktop: false,
+  })
+})
 
 test('one catalog distinguishes executable drivers, session extensions and configuration profiles', () => {
   assert.ok(Object.isFrozen(plugins))

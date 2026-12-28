@@ -68,8 +68,16 @@ export function validateDriverManifest(m) {
           'shell',
           'format',
           'openSession',
+          'transport',
         ].includes(k),
     ) ||
+    (m.transport !== undefined &&
+      (m.transport !== 'registered' ||
+        m.shell !== 'tools' ||
+        m.openSession ||
+        (m.sessionEnv !== undefined &&
+          (typeof m.id !== 'string' ||
+            m.sessionEnv !== m.id.toUpperCase().replaceAll('-', '_') + '_SESSION_ID')))) ||
     !simple(m.version, 32) ||
     !/^\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?$/.test(m.version) ||
     (m.openSession !== undefined && typeof m.openSession !== 'boolean') ||
@@ -94,6 +102,7 @@ export function validateDriverManifest(m) {
     version: m.version,
     sessionEnv,
     shell: m.shell,
+    ...(m.transport && { transport: m.transport }),
     ...(m.openSession && { openSession: true }),
     format: m.format || 'config',
     ...(m.hint && { hint: m.hint.trim() }),

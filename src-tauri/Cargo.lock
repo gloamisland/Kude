@@ -1841,6 +1841,8 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-updater",
  "tempfile",
+ "tokio",
+ "uuid",
  "webview2-com",
  "windows",
  "winreg",

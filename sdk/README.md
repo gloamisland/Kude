@@ -2,6 +2,18 @@
 
 让本机已有的会话出现在「发现本机会话」里，接收新的项目消息，按需读取资料，或在自己的应用里开始新对话。使用 Node.js 24 或更新版本。SDK 提供 TypeScript 类型，运行时不需要安装第三方依赖。
 
+## 只分发一份声明
+
+如果宿主已经通过 `exposeSession` 登记会话并能处理结构化通知，在源码构建的新版客户端中可以使用内置连接器。每个会话仍需单独选中并确认接入。旧版客户端请使用下方的自定义驱动方式。
+
+```sh
+node sdk/cli.mjs init editor-bridge editor-bridge "编辑器助手" --registered
+node sdk/cli.mjs check editor-bridge
+node sdk/cli.mjs pack editor-bridge editor-release
+```
+
+在「Agent 插件 → 安装本机驱动」中选择输出目录的 `plugin.json`。这种模式只使用 SDK 默认的登记目录和会话变量，要求 `shell: "tools"`，不支持新建会话。Kude 不执行插件目录中的代码，摘要对应规范化的声明。宿主侧仍需按下文实现登记和关闭。需要自行查找会话或新建窗口时，请使用自定义驱动。
+
 ## 跑通第一个宿主
 
 从源码根目录执行以下命令。独立使用时，先在宿主扩展目录运行 `npm install ./kude-driver-sdk-1.0.0.tgz`，把下文的 `node sdk/cli.mjs` 换成 `npx --no-install workspace-driver`，把示例的导入路径换成 `@kude/driver-sdk/host`。

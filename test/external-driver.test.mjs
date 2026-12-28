@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile, readFile, mkdir, appendFile } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, writeFile, readFile, mkdir, appendFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFile } from 'node:child_process'
@@ -47,6 +47,7 @@ async function fixture(t) {
   const options = {
     dir,
     nativeAdapters: {},
+    sessionRegistry: join(dir, 'sessions'),
     driverInstaller: {
       confirmOpen: async () => consent,
       choose: async () => path,
@@ -191,22 +192,25 @@ test('only a confirmed, enabled and capable driver may open its own application'
   await assert.rejects(create(), /不能新建/)
   assert.equal(await readFile(marker, 'utf8'), 'ok')
 })
-for (const shell of ['tools', 'powershell'])
+for (const shell of ['tools', 'powershell', 'registered'])
   test('SDK CLI template delivers to the exact local host via ' + shell, async (t) => {
     const f = await fixture(t),
       dir = join(f.dir, 'generated'),
       root = join(f.dir, 'sessions')
     const cli = (...args) =>
       exec(process.execPath, [resolve('sdk/cli.mjs'), ...args], { windowsHide: true, timeout: 9000 })
-    await cli('init', dir, manifest.id, manifest.label)
-    const file = join(dir, 'driver.mjs')
-    const src = await readFile(file, 'utf8')
-    const customized = src.replace("join(homedir(), '.kude', 'sessions')", JSON.stringify(root))
-    assert.notEqual(customized, src)
-    await writeFile(file, customized)
-    if (shell !== 'tools') {
-      const path = join(dir, 'plugin.json')
-      await writeFile(path, JSON.stringify({ ...JSON.parse(await readFile(path, 'utf8')), shell }))
+    const registered = shell === 'registered'
+    await cli('init', dir, manifest.id, manifest.label, ...(registered ? ['--registered'] : []))
+    if (!registered) {
+      const file = join(dir, 'driver.mjs')
+      const src = await readFile(file, 'utf8')
+      const customized = src.replace("join(homedir(), '.kude', 'sessions')", JSON.stringify(root))
+      assert.notEqual(customized, src)
+      await writeFile(file, customized)
+      if (shell !== 'tools') {
+        const path = join(dir, 'plugin.json')
+        await writeFile(path, JSON.stringify({ ...JSON.parse(await readFile(path, 'utf8')), shell }))
+      }
     }
     await cli('check', dir)
     await assert.rejects(cli('probe', dir), /--trust/)
@@ -221,20 +225,28 @@ for (const shell of ['tools', 'powershell'])
       },
     })
     t.after(() => host.close())
-    assert.match((await cli('probe', dir, '--trust')).stdout, /可用 1/)
+    if (!registered) assert.match((await cli('probe', dir, '--trust')).stdout, /可用 1/)
     const packed = join(f.dir, 'bundle')
     await cli('pack', dir, packed)
-    for (const filename of ['plugin.json', 'driver.mjs'])
+    if (registered) {
+      assert.deepEqual(await readdir(packed), ['plugin.json'])
+      await writeFile(join(f.src, 'driver.mjs'), 'throw Error("must not load neighboring code")')
+    }
+    for (const filename of registered ? ['plugin.json'] : ['plugin.json', 'driver.mjs'])
       await writeFile(join(f.src, filename), await readFile(join(packed, filename)))
     f.allow()
     await f.act('installDriver')
+    if (registered) {
+      await f.restart()
+      assert.deepEqual((await f.other()).sessions, [])
+    }
     const [row] = (await f.scan()).sessions
     assert.equal(row.title, 'A live session')
     const {
       ids: [agentId],
     } = await f.act('bindSessions', { spaceId: f.spaceId, items: [{ key: row.key, name: '注册会话' }] })
     for (let i = 0; i < 120 && !messages.length; i++) await wait(100)
-    if (shell === 'tools') {
+    if (registered || shell === 'tools') {
       const { tools, text } = messages[0]
       assert.equal(tools.action, 'receive')
       assert.doesNotMatch(text, /pairings|\.json|receive|ticket|PowerShell|Bash/)

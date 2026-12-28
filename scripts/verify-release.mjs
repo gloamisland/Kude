@@ -37,6 +37,7 @@ const required = {
     'resources/app/gateway/pi.js',
     'resources/app/gateway/plugins.mjs',
     'resources/app/sdk/index.mjs',
+    'resources/app/sdk/template/driver.mjs',
     'resources/app/gateway/driver-sdk.mjs',
     'resources/app/gateway/plugin-runtime.mjs',
     'resources/app/gateway/plugin-worker.mjs',
@@ -141,6 +142,7 @@ const required = {
     'ui/main.jsx',
     'src-tauri/Cargo.lock',
     'src-tauri/src/main.rs',
+    'src-tauri/src/mcp.rs',
     'src-tauri/src/update.rs',
     'src-tauri/tauri.conf.json',
     'docs/desktop.md',
@@ -229,7 +231,7 @@ function safeName(name, kind) {
   if (kind.startsWith('win-x64') && name.startsWith('resources/app/'))
     assert.match(
       name,
-      /^resources\/app\/(?:sdk(?:\/index\.mjs)?$|(desktop|dist|gateway|knowledge|relay|node_modules|package\.json)(\/|$))/,
+      /^resources\/app\/(?:sdk(?:\/index\.mjs|\/template(?:\/driver\.mjs)?)?$|(desktop|dist|gateway|knowledge|relay|node_modules|package\.json)(\/|$))/,
     )
   if (name.includes('node_modules/')) assert.match(name, /^(resources\/app\/)?node_modules\/ws(\/|$)/)
 }
@@ -412,6 +414,7 @@ try {
       'package-lock.json',
       'gateway',
       'sdk/index.mjs',
+      'sdk/template/driver.mjs',
       'knowledge',
       'relay',
       'scripts/mcp-client.mjs',

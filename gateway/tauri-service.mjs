@@ -3,6 +3,7 @@
 import { createInterface } from 'node:readline'
 import { isAbsolute } from 'node:path'
 import { createLauncher } from '../desktop/launcher.mjs'
+import { useDesktopBridge } from './binding.mjs'
 import { openGateway } from './index.mjs'
 import { plugins } from './plugins.mjs'
 import { migrateLegacy } from './legacy-vault.mjs'
@@ -10,6 +11,8 @@ import { migrateLegacy } from './legacy-vault.mjs'
 const dir = process.env.TANDEM_HOME
 if (!dir || !isAbsolute(dir) || process.stdin.isTTY || process.stdout.isTTY) process.exit(1)
 delete process.env.TANDEM_NODE
+if (isAbsolute(process.env.KUDE_MCP_BINARY || '')) useDesktopBridge(process.env.KUDE_MCP_BINARY)
+delete process.env.KUDE_MCP_BINARY
 const local = createInterface({ input: process.stdin, crlfDelay: Infinity, terminal: false })
 const pending = new Map()
 let serial = 0,
@@ -68,8 +71,8 @@ const launch = createLauncher({
 })
 const driverInstaller = {
   choose: () => pick('chooseDriver'),
-  confirm: ({ path, manifest: { label, version }, sha256, projectName }) =>
-    yes('confirmDriver', { path, label, version, sha256, projectName }),
+  confirm: ({ path, manifest: { label, version, transport }, sha256, projectName }) =>
+    yes('confirmDriver', { path, label, version, sha256, projectName, transport }),
   confirmOpen: (label) => yes('confirmOpen', { label }),
 }
 function stopRequests() {

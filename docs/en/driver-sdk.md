@@ -2,6 +2,10 @@
 
 Use Node.js 24 or newer. The SDK includes TypeScript types. Use a configuration plugin for MCP settings alone. Use a driver when the host can expose real session identities and receive notices.
 
+## Connect registered sessions
+
+If your host already uses `exposeSession` with the default registry and structured notices, source builds can use the built-in connector. Add `--registered` to the init command below. The package contains only `plugin.json`. Select it in **Agent 插件 → 安装本机驱动**. Kude ignores neighboring code and shows a digest of the normalized manifest. Each live session still requires explicit selection. Use the custom driver below for older clients, custom discovery or opening new sessions.
+
 ## Create a driver
 
 From the source root run

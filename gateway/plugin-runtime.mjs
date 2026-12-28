@@ -51,14 +51,24 @@ async function bounded(path, size) {
 export async function readPackage(path) {
   if (basename(path) !== 'plugin.json') throw Error('请选择插件目录里的 plugin.json')
   const manifest = validateDriverManifest(JSON.parse(await bounded(path, 16384)))
+  // Registered hosts use only the shipped adapter. Never inspect or load neighboring code.
+  if (manifest.transport === 'registered') return registeredPackage(manifest)
   const source = await bounded(join(dirname(path), 'driver.mjs'), 1024 * 1024)
   return { manifest, source, sha256: hash(source) }
+}
+function registeredPackage(manifest) {
+  return { manifest, sha256: hash(JSON.stringify(manifest)), path: 'Kude · ' + manifest.id }
 }
 const location = (dir, digest) => {
   if (!/^[0-9a-f]{64}$/.test(digest)) throw Error('插件摘要无效')
   return join(dir, 'drivers', digest + '.mjs')
 }
 export async function readInstalledDriver(dir, record) {
+  if (record.manifest.transport === 'registered') {
+    const item = registeredPackage(validateDriverManifest(record.manifest))
+    if (item.sha256 !== record.sha256) throw Error('会话登记声明已改变')
+    return item
+  }
   const path = location(dir, record.sha256)
   const source = await bounded(path, 1024 * 1024)
   if (hash(source) !== record.sha256) throw Error('本机驱动已改变，请重新安装')
@@ -75,7 +85,22 @@ export async function storePackage(dir, { source, sha256 }) {
   if (hash(await bounded(file, 1024 * 1024)) !== sha256) throw Error('本机驱动已改变，未加载')
 }
 const runner = fileURLToPath(new URL('./plugin-worker.mjs', import.meta.url))
-export function externalDriver(dir, record) {
+export function externalDriver(dir, record, registry) {
+  if (record.manifest.transport === 'registered') {
+    let adapter
+    const load = () =>
+      (adapter ??= readInstalledDriver(dir, record).then(async ({ manifest }) =>
+        (await import('../sdk/template/driver.mjs')).default({ plugin: manifest, defineDriver, registry }),
+      ))
+    return defineDriver({
+      async discover(options) {
+        return (await load()).discover(options)
+      },
+      async deliver(...args) {
+        return (await load()).deliver(...args)
+      },
+    })
+  }
   let child,
     starting,
     epoch = 0,

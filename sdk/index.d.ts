@@ -4,6 +4,7 @@ export interface DriverManifest {
   id: string
   label: string
   version: string
+  transport?: 'registered'
   openSession?: boolean
   sessionEnv?: string
   shell: 'bash' | 'powershell' | 'tools'

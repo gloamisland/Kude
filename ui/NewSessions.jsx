@@ -11,7 +11,7 @@ import {
   stepButtons,
   useApp,
 } from './kit'
-import { plugins as allPlugins } from '../gateway/plugins.mjs'
+import { plugins as allPlugins, connectionOptions } from '../gateway/plugins.mjs'
 import { useDesktop } from './DesktopControls'
 import { SpacePicker } from './SpacePicker'
 
@@ -45,16 +45,14 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
   const [working, setWorking] = useState(null)
   const locked = busy || !!working
   const started = drafts.some((row) => row.id)
-  const discoverable = plugins.filter((item) => item.capabilities.includes('discover'))
-  const terminals = plugins.filter((item) => item.capabilities.includes('terminal'))
-  const manualHosts = plugins.filter(
-    (item) =>
-      item.host === 'Other' && (item.capabilities.includes('session') || item.capabilities.includes('mcp')),
-  )
   const { desktopPlugins } = useDesktop()
-  const desktops = discoverable.filter(
-    (item) => item.openSession && (item.builtin ? desktopPlugins.includes(item.id) : canInstallDrivers),
+  const options = (item) => connectionOptions(item, { desktopPlugins, canInstallDrivers, canLaunch })
+  const discoverable = plugins.filter((item) => options(item).discover)
+  const terminals = plugins.filter((item) => options(item).terminal)
+  const manualHosts = plugins.filter(
+    (item) => !options(item).discover && (options(item).extension || options(item).configure),
   )
+  const desktops = discoverable.filter((item) => options(item).desktop)
   const canOpenChat = desktops.length > 0
   const [terminal, setTerminal] = useState(started)
   const [opening, setOpening] = useState(null)

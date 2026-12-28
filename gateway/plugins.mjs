@@ -19,6 +19,9 @@ const builtins = [
     host: 'Codex',
     driver: 'codex',
     module: './native-codex.mjs',
+    identity: 'thread',
+    pushModes: ['queue', 'loaded'],
+    noticeMode: 'codex',
     version: '1.0.0',
     sessionEnv: 'CODEX_THREAD_ID',
     shell: 'powershell',
@@ -39,6 +42,9 @@ const builtins = [
     host: 'Claude Code',
     driver: 'claude',
     module: './native-claude.mjs',
+    identity: 'peer',
+    pushModes: ['pipe'],
+    noticeMode: 'claude',
     version: '1.0.0',
     sessionEnv: 'CLAUDE_CODE_SESSION_ID',
     shell: 'bash',
@@ -90,6 +96,25 @@ const builtins = [
   },
 ]
 export const plugins = freeze(builtins.map((plugin) => definePlugin({ builtin: true, ...plugin })))
+// The renderer and the new-session picker must agree on what this device
+// can actually launch. A manifest alone does not grant execution rights.
+export function connectionOptions(
+  plugin,
+  { desktopPlugins = [], canLaunch = false, canInstallDrivers = false } = {},
+) {
+  const has = (flag) => plugin.capabilities.includes(flag)
+  return {
+    discover: has('discover'),
+    notify: has('notify'),
+    extension: has('session'),
+    configure: has('mcp'),
+    terminal: !!canLaunch && has('terminal'),
+    desktop:
+      !!plugin.openSession &&
+      has('desktop') &&
+      (plugin.builtin ? desktopPlugins.includes(plugin.id) : !!canInstallDrivers),
+  }
+}
 export const pluginById = (id, available = plugins) => available.find((p) => p.id === id)
 export const pluginForAgent = (a, available = plugins) => {
   if (!a) return
@@ -175,14 +200,16 @@ export function catalog(manifests = [], drivers = []) {
     )
       throw Error('插件标识或名称已存在')
     const base = pluginById(manifest.format)
-    all.push({
-      ...manifest,
-      builtin: false,
-      host: 'Other',
-      capabilities: ['mcp'],
-      hint: manifest.hint || base.hint,
-      render: base.render,
-    })
+    all.push(
+      definePlugin({
+        ...manifest,
+        builtin: false,
+        host: 'Other',
+        capabilities: ['mcp'],
+        hint: manifest.hint || base.hint,
+        render: base.render,
+      }),
+    )
   }
   return freeze(all)
 }
