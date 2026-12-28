@@ -15,10 +15,10 @@ class SetupTests {
         try { action(); } catch(IOException){return;}
         throw new Exception("Unsafe installation accepted");
     }
-    static Setup New(string id) {
+    static Setup New(string id,string source=null) {
         var root=Path.Combine(sandbox,id);
         foreach(var name in new[]{"local","home","desktop","menu"})Directory.CreateDirectory(Path.Combine(root,name));
-        return new Setup(AppDomain.CurrentDomain.BaseDirectory,Path.Combine(root,"local"),Path.Combine(root,"home"),
+        return new Setup(source??AppDomain.CurrentDomain.BaseDirectory,Path.Combine(root,"local"),Path.Combine(root,"home"),
             Path.Combine(root,"desktop"),Path.Combine(root,"menu"),null);
     }
     static void Snapshot(Window window,string path) {
@@ -35,7 +35,7 @@ class SetupTests {
         enc.Frames.Add(BitmapFrame.Create(image));
         using(var output=File.Create(path))enc.Save(output);
     }
-    static void Dialog(Setup setup,string initial,string selection) {
+    static void Dialog(Setup setup,string initial,string selection,string rejectFirst=null) {
         var w=setup.CreateWindow();
         Check(w.Icon!=null,"Missing app icon");
         w.Opacity=0;
@@ -45,13 +45,20 @@ class SetupTests {
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
         timer.Tick+=delegate {
             var problem=(TextBlock)w.FindName("Problem");
-            if(problem.IsVisible){error=problem.Text;w.Close();}
+            if(problem.IsVisible && rejectFirst!=null) {
+                Check(setup.LastInstallError!=null,"Missing failure");
+                rejectFirst=null;
+                var field=(TextBox)w.FindName("Destination");
+                field.Text=selection;
+                Check(!problem.IsVisible,"Error persisted after changing location");
+                ((Button)w.FindName("Confirm")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            } else if(problem.IsVisible){error=problem.Text;w.Close();}
         };
         w.ContentRendered+=delegate {
             var field=(TextBox)w.FindName("Destination");
             Check(String.Equals(Path.GetFullPath(field.Text),Path.GetFullPath(initial),StringComparison.OrdinalIgnoreCase),"Wrong remembered location");
             if(selection==null){ w.Close();return; }
-            field.Text=selection;
+            field.Text=rejectFirst??selection;
             Check(w.FindName("MoveData")==null && w.FindName("DataPath")==null,"Unexpected data controls");
             var button=(Button)w.FindName("Confirm");
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -59,6 +66,7 @@ class SetupTests {
         timer.Start();
         bool? result=w.ShowDialog();
         timer.Stop();
+        Check(rejectFirst==null,"Expected the first selection to fail");
         if(setup.LastInstallError!=null)throw new Exception(setup.LastInstallError.ToString());
         Check(error==null && (result==true)==(selection!=null),error??"Incorrect dialog outcome");
     }
@@ -114,7 +122,35 @@ class SetupTests {
         Check(File.ReadAllText(payload)=="persist","Update touched profile");
         Reject(()=>New("new").Update(root));
         Reject(()=>New("new").Install(sandbox));
-        Reject(()=>New("new").Install(AppDomain.CurrentDomain.BaseDirectory));
+        var download=AppDomain.CurrentDomain.BaseDirectory;
+        if(typeof(Setup).Assembly.GetManifestResourceInfo("payload.zip")!=null) {
+            var installer=typeof(Setup).Assembly.Location;
+            string adjacent=Path.Combine(download,"Other");
+            New("child").Install(adjacent);
+            Check(File.Exists(Path.Combine(adjacent,version,"Kude.exe")),"Child installation failed");
+            // Run the same installer in a folder containing only its own file.
+            var own=Path.Combine(sandbox,"Software","Kude");
+            Directory.CreateDirectory(own);
+            var original=Path.Combine(own,Path.GetFileName(installer));
+            File.Copy(installer,original);
+            var same=New("same",own);
+            var blocked=Path.Combine(sandbox,"Software","Blocked");
+            Directory.CreateDirectory(blocked);
+            var acl=Directory.GetAccessControl(blocked);
+            var denied=Directory.GetAccessControl(blocked);
+            denied.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(
+                System.Security.Principal.WindowsIdentity.GetCurrent().User,
+                System.Security.AccessControl.FileSystemRights.CreateDirectories,
+                System.Security.AccessControl.AccessControlType.Deny));
+            Directory.SetAccessControl(blocked,denied);
+            try {
+                Dialog(same,Path.Combine(sandbox,"same","local","Programs","Kude"),own,blocked);
+                Check(!File.Exists(Path.Combine(blocked,"installed.json")),"Unexpected blocked install");
+            } finally { Directory.SetAccessControl(blocked,acl); }
+            New("same",own).Update(own);
+            New("same",own).RemoveInstalledFiles();
+            Check(File.Exists(original) && Directory.Exists(Path.Combine(own,"data")),"Uninstall removed the download or data");
+        } else Reject(()=>New("new").Install(download));
         Reject(()=>New("new").Install(@"..\bad"));
         var installed=Path.Combine(selected,version,"Kude.exe");
         var receipt=Path.Combine(selected,version,"kude-install.json");

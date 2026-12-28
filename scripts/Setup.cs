@@ -142,6 +142,34 @@ public sealed class Setup {
             return Json.Deserialize<Dictionary<string,string>>(reader.ReadToEnd());
     }
 
+    static bool Standalone { get { return App.GetManifestResourceInfo("payload.zip")!=null; } }
+
+    bool Available(string root) {
+        foreach(string item in Directory.EnumerateFileSystemEntries(root)) {
+            if(Standalone && Same(root,source) && File.Exists(item) &&
+                Same(item,Path.Combine(source,Path.GetFileName(App.Location))))continue;
+            // An interrupted setup may have left a staging folder. Never reuse or remove it.
+            if(Directory.Exists(item) && Regex.IsMatch(Path.GetFileName(item),@"^\.install-[0-9a-f]{32}$"))continue;
+            return false;
+        }
+        return true;
+    }
+
+    static void CommitFolder(string staging,string target) {
+        for(int attempt=0;;attempt++) {
+            try { Directory.Move(staging,target);return; }
+            catch(Exception ex) {
+                int code=ex.HResult&65535;
+                if(!(ex is IOException || ex is UnauthorizedAccessException) ||
+                    (code!=5 && code!=32 && code!=33))throw;
+                if(attempt==5 || Directory.Exists(target))
+                    throw new IOException(T("无法将临时文件夹重命名为 "+target+"。请关闭占用该目录的程序后重试，或选择有修改权限的目录。",
+                        "Cannot rename the temporary folder to "+target+". Close apps using it and retry, or choose a folder you can modify."),ex);
+                System.Threading.Thread.Sleep(100<<attempt);
+            }
+        }
+    }
+
     void CopyVersion(string root,string target) {
         bool exists=Directory.Exists(target);
         string staging=exists?target:Path.Combine(root,".install-"+Guid.NewGuid().ToString("N"));
@@ -152,7 +180,9 @@ public sealed class Setup {
         using(var archive=payload==null?null:new ZipArchive(payload,ZipArchiveMode.Read)){
             var prefix="Kude-"+VersionText+"-win-x64"+(lite?"-lite":"")+"/";
             if(archive==null)files.Add("KudeSetup.exe",Digest(Path.Combine(source,"KudeSetup.exe")));
+            bool created=false;
             try {
+                if(!exists){Directory.CreateDirectory(staging);created=true;}
                 foreach(var entry in files) {
                     string path=Path.Combine(staging,entry.Key);
                     if(!exists){
@@ -172,10 +202,15 @@ public sealed class Setup {
                 }
                 if(!exists) {
                     Record(Path.Combine(staging,"kude-install.json"),files);
-                    Directory.Move(staging,target);
+                    CommitFolder(staging,target);
+                    created=false;
                 }
             } finally {
-                if(!exists && Directory.Exists(staging))Directory.Delete(staging,true);
+                // Preserve the original failure if a scanner still holds an extracted file.
+                if(created) {
+                    try { Plain(staging); Directory.Delete(staging,true); }
+                    catch(IOException) {} catch(UnauthorizedAccessException) {}
+                }
             }
         }
     }
@@ -196,14 +231,18 @@ public sealed class Setup {
             throw new IOException(T("请输入完整的本地文件夹路径。","Enter a full local folder path."));
         var root=Full(path);
         var drive=new DriveInfo(root.Substring(0,1));
-        if(!drive.IsReady || drive.DriveType!=DriveType.Fixed || Within(source,root) || Within(profile,root) || Within(data,root))
-            throw new IOException(T("请选择解压目录和数据目录以外的本地文件夹。","Choose a local folder outside the extracted package and data."));
+        if(!drive.IsReady || drive.DriveType!=DriveType.Fixed)
+            throw new IOException(T("请选择本机固定磁盘上的文件夹。","Choose a folder on a local fixed drive."));
+        if(!Standalone && Within(source,root))
+            throw new IOException(T("请在便携版目录之外安装。","Choose a folder outside the portable copy."));
+        if(Within(profile,root) || Within(data,root))
+            throw new IOException(T("不能安装到 Kude 数据目录内。","Choose a folder outside Kude’s data folder."));
         string target=Path.Combine(root,VersionText), marker=Path.Combine(root,"installed.json");
         Plain(root); Plain(target); Plain(marker);
         if(File.Exists(marker)) {
             if(new Version(Field(marker,"version"))>new Version(VersionText))
                 throw new IOException(T("已安装更高版本。","A newer version is installed."));
-        } else if(Directory.Exists(root) && Directory.GetFileSystemEntries(root).Length!=0 && !Directory.Exists(target)
+        } else if(Directory.Exists(root) && !Available(root) && !Directory.Exists(target)
                   && !(File.Exists(preference) && Same(previous,root) && existingData)) {
             throw new IOException(T("请选择空文件夹或现有 Kude 安装目录。","Choose an empty folder or an existing Kude installation."));
         }
@@ -214,7 +253,11 @@ public sealed class Setup {
             if(!Within(previous,old)||!String.Equals(Path.GetFileName(old),"Kude.exe",StringComparison.OrdinalIgnoreCase))
                 throw new IOException(T("已有同名快捷方式属于其他应用。","Existing shortcut belongs to another application."));
         }
-        CopyVersion(root,target);
+        try { CopyVersion(root,target); }
+        catch(UnauthorizedAccessException ex) {
+            throw new IOException(T("无法在 "+root+" 写入安装文件。请检查文件夹权限和安全软件的拦截记录，或改用默认安装位置。",
+                "Cannot write setup files in "+root+". Check folder permissions and security alerts, or use the default location."),ex);
+        }
         var nextData=data;
         if(!external && !existingData) {
             nextData=Path.Combine(root,"data");
@@ -356,6 +399,7 @@ public sealed class Setup {
         confirm.Click+=async delegate {
             if(busy)return;
             var path=field.Text.Trim();
+            LastInstallError=null;
             busy=true;
             window.IsEnabled=false;
             confirm.Content=T("正在安装…","Installing…");
@@ -367,10 +411,13 @@ public sealed class Setup {
             } catch(Exception ex) {
                 busy=false;
                 LastInstallError=ex;
-                problem.Text=ex.Message;
+                problem.Text=ex is UnauthorizedAccessException
+                    ? T("没有访问权限，请检查安装位置、桌面和开始菜单的写入权限。","Check write access to the installation folder, desktop and Start menu.")
+                    : ex.Message;
                 problem.Visibility=Visibility.Visible;
                 window.IsEnabled=true;
                 confirm.Content=action;
+                field.Focus();field.SelectAll();
             }
         };
         return window;
