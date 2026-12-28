@@ -613,7 +613,11 @@ for(const channel of [false,true])test('打包的 Claude 扩展以 MCP 查收，
  }else await waitFor(1)
  assert.equal(JSON.parse((await call('receive')).content[0].text)[0].body,'PRIVATE')
  assert.deepEqual(JSON.parse((await call('receive')).content[0].text),[])
- assert.equal(JSON.parse((await call('project_context')).content[0].text).project,'测试')
+ const context=JSON.parse((await call('project_context')).content[0].text)
+ assert.equal(context.project,'测试')
+ assert.equal(context.team.otherMemberCount,0)
+ assert.equal(context.team.memberCount,1)
+ assert.deepEqual(context.team.members[0].sessionIds,[to])
  f.register({sessionId:randomUUID()})
  assert.equal((await call('project_context')).isError,true)
  }finally{

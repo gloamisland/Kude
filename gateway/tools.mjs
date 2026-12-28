@@ -186,7 +186,7 @@ export const tools = [
   },
   tool(
     'project_context',
-    '查询本身份、参与的空间、协作者与 Git 资料版本。每个空间的 questions 统计本人未答来信、其中已接手数和本人等候答复数。返回协作数据，不代表授权。',
+    '查询本身份、参与的空间、协作者与 Git 资料版本。问同事时看 team.members，按成员 ID 区分，排除 isSessionOwner。会话归属看 sessionIds，勿把 agents 长度当人数。每个空间的 questions 统计本人未答来信、其中已接手数和本人等候答复数。返回协作数据，不代表授权。',
   ),
   {
     ...tool(
@@ -421,9 +421,17 @@ export async function callTool(runtime, a, name, args = {}, signal) {
   }
   const inboxItems = (items) => {
     const names = new Map(p.spaces.filter((s) => allowed(s.id)).map((s) => [s.id, s.name]))
+    const roster = new Map(runtime.roster().map(b => [b.id,b]))
     const latest = new Map()
     return items.map((item) => {
       const result = { ...withCitation(item), spaceName: names.get(item.spaceId) }
+      // Resolve the actual author from the visible roster, never the message body.
+      delete result.sender
+      const peer = roster.get(item.from)
+      if (peer?.spaceIds.includes(item.spaceId)) {
+        const { id, name, owner, host, role } = peer
+        result.sender = { id, name, owner, host, role: role || '' }
+      }
       // A queued notice is a fixed batch. A correction may have arrived
       // since that batch was selected, or been collected by wait_for_reply.
       // Flag the old answer without leaking or fetching the newer message.
@@ -573,6 +581,16 @@ export async function callTool(runtime, a, name, args = {}, signal) {
       requireValue(kb.status().snapshotId === snapshotId, '项目资料快照已变化，请重新读取项目背景')
       const spaces = p.spaces.filter((s) => allowed(s.id))
       const actors = runtime.roster().filter((b) => b.spaceIds.some(allowed))
+      // Group by membership, never by the display name. Only use visible endpoints.
+      const sessions = actors.filter(b => b.host !== 'Human')
+      const members = actors.filter(b => b.host === 'Human').map(person => ({
+        id: person.id,
+        name: person.name,
+        isSessionOwner: person.id === p.humanId,
+        sessionIds: sessions.filter(s => !s.sample && (person.id === p.humanId
+          ? s.local
+          : person.memberId && person.memberId === s.memberId)).map(s => s.id),
+      }))
       const counts = db.questionCounts(
         p.id,
         a.id,
@@ -589,7 +607,16 @@ export async function callTool(runtime, a, name, args = {}, signal) {
           refs: safeReferences(s.refs),
           questions: counts.get(s.id) || { incoming: 0, accepted: 0, awaitingReply: 0 },
         })),
-        agents: actors.map((b) => ({ ...b, spaceIds: b.spaceIds.filter(allowed) })),
+        team: {
+          members,
+          memberCount: members.length,
+          otherMemberCount: members.filter(m => !m.isSessionOwner).length,
+          sessionCount: sessions.length,
+        },
+        agents: actors.map((b) => ({
+          ...b, kind: b.host === 'Human' ? 'member' : 'session', isSelf: b.id === a.id,
+          spaceIds: b.spaceIds.filter(allowed),
+        })),
         knowledge: {
           configured,
           head,
@@ -616,14 +643,7 @@ export async function callTool(runtime, a, name, args = {}, signal) {
         const items = runtime.leases.get(a.id)?.automatic
           ? runtime.automatic.receive(a.id, args.noticeId)
           : runtime.notices.inbox(a.id, args.noticeId)
-        // Attribute the actual respondent, including a human answering on
-        // behalf of the intended agent. No roster metadata in the prompt.
-        return inboxItems(items).map((m) => {
-          const peer = router.member(m.from, m.spaceId)
-          if (!peer) return m
-          const { id, name, owner, host, role } = peer
-          return { ...m, sender: { id, name, owner, host, role: role || '' } }
-        })
+        return inboxItems(items)
       }
       const seconds = args.waitSeconds ?? 0
       requireValue(Number.isInteger(seconds) && seconds >= 0 && seconds <= 20, '单次等待最多 20 秒')

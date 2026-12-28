@@ -152,6 +152,31 @@ async function team(t) {
   return { a, b, spaceId, front, back, sender, arm, ask, notice, notices, read, answer, live, grant, call }
 }
 
+test('两位成员的会话按归属列出，空间发言分别保留发送人', { timeout: 25000 }, async t => {
+  const { a, b, sender, spaceId, front, back } = await team(t)
+  const { team: roster, agents } = await sender.call('project_context', {})
+  assert.equal(roster.memberCount, 2)
+  assert.equal(roster.otherMemberCount, 1)
+  assert.equal(roster.sessionCount, 2)
+  assert.deepEqual(agents.filter(s => s.isSelf).map(s => s.id), [front])
+  for (const [act, name, sessionId] of [[a,'甲',front],[b,'乙',back]]) {
+    const member = roster.members.find(m => m.name === name)
+    assert.equal(member.isSessionOwner, act === a)
+    assert.deepEqual(member.sessionIds, [sessionId])
+    assert.equal(member.id, (await act('state')).project.humanId)
+    await act('send', {spaceId, kind:'post', to:'*', body:'同一条内容'})
+  }
+  const expected = roster.members.map(m => m.id).sort()
+  await until(async () => {
+    const inbox = await sender.call('check_inbox', {})
+    const posts = inbox.filter(m => m.body === '同一条内容')
+    if (posts.length !== 2) return false
+    assert.deepEqual(posts.map(m => m.from).sort(), expected)
+    assert.deepEqual(posts.map(m => m.sender.name).sort(), ['甲','乙'].sort())
+    return true
+  }, 'both authors')
+})
+
 test(
   '按职责提问在发送前复查。新增同职责会话后停止，职责变化不改投也不泄露查询',
   { timeout: 30000 },
