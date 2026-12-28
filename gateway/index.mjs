@@ -748,7 +748,7 @@ export async function openGateway({
     await track(() => target.adapter.openSession({ signal: target.controller.signal, openProtocol }))
   }
   // Only return the current project's recent metadata, never message bodies or local session paths.
-  async function islandActivity({ projectId }) {
+  async function islandActivity({ projectId, previewText = false }) {
     const entry = profiles.get(current)
     const available = () =>
       !closed &&
@@ -772,6 +772,31 @@ export async function openGateway({
       preview.find((x) => x.peerId && !x.path && !x.waitingForId),
     ]
     const recent = [...new Set([...highlights.filter(Boolean), ...preview])].slice(0, 12)
+    const endpoint = new Map(entry.roster().map(a => [a.id, a]))
+    const label = (id, name) => {
+      const a = endpoint.get(id)
+      return a && !a.local && a.host !== 'Human' && a.owner ? a.owner + '的 ' + name : name
+    }
+    // Only link replies to visible, verified question/answer pairs. No guessing by time.
+    const roots = new Map(items.filter(x => x.kind === 'ask' && x.answerId).map(x => [x.answerId, x]))
+    const snippet = id => {
+      if (previewText !== true || !id) return undefined
+      const m = entry.db.get(projectId, id)
+      if (!m || m.status === 'cancelled' || !['ask','reply'].includes(m.kind)) return undefined
+      const text = Array.from(m.body.replace(/[\s\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim())
+      return text.slice(0, 76).join('') + (text.length > 76 ? '…' : '')
+    }
+    const summary = (kind, id) => {
+      const root = kind === 'reply' && roots.get(id)
+      if (!root && kind !== 'ask') return {}
+      return {
+        ...(root && { questionKey: root.key, askedAt: root.at }),
+        ...(previewText === true && {
+          questionPreview: snippet(root ? root.messageId : id),
+          answerPreview: root ? snippet(id) : undefined,
+        }),
+      }
+    }
     return {
       projectId,
       items: recent.map(
@@ -781,6 +806,7 @@ export async function openGateway({
           at,
           actorId,
           actorName,
+          peerId,
           peerName,
           spaceName,
           path,
@@ -795,8 +821,9 @@ export async function openGateway({
           kind,
           at,
           actorId,
-          actorName,
-          peerName: peerName || mentions?.[0]?.name,
+          actorName: label(actorId, actorName),
+          peerName: label(peerId || mentions?.[0]?.id, peerName || mentions?.[0]?.name),
+          ...summary(kind, messageId),
           spaceName,
           file: path?.split('/').pop(),
           messageId,

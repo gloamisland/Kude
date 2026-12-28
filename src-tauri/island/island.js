@@ -6,6 +6,27 @@ window.addEventListener('DOMContentLoaded', () => {
   const mark = document.querySelector('.mark')
   const placeholder = collapsed.querySelector('.brand')
   const pin = document.querySelector('.pin')
+  const preview = document.querySelector('.preview')
+  let previewOn = false
+  function setPreview(value) {
+    previewOn = value
+    preview.setAttribute('aria-pressed', String(value))
+    preview.setAttribute('aria-label', value ? '隐藏问答预览' : '显示问答预览')
+    preview.title = value ? '隐藏问答预览' : '显示问答预览（仅本次展开）'
+  }
+  preview.onclick = () => {
+    if (!expanded || reviewing) return
+    setPreview(!previewOn)
+    pending = null
+    if (!previewOn) {
+      for (const node of renderers.values()) {
+        node.querySelector('.detail').textContent = node.dataset.status || ''
+        node.removeAttribute('title')
+        delete node.dataset.signature
+      }
+    }
+    refreshActivity()
+  }
   const fold = document.querySelector('.fold')
   const inbox = panel.querySelector('footer button:last-child')
   const rows = [...panel.querySelectorAll('section button')]
@@ -315,7 +336,7 @@ window.addEventListener('DOMContentLoaded', () => {
       list.classList.add('inline')
       const left = heading.offsetLeft + heading.offsetWidth + 10
       list.style.setProperty('--start', left + 'px')
-      const end = pin.offsetLeft
+      const end = preview.offsetWidth ? preview.offsetLeft : pin.offsetLeft
       if (left + list.offsetWidth + 6 <= end) return
       list.classList.add('short')
       if (left + list.offsetWidth + 6 <= end) return
@@ -326,6 +347,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (list.scrollWidth > list.clientWidth) list.classList.add('stacked')
   }
   function forget() {
+    setPreview(false)
     turn?.cancel()
     ++loadId
     clearTimeout(refreshTimer)
@@ -351,7 +373,7 @@ window.addEventListener('DOMContentLoaded', () => {
   history.onclick = () => visit()
   function drawActivity(items) {
     const now = new Date().toDateString()
-    const keys = new Set(items.map((x) => x.key))
+    const keys = new Set(items.map((x) => x.questionKey || x.key))
     const focused = document.activeElement
     for (const [key, node] of renderers)
       if (!keys.has(key)) {
@@ -360,10 +382,11 @@ window.addEventListener('DOMContentLoaded', () => {
       }
     let cursor = hint
     for (const [index, item] of items.entries()) {
-      let node = renderers.get(item.key)
+      const rowKey = item.questionKey || item.key
+      let node = renderers.get(rowKey)
       if (!node) {
         node = document.getElementById('event').content.firstElementChild.cloneNode(true)
-        renderers.set(item.key, node)
+        renderers.set(rowKey, node)
         node.addEventListener('pointerenter', () => animateSymbol(node))
       }
       // Template clones don't share the live document's animation timeline
@@ -405,9 +428,13 @@ window.addEventListener('DOMContentLoaded', () => {
                 ? '答复'
                 : '→'
             : ''
-      const line =
-        item.file ||
-        (decision && item.needsMe ? (item.spaceName ? '# ' + item.spaceName : '项目决策') : item.reason)
+      const status = item.askedAt
+        ? clock.format(new Date(item.askedAt)) + ' 的提问 · ' + item.reason
+        : item.reason
+      const question = previewOn && item.questionPreview
+      const answer = question && item.answerPreview
+      const line = question || item.file ||
+        (decision && item.needsMe ? (item.spaceName ? '# ' + item.spaceName : '项目决策') : status)
       const at = new Date(item.at)
       const stamp = at.toDateString() === now ? clock.format(at) : day.format(at)
       const sig = JSON.stringify([
@@ -417,6 +444,8 @@ window.addEventListener('DOMContentLoaded', () => {
         peer,
         action,
         line,
+        answer,
+        status,
         stamp,
         item.spaceName,
       ])
@@ -432,12 +461,25 @@ window.addEventListener('DOMContentLoaded', () => {
         node.querySelector('.route bdi').textContent = item.actorName
         node.querySelector('i').textContent = action
         node.querySelector('.route bdi:last-child').textContent = peer || ''
-        node.querySelector('.detail').textContent = line
+        const detail = node.querySelector('.detail')
+        node.dataset.status = status || ''
+        detail.textContent = line
+        if (answer) {
+          const q = document.createElement('span')
+          q.className = 'question'
+          q.textContent = line
+          const a = document.createElement('span')
+          a.className = 'answer'
+          a.textContent = '答 · ' + answer
+          detail.replaceChildren(q, a)
+        }
         node.querySelector('time').textContent = stamp
         node.title = [
           item.spaceName,
           item.actorName + ' ' + action + ' ' + (peer || ''),
           line,
+          answer,
+          question && status,
           at.toLocaleString('zh-CN'),
         ]
           .filter(Boolean)
@@ -470,7 +512,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const token = ++loadId
     if (!projectId && activityHint) turnMark(true)
     try {
-      const data = await window.__TAURI_INTERNALS__.invoke('island_activity')
+      const data = await window.__TAURI_INTERNALS__.invoke('island_activity', { preview: previewOn })
       if (token !== loadId || !expanded) return
       if (!Array.isArray(data?.items)) return applyActivity(null)
       if (motion && !!data.items.length !== showing()) pending = data
