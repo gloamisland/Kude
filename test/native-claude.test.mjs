@@ -608,7 +608,7 @@ for(const channel of [false,true])test('打包的 Claude 扩展以 MCP 查收，
  if(channel){
    const event=JSON.parse((await lines.next()).value)
    assert.equal(event.method,'notifications/claude/channel')
-   assert.equal(event.params.content,'Kude · receive')
+   assert.equal(event.params.content,'项目有新消息，请用 Kude 的 receive 工具查收一次。')
    assert.equal(f.payloads.length,0)
  }else await waitFor(1)
  assert.equal(JSON.parse((await call('receive')).content[0].text)[0].body,'PRIVATE')

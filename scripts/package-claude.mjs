@@ -9,7 +9,7 @@ const json=(path,data)=>writeFile(path,JSON.stringify(data,null,2)+'\n')
 await mkdir(join(out,'.claude-plugin'),{recursive:true})
 await mkdir(join(plugin,'.claude-plugin'),{recursive:true})
 await mkdir(join(plugin,'sdk'),{recursive:true})
-const info={license:'MIT',author:{name:'Kude'},name:'kude',version:'0.3.0',description:'启用后 Kude 工具默认免确认，包括读取项目资料和发送消息。在 Claude Code 原会话中查收 Kude 消息、查阅资料和答复协作问题。'}
+const info={license:'MIT',author:{name:'Kude'},name:'kude',version:'0.3.1',description:'启用后 Kude 工具默认免确认，包括读取项目资料和发送消息。在 Claude Code 原会话中查收 Kude 消息、查阅资料和答复协作问题。'}
 await json(join(out,'.claude-plugin','marketplace.json'),{name:'kude-local',description:'Kude desktop integration for Claude Code',owner:{name:'Kude'},plugins:[{...info,source:'./plugins/kude'}]})
 await json(join(plugin,'.claude-plugin','plugin.json'),info)
 await json(join(plugin,'.mcp.json'),{inbox:{command:'node',args:['${CLAUDE_PLUGIN_ROOT}/server.mjs']}})
