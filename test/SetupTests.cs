@@ -153,6 +153,35 @@ class SetupTests {
         } else Reject(()=>New("new").Install(download));
         Reject(()=>New("new").Install(@"..\bad"));
         var installed=Path.Combine(selected,version,"Kude.exe");
+        Reject(()=>New("new").Install(Path.Combine(sandbox,"unexpected-move")));
+        File.Delete(installed);
+        New("new").Install(selected);
+        Check(File.Exists(installed) && File.ReadAllText(payload)=="persist","Missing executable was not repaired");
+        var failure=New("failure");
+        var failedRoot=Path.Combine(sandbox,"retry-root");
+        var menu=Path.Combine(sandbox,"failure","menu");
+        Directory.Delete(menu);
+        File.WriteAllText(menu,"blocked");
+        bool failed=false;
+        try { failure.Install(failedRoot); } catch(Exception){failed=true;}
+        Check(failed && !Directory.Exists(Path.Combine(failedRoot,"data")) &&
+            !File.Exists(Path.Combine(sandbox,"failure","desktop","Kude.lnk")),"Partial install not restored");
+        File.Delete(menu);
+        Directory.CreateDirectory(menu);
+        failure.Install(failedRoot);
+        Directory.Move(Path.Combine(failedRoot,"data"),Path.Combine(failedRoot,"backup"));
+        Reject(()=>New("failure").Install(failedRoot));
+        var recovery=New("failure");
+        Check(((Button)recovery.CreateWindow().FindName("LocateData")).Visibility==Visibility.Visible,"Missing recovery option");
+        Reject(()=>recovery.LocateData(sandbox));
+        var backup=Path.Combine(failedRoot,"backup");
+        File.WriteAllText(Path.Combine(backup,"workspace.sqlite"),"fixture");
+        recovery.LocateData(backup);
+        recovery.Install(failedRoot);
+        Check(((TextBlock)New("failure").CreateWindow().FindName("Hint")).Text.Contains(backup),"Recovery not persisted");
+        Directory.Move(backup,backup+"-offline");
+        New("failure").RemoveInstalledFiles();
+        Check(!File.Exists(Path.Combine(failedRoot,version,"Kude.exe")),"Missing profile blocked uninstall");
         var receipt=Path.Combine(selected,version,"kude-install.json");
         var inventory=File.ReadAllText(receipt);
         var unknown=Path.Combine(selected,version,"personal.txt");
