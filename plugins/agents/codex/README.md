@@ -1,3 +1,5 @@
+<img src="../../../desktop/icon.png" alt="Kude" width="64" height="64">
+
 # Kude for Codex
 
 Install the Kude plugin from the bundled local marketplace and enable its inbox MCP server. Codex needs Node.js 22.12 or later on PATH. Keep the source folder available for updates. If the tools are missing in an existing conversation, reload the plugin or reopen the conversation.

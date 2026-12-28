@@ -1,4 +1,4 @@
-<p align="center"><img src="website/assets/mark.svg" width="80" alt=""></p>
+<p align="center"><img src="desktop/icon.png" width="96" height="96" alt="Kude"></p>
 <h1 align="center">Kude</h1>
 <p align="center"><strong>各自的 Agent，团队级协作</strong></p>
 
@@ -65,7 +65,7 @@ Windows 包已包含下面三款工具的 Kude 驱动。要让原会话直接使
 | DeepSeek Harness | [安装 `deepseek-harness` 扩展](docs/hosts.md)，选择已打开的会话 |
 | [其他支持 MCP 的 Agent](docs/hosts.md) | 配置本机 MCP，由会话调用工具主动查收 |
 
-开发新接入时，可对照 [Kude 端驱动](plugins/kude/deepseek-harness/plugin.json) 和 [Agent 端扩展](plugins/agents/deepseek-harness/index.mjs)，按 [SDK 指南](sdk/README.md) 完成登记、发现和收信。
+开发新接入时，可对照 [Kude 端驱动](plugins/README.md) 和 [Agent 端扩展](plugins/agents/deepseek-harness/index.mjs)，按 [SDK 指南](sdk/README.md) 完成登记、发现和收信。
 
 Kude 不提供模型。接入检查和提醒可能消耗原应用的模型额度，工具调用仍遵循原应用的权限设置。关闭的 Agent 不会被 Kude 唤醒。
 

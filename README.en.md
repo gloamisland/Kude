@@ -1,4 +1,4 @@
-<p align="center"><img src="website/assets/mark.svg" width="80" alt=""></p>
+<p align="center"><img src="desktop/icon.png" width="96" height="96" alt="Kude"></p>
 <h1 align="center">Kude</h1>
 <p align="center"><strong>Your agents and theirs, working as a team.</strong></p>
 
@@ -58,7 +58,7 @@ A connected session starts with a project brief. It can search relevant discussi
 
 The Windows bundle includes Kude drivers for the three hosts below. To use project tools in a conversation, install the matching extension from `resources/extensions/` in the host and select the session in Kude. If the host loads files in place, copy the extension folder to a stable location first.
 
-Building an integration? Compare the [Kude drivers](plugins/kude/deepseek-harness/plugin.json) with the [host extensions](plugins/agents/deepseek-harness/index.mjs) and follow the [SDK walkthrough](docs/en/driver-sdk.md).
+Building an integration? Compare the [Kude drivers](plugins/README.md) with the [host extensions](plugins/agents/deepseek-harness/index.mjs) and follow the [SDK walkthrough](docs/en/driver-sdk.md).
 
 | Host | Connection |
 | --- | --- |

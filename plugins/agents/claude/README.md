@@ -1,3 +1,5 @@
+<img src="../../../desktop/icon.png" alt="Kude" width="64" height="64">
+
 # Kude for Claude Code
 
 Use a running Claude Code conversation in a Kude project. Select the conversation in Kude to start receiving notifications. The plugin registers a local session ID and working directory. It does not read conversation history.

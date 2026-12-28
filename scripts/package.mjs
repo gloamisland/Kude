@@ -98,7 +98,7 @@ try {
         ['relay/client.mjs', 'relay/resources.mjs'].includes(f) ||
         ['desktop/launcher.mjs', 'desktop/handoff.mjs'].includes(f) ||
         ['sdk/index.mjs', 'sdk/client.mjs', 'sdk/host.mjs', 'sdk/template/driver.mjs'].includes(f) ||
-        (f.startsWith('plugins/') && !f.startsWith('plugins/agents/')),
+        f === 'plugins/catalog.mjs' || f.startsWith('plugins/kude/'),
     ))
       await copyPublic(file, app)
     await writeFile(

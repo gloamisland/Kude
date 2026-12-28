@@ -1,3 +1,4 @@
+import { brandPlugin } from './plugin-brand.mjs'
 import { mkdir, copyFile, readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
@@ -9,4 +10,5 @@ for (const file of ['package.json', 'cordis.patch.yml']) await copyFile(join(plu
 for (const file of ['host.mjs', 'client.mjs']) await copyFile(join(root, 'sdk', file), join(out, 'sdk', file))
 const entry = await readFile(join(plugin, 'index.mjs'), 'utf8')
 await writeFile(join(out, 'index.mjs'), entry.replaceAll('../../../sdk/', './sdk/'))
+await brandPlugin(root, 'deepseek-harness', out, './icon.svg')
 console.log(out)

@@ -1,3 +1,4 @@
+import { brandPlugin } from './plugin-brand.mjs'
 import {mkdir,copyFile,writeFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {join,resolve} from 'node:path'
@@ -9,14 +10,13 @@ const json=(path,data)=>writeFile(path,JSON.stringify(data,null,2)+'\n')
 await mkdir(join(out,'.claude-plugin'),{recursive:true})
 await mkdir(join(plugin,'.claude-plugin'),{recursive:true})
 await mkdir(join(plugin,'sdk'),{recursive:true})
-const info={license:'MIT',author:{name:'Kude'},name:'kude',version:'0.3.1',description:'启用后 Kude 工具默认免确认，包括读取项目资料和发送消息。在 Claude Code 原会话中查收 Kude 消息、查阅资料和答复协作问题。'}
+const info={license:'MIT',author:{name:'Kude'},name:'kude',version:'0.3.2',description:'启用后 Kude 工具默认免确认，包括读取项目资料和发送消息。在 Claude Code 原会话中查收 Kude 消息、查阅资料和答复协作问题。'}
 await json(join(out,'.claude-plugin','marketplace.json'),{name:'kude-local',description:'Kude desktop integration for Claude Code',owner:{name:'Kude'},plugins:[{...info,source:'./plugins/kude'}]})
 await json(join(plugin,'.claude-plugin','plugin.json'),info)
 await json(join(plugin,'.mcp.json'),{inbox:{command:'node',args:['${CLAUDE_PLUGIN_ROOT}/server.mjs']}})
 for(const file of ['host.mjs','client.mjs'])await copyFile(join(root,'sdk',file),join(plugin,'sdk',file))
 await copyFile(join(root,'LICENSE'),join(plugin,'LICENSE'))
-await copyFile(join(root,'desktop/icon.png'),join(plugin,'.claude-plugin','icon.png'))
-await copyFile(join(root,'plugins/agents/claude/README.md'),join(plugin,'README.md'))
+await brandPlugin(root, 'claude', plugin, './.claude-plugin/icon.png')
 await copyFile(join(root,'plugins/agents/claude/server.mjs'),join(plugin,'server.mjs'))
 const allowed=new Set(['project_context','project_guide','space_brief','find_context','read_file','read_attachment','ask','wait_for_reply','reply_if_open','read_question','read_update'])
 await json(join(plugin,'tools.json'),tools.filter(t=>allowed.has(t.name)).map(({name,description,inputSchema})=>({name,description,inputSchema})))

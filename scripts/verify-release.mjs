@@ -56,6 +56,12 @@ const required = {
     'resources/extensions/claude/plugins/kude/tools.json',
     'resources/extensions/claude/plugins/kude/sdk/host.mjs',
     'resources/extensions/claude/plugins/kude/sdk/client.mjs',
+    'resources/extensions/codex/plugins/kude/assets/icon.png',
+    'resources/extensions/codex/plugins/kude/README.md',
+    'resources/extensions/claude/plugins/kude/.claude-plugin/icon.png',
+    'resources/extensions/claude/plugins/kude/README.md',
+    'resources/extensions/deepseek-harness/icon.svg',
+    'resources/extensions/deepseek-harness/README.md',
     'resources/extensions/deepseek-harness/index.mjs',
     'resources/extensions/deepseek-harness/cordis.patch.yml',
     'resources/extensions/deepseek-harness/package.json',
@@ -347,6 +353,23 @@ async function verifyDirectory(folder, files, unpacked, kind) {
   }
   await visit('')
   assert.equal(found.length, files.size)
+  if (kind.startsWith('win-x64')) {
+    const extensions = join(folder, 'resources/extensions')
+    const codex = join(extensions, 'codex/plugins/kude')
+    const manifest = JSON.parse(await readFile(join(codex, '.codex-plugin/plugin.json'), 'utf8'))
+    assert.equal(manifest.interface.logo, './assets/icon.png')
+    assert.equal(manifest.interface.composerIcon, './assets/icon.png')
+    const harness = join(extensions, 'deepseek-harness')
+    assert.equal(JSON.parse(await readFile(join(harness, 'package.json'), 'utf8')).icon, './icon.svg')
+    for (const [dir, icon, artwork] of [
+      [codex, './assets/icon.png', 'desktop/icon.png'],
+      [join(extensions, 'claude/plugins/kude'), './.claude-plugin/icon.png', 'desktop/icon.png'],
+      [harness, './icon.svg', 'website/assets/mark.svg'],
+    ]) {
+      assert.equal(await digest(join(dir, icon)), await digest(join(root, artwork)))
+      assert.ok((await readFile(join(dir, 'README.md'), 'utf8')).includes('src="' + icon + '"'))
+    }
+  }
 }
 async function trySource(cwd, scratch) {
   const npm = process.env.npm_execpath || join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')

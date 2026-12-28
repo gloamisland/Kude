@@ -1,3 +1,4 @@
+import { brandPlugin } from './plugin-brand.mjs'
 import { mkdir, copyFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join, resolve } from 'node:path'
@@ -23,10 +24,17 @@ await json(join(out, '.agents', 'plugins', 'marketplace.json'), {
 })
 await json(join(plugin, '.codex-plugin', 'plugin.json'), {
   name: 'kude',
-  version: '0.1.1',
+  version: '0.1.2',
   license: 'MIT',
   author: { name: 'Kude' },
   description: '在已接入 Kude 的 Codex 对话中查收消息、查阅项目资料、提问和答复。',
+  interface: {
+    displayName: 'Kude',
+    shortDescription: 'Connect this conversation to your team’s Kude project.',
+    logo: './assets/icon.png',
+    composerIcon: './assets/icon.png',
+    brandColor: '#FFA866',
+  },
   mcpServers: './.mcp.json',
 })
 // Codex resolves relative cwd against the installed plugin root, including
@@ -38,8 +46,8 @@ await json(join(plugin, '.mcp.json'), {
 })
 for (const file of ['host.mjs', 'client.mjs'])
   await copyFile(join(root, 'sdk', file), join(plugin, 'sdk', file))
-for (const file of ['README.md', 'server.mjs'])
-  await copyFile(join(root, 'plugins', 'agents', 'codex', file), join(plugin, file))
+await brandPlugin(root, 'codex', plugin, './assets/icon.png')
+await copyFile(join(root, 'plugins/agents/codex/server.mjs'), join(plugin, 'server.mjs'))
 await copyFile(join(root, 'LICENSE'), join(plugin, 'LICENSE'))
 const allowed = new Set([
   'project_context',

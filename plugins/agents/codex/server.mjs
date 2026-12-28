@@ -180,7 +180,7 @@ try {
         result: {
           protocolVersion: protocols.includes(params.protocolVersion) ? params.protocolVersion : '2025-06-18',
           capabilities: { tools: {} },
-          serverInfo: { name: 'kude', version: '0.1.1' },
+          serverInfo: { name: 'kude', version: '0.1.2' },
           instructions,
         },
       })
