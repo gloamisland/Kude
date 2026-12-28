@@ -28,6 +28,12 @@ async function until(check, label) {
   }
 }
 const opts = { port: 0, dbPath: ':memory:' }
+test('relay · wide listeners fail closed without TLS or explicit proxy isolation', async () => {
+  const wide = { ...opts, host: '0.0.0.0', adminKey: 'test-only' }
+  await assert.rejects(createRelay(wide), /TLS/)
+  await assert.rejects(createRelay({ ...wide, tls: { key: 'incomplete' }, behindProxy: true }), /TLS/)
+  await assert.rejects(createRelay({ ...wide, adminKey: '', behindProxy: true }), /RELAY_ADMIN_KEY/)
+})
 test('relay · 连接失败按类型提示，不透出原始异常、令牌或重试创建请求', async (t) => {
   let calls = 0
   const cases = [

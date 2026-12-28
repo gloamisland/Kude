@@ -40,10 +40,16 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml --profile https up 
 
 ## Configuration and backup
 
+Source builds support native HTTPS and WSS. The 0.76.4 release still needs a TLS proxy. For native TLS set `RELAY_TLS_CERT` to the PEM certificate chain and `RELAY_TLS_KEY` to the matching private key file. Limit key access to the service account. Set the listener and creation key, restart, then check `https://your-domain:4860/healthz`. Use a trusted certificate matching the hostname. Restart after renewal. Incomplete TLS configuration stops startup.
+
+For a local reverse proxy keep the loopback binding. Set `RELAY_BEHIND_PROXY=1` only for an isolated proxy network that blocks direct access. This permits plaintext on a non-loopback listener and does not authenticate the proxy. Compose sets it inside its private network. TLS protects the connection. The relay can still read forwarded messages.
+
 | Setting | Default | Use |
 | --- | --- | --- |
 | RELAY_HOST | 127.0.0.1 | Keep a wider binding inside an isolated network. |
-| RELAY_PORT | 4860 | HTTP and WebSocket listener. |
+| RELAY_PORT | 4860 | Shared listener. |
+| RELAY_TLS_CERT / RELAY_TLS_KEY | Empty | Paths to the certificate chain and key. Set both. |
+| RELAY_BEHIND_PROXY | 0 | Isolated proxy backend only. |
 | RELAY_DB | ~/.tandem-relay/directory.sqlite | The container uses /data/directory.sqlite. |
 | RELAY_ADMIN_KEY | Empty | Required for protected project creation. Never send it with invitations. |
 

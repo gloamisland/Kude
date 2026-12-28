@@ -66,7 +66,7 @@ async function client(url) {
 
 async function smoke() {
   const dir = mkdtempSync(join(tmpdir(), 'workspace-tls-'))
-  let relay, tls
+  let relay, tls, direct
   const sockets = new Set()
   function track(socket) {
     sockets.add(socket)
@@ -105,12 +105,20 @@ async function smoke() {
       [fileURLToPath(import.meta.url), '--client', 'https://' + host + ':' + port],
       { env, timeout: 20000, windowsHide: true },
     )
+    await assert.rejects(createRelay({ port: 0, dbPath: ':memory:', tls: { cert: cert.cert } }), /TLS/)
+    direct = await createRelay({ port: 0, dbPath: ':memory:', tls: cert })
+    assert.match(direct.url, /^https:/)
+    await assert.rejects(fetch(direct.url + '/healthz'), /fetch failed/)
+    await promisify(execFile)(process.execPath, [fileURLToPath(import.meta.url), '--client', direct.url],
+      { env, timeout: 20000, windowsHide: true })
+    console.log('PASS · native TLS: trusted HTTPS and WSS delivery, untrusted certificate rejected')
     console.log(
       'PASS · untrusted TLS rejected; child-only CA accepted; HTTPS enrollment and WSS message + receipt verified',
     )
   } finally {
     for (const socket of sockets) socket.destroy()
     if (tls?.listening) await new Promise((done) => tls.close(done))
+    await direct?.close()
     await relay?.close()
     rmSync(dir, { recursive: true, force: true })
   }

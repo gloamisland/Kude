@@ -60,12 +60,18 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml --profile https up 
 
 ### 运行参数
 
-`node relay/server.mjs` 读取如下环境变量。监听非回环地址必须设置建项密钥。**即便只监听回环地址，只要有代理向团队提供服务，也应设置建项密钥。** Node 进程直接提供 HTTP 与 WS，TLS 由外部入口终止。
+`node relay/server.mjs` 读取如下环境变量。监听非回环地址必须设置建项密钥。**即便只监听回环地址，只要有代理向团队提供服务，也应设置建项密钥。** 源码版可直接提供 HTTPS 和 WSS，也可以沿用反向代理。已发布的 0.76.4 仍需代理终止 TLS。
+
+直接部署时，将 `RELAY_TLS_CERT` 指向 PEM 证书链、`RELAY_TLS_KEY` 指向对应的私钥文件。仅允许服务账号读取私钥。设置监听地址、建项密钥后重启，访问 `https://你的域名:4860/healthz` 确认服务可用。证书须受客户端信任并匹配域名。证书续期后重启服务。配置不完整会停止启动。
+
+使用反向代理时优先保留回环监听。只有代理通过隔离网络连接中继且端口不对外开放时，才设置 `RELAY_BEHIND_PROXY=1` 允许非回环明文监听。该开关不验证代理身份。Compose 已在容器网络中设置此选项。
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | RELAY_HOST | 127.0.0.1 | 仅在隔离的容器网络或防火墙内使用 0.0.0.0 |
-| RELAY_PORT | 4860 | HTTP 与 WebSocket 共用 |
+| RELAY_PORT | 4860 | 网页请求与 WebSocket 共用 |
+| RELAY_TLS_CERT / RELAY_TLS_KEY | 空 | 证书链和私钥路径，须同时配置 |
+| RELAY_BEHIND_PROXY | 0 | 仅供隔离的代理后端 |
 | RELAY_DB | ~/.tandem-relay/directory.sqlite | 容器内为 /data/directory.sqlite |
 | RELAY_ADMIN_KEY | 空 | 有权创建项目的人使用。邀请加入时不需要此密钥 |
 
