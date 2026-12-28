@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync, unlinkSync } from 'node:fs'
 import { instructions } from './tools.mjs'
 
 // Set only by the desktop service, never from a project or plugin manifest.
-let nativeBridge
+export let nativeBridge
 export function useDesktopBridge(binary) {
   nativeBridge = binary
 }
@@ -35,10 +35,9 @@ export function binding(dir, project, agent) {
       : process.execPath)
   const bridge = join(dirname(fileURLToPath(import.meta.url)), 'bridge.mjs')
   const normal = (s) => s.replaceAll('\\', '/')
-  const server =
-    nativeBridge && agent.host === 'Other'
-      ? { command: normal(nativeBridge), args: ['--mcp-stdio', normal(file)] }
-      : { command: normal(program), args: [normal(bridge), normal(file)] }
+  const server = nativeBridge
+    ? { command: normal(nativeBridge), args: ['--mcp-stdio', normal(file)] }
+    : { command: normal(program), args: [normal(bridge), normal(file)] }
   const config = JSON.stringify({ mcpServers: { kude: server } }, null, 2)
   writeFileSync(configPath, config, { mode: 0o600 })
   const quote = (s) =>

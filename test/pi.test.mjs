@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, readdirSync, readFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import { mkdirSync, copyFileSync, mkdtempSync, rmSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { once } from 'node:events'
@@ -27,11 +28,11 @@ async function fixture(t) {
   const offer = (cancel) => call('piConnect', { id, cancel })
   return { dir, call, add, id, offer }
 }
-function host() {
+function host(load = extension) {
   const registrations = new Map()
   let handler, close
   const ui = { select: async (_, options) => options[0], confirm: async () => true, notify: () => {} }
-  extension({
+  load({
     on(event, f) {
       if (event === 'session_shutdown') close = f
     },
@@ -50,8 +51,18 @@ function host() {
 }
 test('Pi only connects the selected identity, then the real stdio bridge returns project context', async (t) => {
   const { dir, offer } = await fixture(t)
-  const first = host(),
-    other = host()
+  const binary = process.env.KUDE_TEST_BRIDGE
+  let load = extension
+  if (binary) {
+    const folder = join(dir, 'resources', 'app', 'gateway')
+    mkdirSync(folder, { recursive: true })
+    copyFileSync(binary, join(dir, 'Kude.exe'))
+    const mod = join(folder, 'pi.mjs')
+    copyFileSync(new URL('../gateway/pi.js', import.meta.url), mod)
+    load = (await import(pathToFileURL(mod).href)).default
+  }
+  const first = host(load),
+    other = host(load)
   await first.run()
   assert.equal(first.registrations.size, 0)
   const { until } = await offer(false)
@@ -63,7 +74,8 @@ test('Pi only connects the selected identity, then the real stdio bridge returns
   assert.equal(first.registrations.size + other.registrations.size, 1)
   const winner = first.registrations.size ? first : other
   const { command, args } = Array.from(winner.registrations.values())[0]
-  assert.equal(command, process.execPath)
+  assert.equal(command, binary ? join(dir, 'Kude.exe') : process.execPath)
+  if (binary) assert.equal(args[0], '--mcp-stdio')
   const child = spawn(command, args, { windowsHide: true })
   let result = ''
   child.stdout.on('data', (s) => (result += s))

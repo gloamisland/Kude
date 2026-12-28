@@ -1,6 +1,8 @@
 # 一个问题怎样到达另一个会话
 
-[Windows 桌面](desktop.md)用 Rust 和 Tauri 管理窗口、托盘、原生确认与系统凭据。桌面为每个数据目录启动一个独立的 Node.js 网关，双方通过进程管道请求操作。界面只连接该网关在本机分配的地址。
+[Windows 桌面](desktop.md)用 Rust 和 Tauri 管理窗口、托盘、原生确认与系统凭据。Rust 网关独占数据目录，初始化 SQLite，创建本地项目，并在本机回环地址接收界面和会话请求。新生成的桌面 MCP 配置直接启动 `Kude.exe --mcp-stdio`。已勾选的原会话通过 `--session` 查收和回复。
+
+桌面仍需 Node.js 工作进程处理消息路由、会话授权、知识检索和中继同步。该进程通过私有管道接收请求，不另开 HTTP 端口。
 
 下面展示两台电脑上各有一个会话的情况。参与者加入同一空间。其他项目成员可按 Git 权限阅读正式资料，无需加入讨论。
 
@@ -57,15 +59,15 @@ SQLite ＋ Git 快照                                     SQLite ＋ Git 快照
 | 项目 | 一套成员、空间、可选的 Git 来源和本机视图偏好 | `gateway/project.mjs` |
 | 空间 | 按需求或协作范围加入。群发时确定收件范围，历史内容不补发给后来者 | `gateway/routing.mjs` |
 | 成员 | 团队目录中的人及其本机身份。成员可管理自己的会话 | `relay/directory.mjs` |
-| 会话身份 | 有独立授权和参与空间。一个身份同一时间只允许一条活跃 MCP 会话连接 | `gateway/binding.mjs`、`gateway/bridge.mjs` |
-| 收信提醒 | 本机按连接、空间和发件人授权。每条连接同时只保留一项授权 | `gateway/notices.mjs`、`gateway/notice-bridge.mjs` |
+| 会话身份 | 有独立授权和参与空间。一个身份同一时间只允许一条活跃 MCP 会话连接 | `gateway/binding.mjs`、`src-tauri/src/mcp.rs` |
+| 收信提醒 | 本机按连接、空间和发件人授权。每条连接同时只保留一项授权 | `gateway/notices.mjs`、`src-tauri/src/mcp_notice.rs` |
 | 知识来源 | 每台设备独立授权。空间关联文件便于查找，不能实现文件级权限 | `knowledge/index.mjs` |
 
 ## 如何防止 Codex 线程串信
 
 工作身份是项目内的收件地址，原生线程由 Codex 管理。一个身份同一时间只有一个 MCP 连接。只有完成线程核对的连接才能使用已绑定的身份。
 
-1. `gateway/bridge.mjs` 根据 MCP 初始化时的客户端名 `codex-mcp-client` 和网关返回的 Codex 身份识别本次连接。初始化和心跳只登记连接。首次核对前状态为 `threadPending`，目录显示离线，初始化提示不含未读数。
+1. 桌面端的 `src-tauri/src/mcp.rs` 和独立网页端的 `gateway/bridge.mjs` 根据 MCP 初始化时的客户端名 `codex-mcp-client` 和网关返回的 Codex 身份识别本次连接。初始化和心跳只登记连接。首次核对前状态为 `threadPending`，目录显示离线，初始化提示不含未读数。
 2. 桥从宿主工具请求的 `_meta.threadId` 取出 UUID，同时核对另一处线程元数据（若有）。它用该身份的接入密钥计算 HMAC-SHA-256 指纹。原生 UUID 留在本机桥和宿主内，工具参数中的同名字段不能替代元数据。
 3. `gateway/project.mjs` 在首次识别到有效线程及已登记工具时先持久化绑定，再允许调用。旧版升级不会回填绑定。随后每次调用都比对指纹，重连也要重新核对。身份的线程指纹和末 8 位仅随本机项目配置存入 SQLite。本机界面可见 `boundThreadHint`，团队目录、其他 Agent 和中继均不接收这两个值。
 4. 混用线程、缺少必要元数据或改用普通客户端访问已绑定身份时，网关将当前连接标为 `threadConflict`，撤销提醒并拒绝工具调用。心跳无法清除冲突。退出后用原线程重连，或由本人重置凭据并交给新线程。换绑保留原地址及其协作记录。

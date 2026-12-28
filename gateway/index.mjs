@@ -70,10 +70,14 @@ export async function openGateway({
   vault,
   launch,
   nativeAdapters,
+  discoverHost,
   sessionRegistry,
   driverInstaller,
   openProtocol,
   tauri = false,
+  desktopPort,
+  desktopInstance,
+  desktopStore,
 }) {
   dir = resolve(dir)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -101,9 +105,12 @@ export async function openGateway({
   // empty SQLite lock for the lifetime of the profile so two simultaneous
   // launches cannot both pass the pid check and open duplicate relay sessions.
   // The OS drops the lock on process exit, including unexpected termination.
-  const lock = new DatabaseSync(join(dir, 'gateway.lock'))
+  const worker = tauri && Number.isInteger(desktopPort) && desktopPort > 1023 && desktopPort <= 65535
+  // The native desktop holds the same exclusive database lock before spawning
+  // this worker. Standalone web clients still own their own listener and lock.
+  const lock = worker ? null : new DatabaseSync(join(dir, 'gateway.lock'))
   try {
-    lock.exec('BEGIN EXCLUSIVE')
+    lock?.exec('BEGIN EXCLUSIVE')
   } catch (error) {
     lock.close()
     if (error.errcode === 5) throw occupied()
@@ -114,7 +121,7 @@ export async function openGateway({
     published = false
   const changes = new Changes()
   const profiles = new Map()
-  const directory = new NativeDirectory(nativeAdapters)
+  const directory = new NativeDirectory(nativeAdapters, undefined, undefined, discoverHost)
   let installing = false
   let operations = 0
   // Watches, lease heartbeats and passive discovery are safe to reconnect.
@@ -261,7 +268,7 @@ export async function openGateway({
       installing = false
     }
   }
-  const instanceId = randomUUID()
+  const instanceId = worker ? desktopInstance : randomUUID()
   const close = () => (closing ??= shutdown())
   async function shutdown() {
     closed = true
@@ -282,13 +289,16 @@ export async function openGateway({
         db?.close()
         if (published) rmSync(endpoint, { force: true })
       } finally {
-        lock.close()
+        lock?.close()
       }
     }
   }
   function attach(p) {
     const instance = new Project(dir, db, p, changes, launch)
-    instance.pairs = new Pairings(instance, () => ({ port: server.address().port, instance: instanceId }))
+    instance.pairs = new Pairings(instance, () => ({
+      port: worker ? desktopPort : server.address().port,
+      instance: instanceId,
+    }))
     instance.automatic = new AutomaticInbox(instance, directory)
     profiles.set(p.id, instance)
     return instance
@@ -314,7 +324,8 @@ export async function openGateway({
     return { id: instance.project.id, ...(instance.project.demoSetup && { demoSetupPending: true }) }
   }
   try {
-    db = new Store(dir, vault)
+    if (worker) await desktopStore('initializeStore')
+    db = new Store(dir, vault, worker)
     if (vault?.migrate) await vault.migrate(db)
     for (const p of await db.projects()) attach(p)
     syncDrivers()
@@ -337,6 +348,9 @@ export async function openGateway({
       db.save(p)
       if (pending) db.finishEnrollment(pending)
     })
+    return activate(p)
+  }
+  function activate(p) {
     if (!closed) {
       attach(p)
       review = null
@@ -415,6 +429,7 @@ export async function openGateway({
     }
     return install(creds)
   }
+  const creating = new Map()
   const dispatch = async (op, d = {}, signal) => {
     requireValue(!closed, '本地网关已关闭')
     if (op === 'watch') {
@@ -424,6 +439,12 @@ export async function openGateway({
     if (op === 'createProject' || op === 'joinProject' || op === 'projectResult') {
       const receipt = registration(op === 'projectResult' ? d.operation : op, d)
       if (receipt) {
+        const creatingLocal = creating.get(receipt.key)
+        if (creatingLocal) {
+          requireValue(creatingLocal.input === receipt.input, '项目请求内容已变化，请重新核对')
+          const { id } = await creatingLocal.promise
+          return { id, replayed: true }
+        }
         const existing = [...profiles.values()].find((e) => e.project.registration?.key === receipt.key)
         if (existing) {
           requireValue(
@@ -438,6 +459,19 @@ export async function openGateway({
         }
       }
       if (op === 'projectResult') return { id: null }
+      if (worker && op === 'createProject') {
+        const promise = desktopStore('createLocal', {
+          name: directoryField(d.name),
+          owner: directoryField(d.owner),
+          receipt,
+        }).then((p) => (p.replayed ? p : activate(p)))
+        if (receipt) creating.set(receipt.key, { input: receipt.input, promise })
+        try {
+          return await promise
+        } finally {
+          if (receipt) creating.delete(receipt.key)
+        }
+      }
       if (op === 'createProject') return addProject(newProject(d.name, d.owner), receipt)
       requireValue(!joining, '另一项入组请求正在处理，请稍后再试')
       joining = enroll(d, receipt)
@@ -569,101 +603,121 @@ export async function openGateway({
   }
   const action = (op, data, signal) =>
     passive.has(op) ? dispatch(op, data, signal) : track(() => dispatch(op, data, signal))
-  const admin = secret()
-  server = createServer(async (req, res) => {
-    const json = (status, value) => {
-      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
-      res.end(JSON.stringify(value))
+  const admin = worker ? null : secret()
+  async function privateRequest(method, { raw, token }, signal) {
+    requireValue(worker && !closed, '本机网关未就绪')
+    const body = JSON.parse(raw)
+    if (method === 'workspace') {
+      requireValue(body.action !== 'prepareDemo', '请创建或加入项目')
+      return action(body.action, body.data, signal)
     }
-    res.setHeader('Cache-Control', 'no-store')
-    res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader('Referrer-Policy', 'no-referrer')
-    res.setHeader(
-      'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'" +
-        (tauri ? ' ipc: http://ipc.localhost' : '') +
-        "; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
-    )
-    if (
-      closed ||
-      'http://' + req.headers.host !== origin ||
-      (req.headers.origin && req.headers.origin !== origin)
-    )
-      return json(403, { error: '仅允许本机应用访问' })
-    const path = req.url.split('?')[0]
-    if (req.method === 'GET') {
-      const rel = path === '/' ? 'index.html' : path.slice(1)
-      if (!/^(?:index\.html|assets\/[\w.-]+)$/.test(rel) || !types[extname(rel)])
-        return json(404, { error: '文件不存在' })
-      try {
-        const data = await readFile(join(dist, rel))
-        res.writeHead(200, { 'Content-Type': types[extname(rel)] })
-        return res.end(data)
-      } catch {
-        return json(404, { error: '请先执行 npm run build' })
+    if (method === 'session') {
+      const run = () => project(body.projectId).pairs.request(body, token, signal)
+      return ['listen', 'push'].includes(body.op) ? run() : track(run)
+    }
+    requireValue(method === 'agent', '未知请求')
+    const run = () => project(body.projectId).mcp(body, token, signal)
+    return body.action === 'noticeWatch' || (body.action === 'attach' && body.params?.heartbeat)
+      ? run()
+      : track(run)
+  }
+  if (!worker)
+    server = createServer(async (req, res) => {
+      const json = (status, value) => {
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify(value))
       }
-    }
-    if (req.method !== 'POST' || !['/api', '/mcp', '/current'].includes(path))
-      return json(404, { error: '请求无效' })
-    if (path === '/current' && (req.headers.origin || req.headers['sec-fetch-site']))
-      return json(403, { error: '仅限本机会话命令' })
-    const token = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization || '')?.[1]
-    if (!token || (path === '/api' && token !== admin))
-      return json(403, { error: '网关凭据失效，请重新打开客户端' })
-    if (req.headers['content-type'] !== 'application/json') return json(415, { error: '需要 JSON 请求' })
-    let counted = true
-    operations++
-    const release = () => {
-      if (!counted) return
-      counted = false
-      operations--
-    }
-    try {
-      const chunks = []
-      let size = 0
-      for await (const chunk of req) {
-        size += chunk.length
-        if (size > maxPayload) return json(413, { error: '内容过长' })
-        chunks.push(chunk)
-      }
-      const body = JSON.parse(Buffer.concat(chunks).toString())
-      if (
-        (path === '/api' && passive.has(body.action)) ||
-        (path === '/mcp' &&
-          (body.action === 'noticeWatch' || (body.action === 'attach' && body.params?.heartbeat))) ||
-        (path === '/current' && ['listen', 'push'].includes(body.op))
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.setHeader('Referrer-Policy', 'no-referrer')
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'" +
+          (tauri ? ' ipc: http://ipc.localhost' : '') +
+          "; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
       )
-        release()
-      if (!demo && path === '/api' && body.action === 'prepareDemo')
-        return json(400, { error: '请创建或加入项目' })
-      const aborted = new AbortController()
-      res.once('close', () => aborted.abort())
-      const result =
-        path === '/api'
-          ? await dispatch(body.action, body.data, aborted.signal)
-          : path === '/current'
-            ? await project(body.projectId).pairs.request(body, token, aborted.signal)
-            : await project(body.projectId).mcp(body, token, aborted.signal)
-      if (!res.destroyed) json(200, result ?? { ok: true })
-    } catch (e) {
-      json(400, { error: e.message || '操作失败' })
-    } finally {
-      // Also wait for the response to leave the process, even for a completed
-      // write, so a client is not left guessing whether to repeat a request.
-      if (res.destroyed || res.writableFinished) release()
-      else {
-        res.once('finish', release)
-        res.once('close', release)
+      if (
+        closed ||
+        'http://' + req.headers.host !== origin ||
+        (req.headers.origin && req.headers.origin !== origin)
+      )
+        return json(403, { error: '仅允许本机应用访问' })
+      const path = req.url.split('?')[0]
+      if (req.method === 'GET') {
+        const rel = path === '/' ? 'index.html' : path.slice(1)
+        if (!/^(?:index\.html|assets\/[\w.-]+)$/.test(rel) || !types[extname(rel)])
+          return json(404, { error: '文件不存在' })
+        try {
+          const data = await readFile(join(dist, rel))
+          res.writeHead(200, { 'Content-Type': types[extname(rel)] })
+          return res.end(data)
+        } catch {
+          return json(404, { error: '请先执行 npm run build' })
+        }
       }
-    }
-  })
-  try {
-    const bound = await listenLocal(server, port)
-    origin = 'http://127.0.0.1:' + bound
-    writeFileSync(endpoint, JSON.stringify({ port: bound, pid: process.pid, instance: instanceId }), {
-      mode: 0o600,
+      if (req.method !== 'POST' || !['/api', '/mcp', '/current'].includes(path))
+        return json(404, { error: '请求无效' })
+      if (path === '/current' && (req.headers.origin || req.headers['sec-fetch-site']))
+        return json(403, { error: '仅限本机会话命令' })
+      const token = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization || '')?.[1]
+      if (!token || (path === '/api' && token !== admin))
+        return json(403, { error: '网关凭据失效，请重新打开客户端' })
+      if (req.headers['content-type'] !== 'application/json') return json(415, { error: '需要 JSON 请求' })
+      let counted = true
+      operations++
+      const release = () => {
+        if (!counted) return
+        counted = false
+        operations--
+      }
+      try {
+        const chunks = []
+        let size = 0
+        for await (const chunk of req) {
+          size += chunk.length
+          if (size > maxPayload) return json(413, { error: '内容过长' })
+          chunks.push(chunk)
+        }
+        const body = JSON.parse(Buffer.concat(chunks).toString())
+        if (
+          (path === '/api' && passive.has(body.action)) ||
+          (path === '/mcp' &&
+            (body.action === 'noticeWatch' || (body.action === 'attach' && body.params?.heartbeat))) ||
+          (path === '/current' && ['listen', 'push'].includes(body.op))
+        )
+          release()
+        if (!demo && path === '/api' && body.action === 'prepareDemo')
+          return json(400, { error: '请创建或加入项目' })
+        const aborted = new AbortController()
+        res.once('close', () => aborted.abort())
+        const result =
+          path === '/api'
+            ? await dispatch(body.action, body.data, aborted.signal)
+            : path === '/current'
+              ? await project(body.projectId).pairs.request(body, token, aborted.signal)
+              : await project(body.projectId).mcp(body, token, aborted.signal)
+        if (!res.destroyed) json(200, result ?? { ok: true })
+      } catch (e) {
+        json(400, { error: e.message || '操作失败' })
+      } finally {
+        // Also wait for the response to leave the process, even for a completed
+        // write, so a client is not left guessing whether to repeat a request.
+        if (res.destroyed || res.writableFinished) release()
+        else {
+          res.once('finish', release)
+          res.once('close', release)
+        }
+      }
     })
-    published = true
+  try {
+    const bound = worker ? desktopPort : await listenLocal(server, port)
+    origin = 'http://127.0.0.1:' + bound
+    if (!worker) {
+      writeFileSync(endpoint, JSON.stringify({ port: bound, pid: process.pid, instance: instanceId }), {
+        mode: 0o600,
+      })
+      published = true
+    }
   } catch (error) {
     await close()
     throw error
@@ -818,7 +872,8 @@ export async function openGateway({
   }
   return {
     origin,
-    url: origin + '/#session=' + admin,
+    url: worker ? undefined : origin + '/#session=' + admin,
+    ...(worker && { privateRequest }),
     action,
     close,
     openDesktop,

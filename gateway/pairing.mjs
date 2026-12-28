@@ -2,6 +2,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { nativeBridge } from './binding.mjs'
 import { requireValue } from './routing.mjs'
 import { tools, projectGuide } from './tools.mjs'
 import { pluginEnabled, pluginForAgent } from './plugins.mjs'
@@ -21,13 +22,14 @@ const node = process.versions.electron
     ? 'node'
     : join(process.resourcesPath, 'runtime', 'node.exe')
   : process.execPath
-export function base(file, powershell) {
-  requireValue(!/[\r\n\0]/.test(file + command + node), '客户端路径含特殊字符')
+export function base(file, powershell, automatic = false) {
+  const prefix = automatic && nativeBridge ? [nativeBridge, '--session'] : [node, command]
+  requireValue(!/[\r\n\0]/.test(file + prefix.join('')), '客户端路径含特殊字符')
   const quote = (s) =>
     "'" +
     (windows && !powershell ? s.replaceAll('\\', '/') : s).replaceAll("'", powershell ? "''" : "'\\''") +
     "'"
-  return (powershell ? '& ' : '') + [node, command, file].map(quote).join(' ')
+  return (powershell ? '& ' : '') + [...prefix, file].map(quote).join(' ')
 }
 function prompts(row) {
   const powershell = powershellFor(row.plugin)

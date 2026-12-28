@@ -196,11 +196,10 @@ function offline() {
   return Object.assign(Error('Codex 原会话已离线或无法核对，请刷新本机会话'), { code: 'OFFLINE' })
 }
 
-async function scan(env, only) {
+async function scan(env, only, nativeIndex) {
   const home = env.CODEX_HOME || join(env.USERPROFILE || env.HOME || homedir(), '.codex')
   if (!localPath(home)) return []
-  const ids = await writingThreads(home, only)
-  const rows = await metadata(home, ids)
+  const rows = nativeIndex ? await nativeIndex(only) : await metadata(home, await writingThreads(home, only))
   if (!rows.length) return []
   const program = await executable(env)
   const address = env.TANDEM_CODEX_APP_SERVER || ''
@@ -224,9 +223,9 @@ async function scan(env, only) {
   )
 }
 
-export async function discoverCodex({ env = process.env, ids } = {}) {
+export async function discoverCodex({ env = process.env, ids, nativeIndex } = {}) {
   try {
-    return await scan(env, ids)
+    return await scan(env, ids, nativeIndex)
   } catch (err) {
     if (err.code === 'ENOENT') return []
     throw Error('无法读取 Codex 的本机会话索引，请检查访问权限和版本')
@@ -235,7 +234,7 @@ export async function discoverCodex({ env = process.env, ids } = {}) {
 
 // Only the local concrete notice template may be passed here. All native
 // routing fields come from a fresh probe, never a renderer-supplied object.
-export async function deliverCodex(entry, prompt, { env = process.env, signal } = {}) {
+export async function deliverCodex(entry, prompt, { env = process.env, signal, nativeIndex } = {}) {
   if (
     typeof prompt !== 'string' ||
     !prompt.startsWith('Kude 本机收信提醒。') ||
@@ -245,7 +244,7 @@ export async function deliverCodex(entry, prompt, { env = process.env, signal } 
     throw Error('无效的 Codex 提醒')
   const selected = entry?.[route]
   if (!entry?.available || !uuid(entry.id) || entry.id !== selected?.id || signal?.aborted) throw offline()
-  const [live] = await scan(env, [entry.id]).catch(() => [])
+  const [live] = await scan(env, [entry.id], nativeIndex).catch(() => [])
   const current = live?.[route]
   if (
     !live?.available ||

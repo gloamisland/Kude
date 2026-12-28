@@ -1,8 +1,12 @@
-//! Stdio transport for ordinary MCP clients. Host-specific channels retain
-//! their own bridge until thread proof and push notifications are supported.
+#[path = "session.rs"]
+pub mod session;
+// Unified stdio transport for desktop MCP grants.
+#[path = "mcp_notice.rs"]
+mod notice;
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::sync::atomic::Ordering;
 use std::{
     collections::HashMap,
     io::{self, BufRead, Read, Write},
@@ -29,6 +33,7 @@ struct Endpoint {
 }
 
 struct Session {
+    host: notice::Host,
     client: Client,
     grant: Grant,
     lease: String,
@@ -44,12 +49,16 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
 impl Session {
     async fn post(&self, target: &Endpoint, action: &str, params: Value) -> Result<Value, String> {
         let body = json!({"action":action,"params":params,"lease":self.lease,
-            "projectId":self.grant.project_id,"agentId":self.grant.agent_id,"codexClient":false})
+            "projectId":self.grant.project_id,"agentId":self.grant.agent_id,"codexClient":self.host.codex.load(Ordering::SeqCst)})
         .to_string();
         let request = || {
             self.client
                 .post(format!("http://127.0.0.1:{}/mcp", target.port))
-                .timeout(Duration::from_secs(if action == "call" { 60 } else { 4 }))
+                .timeout(Duration::from_secs(match action {
+                    "call" => 60,
+                    "noticeWatch" => 22,
+                    _ => 4,
+                }))
                 .bearer_auth(&self.grant.key)
                 .header("Content-Type", "application/json")
                 .body(body.clone())
@@ -65,22 +74,9 @@ impl Session {
             }
             reply = request().await;
         }
-        let mut response = reply.map_err(|_| interrupted)?;
-        let ok = response.status().is_success();
-        let mut data = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| interrupted)? {
-            if data.len() + chunk.len() > 32 * 1024 * 1024 {
-                return Err("网关响应过大".into());
-            }
-            data.extend_from_slice(&chunk);
-        }
-        let value: Value = serde_json::from_slice(&data).map_err(|_| interrupted)?;
-        if !ok {
-            return Err(value["error"].as_str().unwrap_or("网关拒绝访问").to_owned());
-        }
-        Ok(value)
+        let response = reply.map_err(|_| interrupted)?;
+        decode(response, interrupted).await
     }
-
     async fn attach(&self, heartbeat: bool) -> Result<Value, String> {
         let mut current = self.attached.lock().await;
         let target = read(&self.grant.endpoint)?;
@@ -100,7 +96,7 @@ impl Session {
             *current = Some(target.clone());
         }
         drop(current);
-        self.post(&target,"call",json!({"name":params["name"],"args":params.get("arguments").cloned().unwrap_or(json!({}))})).await
+        self.post(&target,"call",json!({"name":params["name"],"thread":params["thread"],"args":params.get("arguments").cloned().unwrap_or(json!({}))})).await
     }
 }
 
@@ -120,7 +116,14 @@ fn respond(id: &Value, result: Result<Value, (i32, String)>) {
 async fn tool(session: Arc<Session>, id: Value, params: Value) {
     let result = tokio::time::timeout(Duration::from_secs(60), session.call(params)).await;
     let (error, text) = match result {
-        Ok(Ok(v)) => (false, v.to_string()),
+        Ok(Ok(_)) if session.host.conflict.load(Ordering::SeqCst) => (
+            true,
+            "Codex 线程无法核对，请退出当前连接后重新接入原线程".into(),
+        ),
+        Ok(Ok(v)) => {
+            session.start_notifications(false);
+            (false, v.to_string())
+        }
         Ok(Err(e)) => (true, e),
         Err(_) => (true, "网关响应超时，请核对投递记录".into()),
     };
@@ -150,6 +153,7 @@ async fn serve(session: Arc<Session>) {
             }
         }
     });
+    let mut channel_enabled = false;
     let mut heartbeat = None;
     let mut tools = Value::Null;
     let mut waits: HashMap<Value, JoinHandle<()>> = HashMap::new();
@@ -161,6 +165,13 @@ async fn serve(session: Arc<Session>) {
         };
         let params = &msg["params"];
         let method = msg["method"].as_str().unwrap_or("");
+        if method == "notifications/initialized" && heartbeat.is_some() {
+            session.host.ready.store(true, Ordering::SeqCst);
+            if channel_enabled {
+                session.start_notifications(true)
+            }
+            continue;
+        }
         if method == "notifications/cancelled" {
             if let Some(job) = waits.remove(&params["requestId"]) {
                 job.abort()
@@ -179,27 +190,42 @@ async fn serve(session: Arc<Session>) {
         let result = match method {
             "ping" => Ok(json!({})),
             "initialize" if heartbeat.is_some() => Err((-32000, "已初始化，请重新建立连接".into())),
-            "initialize" => match session.attach(false).await {
-                Err(e) => Err((-32000, e)),
-                Ok(info) => {
-                    let s = session.clone();
-                    heartbeat = Some(tokio::spawn(async move {
-                        loop {
-                            sleep(Duration::from_secs(8)).await;
-                            let _ = s.attach(true).await;
+            "initialize" => {
+                session.host.codex.store(
+                    params["clientInfo"]["name"] == "codex-mcp-client",
+                    Ordering::SeqCst,
+                );
+                match session.attach(false).await {
+                    Err(e) => Err((-32000, e)),
+                    Ok(info) => {
+                        let s = session.clone();
+                        heartbeat = Some(tokio::spawn(async move {
+                            loop {
+                                sleep(Duration::from_secs(8)).await;
+                                let _ = s.attach(true).await;
+                            }
+                        }));
+                        session.host.is_thread.store(
+                            session.host.codex.load(Ordering::SeqCst)
+                                && info["noticeHost"] == "Codex",
+                            Ordering::SeqCst,
+                        );
+                        channel_enabled =
+                            session.host.channel && info["noticeHost"] == "Claude Code";
+                        let mut caps = json!({"tools":{}});
+                        if channel_enabled {
+                            caps["experimental"] = json!({"claude/channel":{}})
                         }
-                    }));
-                    tools = info["tools"].clone();
-                    let version = params["protocolVersion"]
-                        .as_str()
-                        .filter(|v| PROTOCOLS.contains(v))
-                        .unwrap_or(PROTOCOLS[0]);
-                    Ok(
-                        json!({"protocolVersion":version,"capabilities":{"tools":{}},
-                        "serverInfo":{"name":"kude","version":env!("CARGO_PKG_VERSION")},"instructions":info["instructions"]}),
-                    )
+                        tools = info["tools"].clone();
+                        let version = params["protocolVersion"]
+                            .as_str()
+                            .filter(|v| PROTOCOLS.contains(v))
+                            .unwrap_or(PROTOCOLS[0]);
+                        Ok(json!({"protocolVersion":version,"capabilities":caps,
+                        "serverInfo":{"name":"kude","version":env!("CARGO_PKG_VERSION")},"instructions":info["instructions"]}))
+                    }
                 }
-            },
+            }
             _ if heartbeat.is_none() => Err((-32000, "请先初始化 Kude".into())),
             "tools/list" => Ok(json!({"tools":tools})),
             "tools/call" => {
@@ -213,7 +239,13 @@ async fn serve(session: Arc<Session>) {
                 if wait && waits.len() >= 4 {
                     Err((-32000, "当前等待过多，稍后重试".into()))
                 } else {
-                    let task = tool(session.clone(), id.clone(), params.clone());
+                    if !params.is_object() {
+                        respond(id, Err((-32602, "Invalid params".into())));
+                        continue;
+                    }
+                    let mut local = params.clone();
+                    local["thread"] = session.host.pin(params, &session.grant.key);
+                    let task = tool(session.clone(), id.clone(), local);
                     if wait {
                         waits.insert(id.clone(), tokio::spawn(task));
                     } else {
@@ -226,6 +258,7 @@ async fn serve(session: Arc<Session>) {
         };
         respond(id, result);
     }
+    session.host.stop();
     for job in waits.into_values() {
         job.abort()
     }
@@ -239,22 +272,18 @@ async fn serve(session: Arc<Session>) {
     }
 }
 
-pub fn run(path: &Path) -> Result<(), String> {
+pub fn run(path: &Path, channel: bool) -> Result<(), String> {
     let grant = read(path)?;
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
     rt.block_on(async {
-        let client = Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .timeout(Duration::from_secs(60))
-            .connect_timeout(Duration::from_secs(3))
-            .build()
-            .map_err(|e| e.to_string())?;
+        let client = client()?;
+        let mut host = notice::Host::default();
+        host.channel = channel;
         serve(Arc::new(Session {
+            host,
             client,
             grant,
             lease: uuid::Uuid::new_v4().to_string(),
@@ -263,4 +292,30 @@ pub fn run(path: &Path) -> Result<(), String> {
         .await;
         Ok(())
     })
+}
+
+fn client() -> Result<Client, String> {
+    Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .timeout(Duration::from_secs(60))
+        .connect_timeout(Duration::from_secs(3))
+        .build()
+        .map_err(|e| e.to_string())
+}
+async fn decode(mut response: reqwest::Response, interrupted: &str) -> Result<Value, String> {
+    let ok = response.status().is_success();
+    let mut data = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| interrupted)? {
+        if data.len() + chunk.len() > 32 * 1024 * 1024 {
+            return Err("网关响应过大".into());
+        }
+        data.extend_from_slice(&chunk);
+    }
+    let value: Value = serde_json::from_slice(&data).map_err(|_| interrupted)?;
+    if !ok {
+        return Err(value["error"].as_str().unwrap_or("网关拒绝访问").to_owned());
+    }
+    Ok(value)
 }

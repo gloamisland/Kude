@@ -1,11 +1,14 @@
 #![windows_subsystem = "windows"]
 #[cfg(feature = "online-updates")]
 mod channel;
+mod agent;
+mod gateway;
 mod island;
 mod mcp;
 mod native;
 mod runtime;
 mod service;
+mod store;
 mod tray;
 mod update;
 mod vault;
@@ -466,9 +469,27 @@ fn smoke() -> bool {
 }
 fn main() {
     let mut args = env::args_os().skip(1);
-    if args.next().as_deref() == Some(std::ffi::OsStr::new("--mcp-stdio")) {
+    let mode = args.next();
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--session")) {
+        let Some(file) = args.next() else { std::process::exit(2) };
+        let Ok(words) = args.map(|s| s.into_string()).collect::<Result<Vec<_>, _>>() else { std::process::exit(2) };
+        match mcp::session::run(std::path::Path::new(&file), &words) {
+            Ok(value) => println!("{value}"),
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--mcp-stdio")) {
         let Some(path) = args.next() else { std::process::exit(2) };
-        if args.next().is_some() || mcp::run(std::path::Path::new(&path)).is_err() {
+        let channel = match args.next() {
+            None => false,
+            Some(v) if v == "--claude-channel" => true,
+            _ => std::process::exit(2),
+        };
+        if args.next().is_some() || mcp::run(std::path::Path::new(&path), channel).is_err() {
             std::process::exit(1);
         }
         return;

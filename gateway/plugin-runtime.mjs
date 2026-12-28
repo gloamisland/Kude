@@ -8,11 +8,12 @@ import { lstat, readFile, mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 
 // Bundled hosts use the same interface, retaining private OS handles in-process.
-export function builtinDrivers() {
+export function builtinDrivers(discoverHost) {
   return new Map(
     plugins
       .filter((p) => p.driver)
       .map((p) => {
+        const nativeIndex = discoverHost && p.nativeIndex ? (ids) => discoverHost(p.id, ids) : undefined
         let driver
         const load = () =>
           (driver ??= import(new URL(p.module, import.meta.url)).then((m) => activateModule(m, p)))
@@ -25,10 +26,10 @@ export function builtinDrivers() {
               if (current) await (await current).dispose?.()
             },
             async discover(opts) {
-              return (await load()).discover(opts)
+              return (await load()).discover({ ...opts, nativeIndex })
             },
-            async deliver(...args) {
-              return (await load()).deliver(...args)
+            async deliver(entry, text, options) {
+              return (await load()).deliver(entry, text, { ...options, nativeIndex })
             },
             ...(p.openSession && {
               async openSession(options) {

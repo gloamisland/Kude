@@ -20,6 +20,7 @@ const builtins = [
     driver: 'codex',
     module: './native-codex.mjs',
     identity: 'thread',
+    nativeIndex: true,
     pushModes: ['queue', 'loaded'],
     noticeMode: 'codex',
     version: '1.0.0',

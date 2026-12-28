@@ -27,6 +27,8 @@ async function until(check, timeout = 14500) {
     await delay(50)
   }
 }
+const binary = process.env.KUDE_TEST_BRIDGE
+if (binary) (await import('../gateway/binding.mjs')).useDesktopBridge(binary)
 async function setup(t, joinTeam) {
   const profile = isolatedProfile(t)
   const dir = join(profile.root, "Kude 私有 '测试'")
@@ -97,11 +99,16 @@ async function setup(t, joinTeam) {
     }
     const code = text.match(/pairings[\\/]([a-f0-9-]{36})\.json/)[1]
     const file = join(dir, 'pairings', code + '.json')
-    const { stdout } = await run(process.execPath, [resolve('gateway/session.mjs'), file, ...args], {
-      env: { ...profile.env, [i ? 'CLAUDE_CODE_SESSION_ID' : 'CODEX_THREAD_ID']: nodes[i].id },
-      timeout: 8000,
-      windowsHide: true,
-    })
+    if (binary) assert.ok(text.includes("'--session'") && !text.includes('session.mjs'))
+    const { stdout } = await run(
+      binary || process.execPath,
+      [binary ? '--session' : resolve('gateway/session.mjs'), file, ...args],
+      {
+        env: { ...profile.env, [i ? 'CLAUDE_CODE_SESSION_ID' : 'CODEX_THREAD_ID']: nodes[i].id },
+        timeout: 8000,
+        windowsHide: true,
+      },
+    )
     return JSON.parse(stdout)
   }
   const receive = (i, n = -1) =>

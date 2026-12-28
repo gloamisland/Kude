@@ -66,6 +66,7 @@ export async function interactiveOptions(ask, interfaces = networkInterfaces()) 
 const modules = (dir, names) => names.split(' ').map((name) => dir + '/' + name + '.mjs')
 const files = [
   'scripts/lan-guest.mjs',
+  'gateway/schema.sql',
   'sdk/index.mjs',
   ...modules(
     'gateway',

@@ -35,6 +35,7 @@ for (const edition of ['win-x64', 'win-x64-lite']) {
     assert.equal(owner.version, version)
     assert.equal(owner.protocol, 2)
     const endpoint = await read('endpoint')
+    assert.equal(endpoint?.pid, client.pid, 'The Rust desktop must own the gateway listener')
     const page = await fetch('http://127.0.0.1:' + endpoint.port + '/', { signal: AbortSignal.timeout(5000) })
     assert.equal(page.status, 200)
     assert.match(await page.text(), /<script\b/)
