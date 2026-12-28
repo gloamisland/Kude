@@ -144,6 +144,19 @@ test('Codex 插件只发布进程状态，列工具不接入，拒绝伪造或�
   assert.ok(!existsSync(f.registry))
 })
 
+test('Codex 已安装但尚未接入时说明下一步，不把等待配对报作权限错误', { timeout: 30000 }, async t => {
+  const f = fixture(t)
+  await f.initialize()
+  const thread = randomUUID()
+  const result = await f.call(thread, 'receive')
+  assert.ok(!result.isError)
+  const info = JSON.parse(result.content[0].text)
+  assert.equal(info.connected, false)
+  assert.equal(info.status, 'awaiting_connection')
+  assert.match(info.hint, /接入本机会话/)
+  assert.equal((await f.call(thread, 'project_context')).isError, true)
+})
+
 test('Codex 同一 MCP 进程双线程冷启动、定向查收、回复隔离及退出撤销', { timeout: 75000 }, async (t) => {
   const f = fixture(t)
   await f.initialize()

@@ -121,7 +121,11 @@ async function call({ name, arguments: args = {}, _meta }) {
         }
       })
       state.wake = undefined
-      if (!state.current) throw Error()
+      if (!state.current) return {
+        connected: false,
+        status: 'awaiting_connection',
+        hint: '尚未收到 Kude 的连接确认。请在 Kude 的「接入本机会话」中核对这条 Codex 会话。已勾选则等待自动提醒，无需重试。',
+      }
     }
     const item = state.pending.get(name)
     if (!item && name === 'receive') return []
@@ -176,7 +180,7 @@ try {
         result: {
           protocolVersion: protocols.includes(params.protocolVersion) ? params.protocolVersion : '2025-06-18',
           capabilities: { tools: {} },
-          serverInfo: { name: 'kude', version: '0.1.0' },
+          serverInfo: { name: 'kude', version: '0.1.1' },
           instructions,
         },
       })

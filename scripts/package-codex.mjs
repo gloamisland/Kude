@@ -23,7 +23,7 @@ await json(join(out, '.agents', 'plugins', 'marketplace.json'), {
 })
 await json(join(plugin, '.codex-plugin', 'plugin.json'), {
   name: 'kude',
-  version: '0.1.0',
+  version: '0.1.1',
   license: 'MIT',
   author: { name: 'Kude' },
   description: '在已接入 Kude 的 Codex 对话中查收消息、查阅项目资料、提问和答复。',
