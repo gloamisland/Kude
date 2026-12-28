@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
+const messageRows = readFileSync(new URL('./message-rows.sql', import.meta.url), 'utf8')
 export function deliveryStatus(s) {
   if (s.queued) return 'queued'
   if (s.delivered) return 'delivered'
@@ -980,21 +981,7 @@ export class Store {
   }
   #rows(pid, clause, ...params) {
     return this.db
-      .prepare(
-        `SELECT m.data, ${answerFields('m')},
-          (SELECT f.fetchedAt FROM session_fetches f WHERE f.project=m.project AND f.id=m.id
-            AND f.target=json_extract(m.data,'$.to')) AS sessionFetchedAt,
-          (SELECT json_object(
-          'total',count(*),
-          'queued',count(*) FILTER (WHERE state='queued'),
-          'blocked',count(*) FILTER (WHERE state='queued' AND ${parentStopped}),
-          'delivered',count(*) FILTER (WHERE state='delivered'),
-          'read',count(*) FILTER (WHERE state='read'),
-          'cancelled',count(*) FILTER (WHERE state='cancelled'))
-          FROM deliveries d WHERE d.project=m.project AND d.id=m.id
-        ) AS stats
-        FROM messages m WHERE project=? ${clause}`,
-      )
+      .prepare(messageRows + ' ' + clause)
       .all(pid, ...params)
       .map(({ data, stats, answer, sessionFetchedAt }) => {
         const m = JSON.parse(data),

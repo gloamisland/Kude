@@ -67,6 +67,7 @@ const modules = (dir, names) => names.split(' ').map((name) => dir + '/' + name 
 const files = [
   'scripts/lan-guest.mjs',
   'gateway/schema.sql',
+  'gateway/message-rows.sql',
   'sdk/index.mjs',
   ...modules(
     'gateway',

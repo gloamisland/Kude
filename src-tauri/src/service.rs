@@ -111,6 +111,7 @@ impl Service {
                             "discoverHost" => crate::agent::discover(p),
                             "initializeStore" => crate::store::initialize(&handler.paths.home),
                             "createLocal" => crate::store::create(&handler.paths.home, p),
+                            "readMessages" => crate::messages::read(&handler.paths.home, p),
                             "seal" => value().and_then(vault::seal).map(Value::String),
                             "open" => value()
                                 .and_then(|v| vault::open(v, &handler.paths.legacy))
@@ -403,7 +404,7 @@ mod tests {
                 &url,
                 token,
                 "send",
-                json!({"projectId":id,"kind":"ask","spaceId":space,"to":agent,"body":"hello"}),
+                json!({"projectId":id,"kind":"ask","spaceId":space,"to":agent,"body":"hello","fileName":"notes.md","fileText":"核对附件"}),
             )
             .await;
             let (_, rows) = post(
@@ -414,6 +415,15 @@ mod tests {
             .await;
             assert!(q["id"].is_string());
             assert_eq!(rows[0]["id"], q["id"]);
+            let file = api(
+                &url,
+                token,
+                "readAttachment",
+                json!({"projectId":id,"spaceId":space,"id":q["id"]}),
+            )
+            .await;
+            assert_eq!(file["content"], "核对附件");
+            assert_eq!(post(&url,token,json!({"action":"readAttachment","data":{"projectId":id,"spaceId":"another","id":q["id"]}})).await.0,400);
             assert_eq!(
                 post(
                     &mcp,
@@ -427,6 +437,32 @@ mod tests {
                 .0,
                 200
             );
+            let latest = api(
+                &url,
+                token,
+                "history",
+                json!({"projectId":id,"spaceId":space,"limit":1}),
+            )
+            .await;
+            assert_eq!(latest["hasMore"], true);
+            let rid = &latest["items"][0]["id"];
+            let earlier = api(
+                &url,
+                token,
+                "history",
+                json!({"projectId":id,"spaceId":space,"before":rid}),
+            )
+            .await;
+            assert_eq!(earlier["items"][0]["answerId"], *rid);
+            let discussion = api(
+                &url,
+                token,
+                "thread",
+                json!({"projectId":id,"spaceId":space,"id":rid}),
+            )
+            .await;
+            assert_eq!(discussion["items"][0]["id"], q["id"]);
+            assert_eq!(discussion["items"][1]["body"], "received");
             assert_eq!(post(&mcp, key, frame("detach", json!({}))).await.0, 200);
             id.clone()
         });

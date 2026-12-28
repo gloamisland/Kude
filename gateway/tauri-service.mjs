@@ -141,7 +141,9 @@ process.on('SIGTERM', disconnected)
 local.on('line', (line) => {
   let data
   try {
-    if (line.length > (desktopPort ? 9 * 1024 * 1024 : 65536)) return
+    // Rust bounds browser requests before writing the private pipe. A local
+    // SQLite result (for example a full discussion) can exceed that limit.
+    if (!desktopPort && line.length > 65536) return
     data = JSON.parse(line)
   } catch {
     return

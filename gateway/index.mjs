@@ -326,6 +326,7 @@ export async function openGateway({
   try {
     if (worker) await desktopStore('initializeStore')
     db = new Store(dir, vault, worker)
+    if (worker) db.readMessages = (params) => desktopStore('readMessages', params)
     if (vault?.migrate) await vault.migrate(db)
     for (const p of await db.projects()) attach(p)
     syncDrivers()
