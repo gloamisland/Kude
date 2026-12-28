@@ -1,6 +1,8 @@
 import type { Delivery } from './index.js'
 export interface SessionTools {
   readonly action: Delivery['action']
+  readonly handshake: boolean
+  contextStamp(): Promise<{knowledge:string;discussion:string}>
   list(): Promise<
     ReadonlyArray<{ readonly name: string; readonly description: string; readonly inputSchema: object }>
   >
@@ -27,6 +29,7 @@ export interface ExposureOptions {
   sessionId: string
   sessionEnv?: string
   title?: string
+  notificationMode?: 'silentHandshake' | 'channel'
   cwd?: string
   root?: string
   /** Return false or throw if the exact session cannot accept this notice. */

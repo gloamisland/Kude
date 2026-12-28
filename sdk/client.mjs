@@ -87,6 +87,8 @@ export function sessionTools({ pluginId, sessionId, notice, signal, host = "Othe
     (catalog ??= send('help', {}).then((items) => Object.freeze(items.map((item) => Object.freeze(item)))))
   const tools = Object.freeze({
     action,
+    handshake: action === 'receive' && notice.handshake === true,
+    contextStamp: () => send('context_stamp', {}),
     list,
     async call(name, args = {}) {
       if (!(await list()).some((t) => t.name === name)) throw Error('未知项目工具')

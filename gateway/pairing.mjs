@@ -329,6 +329,15 @@ export class Pairings {
         requireValue(this.rows.get(a.id) === row && !signal.aborted, invalid)
       }
       requireValue(op === 'leave' || lease.reachable, '目标会话离线，请在本机确认连接')
+      if (op === 'context_stamp' && row.plugin.shell === 'tools') {
+        requireValue(!a.paused && !r.project.accessBlocked, invalid)
+        const roster = r.roster()
+        const digest = value => createHmac('sha256', proof).update(JSON.stringify(value)).digest('hex')
+        return {
+          knowledge: digest(r.kb.status().snapshotId ?? null),
+          discussion: digest(a.spaceIds.map(id => r.db.latestDiscussion(r.project.id,id,a.id,roster)))
+        }
+      }
       if (op === 'ask_approved') return r.automatic.sendQuestion(row, data.args)
       if (op === 'answer_approved' || op === 'draft_answer')
         return r.automatic.answer(row, data.args, op === 'draft_answer')

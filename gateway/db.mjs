@@ -771,6 +771,12 @@ export class Store {
       nextBefore: more ? page.at(-1).id : null,
     }
   }
+  latestDiscussion(pid, space, self, peers) {
+    return this.db.prepare(`SELECT m.id FROM messages m WHERE ${visibleUpdate('m')}
+      AND json_extract(m.data,'$.from')<>$self AND json_extract(m.data,'$.kind') IN ('post','reply')
+      AND NOT EXISTS (SELECT 1 FROM json_each(m.data,'$.mentions') WHERE value=$self)
+      ORDER BY m.rowid DESC LIMIT 1`).get(updateScope(pid, space, self, peers))?.id ?? null
+  }
   spaceUpdates(pid, space, self, peers, words, offset, limit) {
     const rows = this.db
       .prepare(

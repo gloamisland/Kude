@@ -51,6 +51,7 @@ const required = {
     'resources/extensions/claude/plugins/kude/.mcp.json',
     'resources/extensions/claude/plugins/kude/server.mjs',
     'resources/extensions/claude/plugins/kude/hooks/hooks.json',
+    'resources/extensions/claude/plugins/kude/context.mjs',
     'resources/extensions/claude/plugins/kude/permission.mjs',
     'resources/extensions/claude/plugins/kude/tools.json',
     'resources/extensions/claude/plugins/kude/sdk/host.mjs',

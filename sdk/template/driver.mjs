@@ -100,6 +100,7 @@ export default function activate({ plugin, defineDriver, registry = root }) {
               await exchange(plugin.id, row, undefined, signal)
               const { id, title, cwd, updatedAt } = row
               const entry = { id, title, cwd, updatedAt, available: true }
+              if (['silentHandshake','channel'].includes(row.notificationMode)) entry.notificationMode = row.notificationMode
               records.set(entry, row)
               entries.push(entry)
             } catch {

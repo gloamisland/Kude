@@ -50,6 +50,7 @@ export async function exposeSession({
     ? pluginId.toUpperCase().replaceAll('-', '_') + '_SESSION_ID'
     : '',
   title = '',
+  notificationMode,
   cwd = process.cwd(),
   onNotice,
   root = join(homedir(), '.kude', 'sessions'),
@@ -145,6 +146,7 @@ export async function exposeSession({
     await publish(path, {
       id: sessionId,
       title,
+      ...(['silentHandshake','channel'].includes(notificationMode) ? { notificationMode } : {}),
       cwd,
       pid: process.pid,
       port: server.address().port,

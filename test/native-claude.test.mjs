@@ -532,11 +532,11 @@ for (const [policy, description] of [
   )
 }
 
-test('打包的 Claude 扩展以 MCP 查收，插件提醒不含命令或私密参数，重置会话后拒绝访问',async t=>{
+for(const channel of [false,true])test('打包的 Claude 扩展以 MCP 查收，静默连接，隔离上下文，通道 '+(channel?'Channels':'peer'),{timeout:30000},async t=>{
  const f=await fixture(t)
  const out=join(f.cwd,'market')
  execFileSync(process.execPath,['scripts/package-claude.mjs',out],{windowsHide:true})
- const child=spawn(process.execPath,[join(out,'plugins/kude/server.mjs')],{env:{...f.env,CLAUDE_CODE_SESSION_ID:f.record.sessionId},stdio:['pipe','pipe','inherit'],windowsHide:true})
+ const child=spawn(process.execPath,[join(out,'plugins/kude/server.mjs')],{env:{...f.env,KUDE_CLAUDE_CHANNEL:channel?'1':'0',CLAUDE_CODE_SESSION_ID:f.record.sessionId},stdio:['pipe','pipe','inherit'],windowsHide:true})
  const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]()
  let id=0
  const rpc=async(method,params={})=>{
@@ -549,7 +549,8 @@ test('打包的 Claude 扩展以 MCP 查收，插件提醒不含命令或私密�
  }
  let g
  try{
- await rpc('initialize',{protocolVersion:'2025-06-18'})
+ const init=await rpc('initialize',{protocolVersion:'2025-06-18'})
+ assert.equal(Boolean(init.capabilities.experimental?.['claude/channel']),channel)
  const list=await rpc('tools/list')
  assert.ok(list.tools.some(t=>t.name==='receive'))
  const decide=(tool_name,hook_event_name='PreToolUse')=>execFileSync(process.execPath,
@@ -571,7 +572,7 @@ test('打包的 Claude 扩展以 MCP 查收，插件提醒不含命令或私密�
  const act=(op,data)=>g.action(op,{projectId,...data})
  const spaceId=(await act('state')).spaces[0].id
  const [entry]=(await act('discoverSessions',{spaceId})).sessions
- assert.match(entry.detail,/MCP/)
+ assert.match(entry.detail,channel?/Channels/:/MCP/)
  const {ids:[to]}=await act('bindSessions',{spaceId,items:[{key:entry.key,name:'对话'}]})
  const waitFor=async count=>{
  for(let i=0;i<200&&f.payloads.length<count;i++)await delay(60)
@@ -580,11 +581,36 @@ test('打包的 Claude 扩展以 MCP 查收，插件提醒不含命令或私密�
  assert.match(msg,/receive/)
  assert.doesNotMatch(msg,/noticeId|pairings|--session|Bash|PRIVATE|\.exe|\.json/)
  }
- await waitFor(1)
+ const hook=async(session_id=f.record.sessionId)=>{
+   const p=spawn(process.execPath,[join(out,'plugins/kude/context.mjs')],{env:f.env,windowsHide:true})
+   let text=''
+   p.stdout.on('data',chunk=>{text+=chunk})
+   p.stdin.end(JSON.stringify({hook_event_name:'UserPromptSubmit',session_id,prompt:'PRIVATE'}))
+   await once(p,'close')
+   return text
+ }
+ for(let i=0;i<100;i++){
+   if(!(await call('project_context')).isError)break
+   await delay(60)
+ }
+ assert.equal((await call('project_context')).isError,undefined)
+ assert.equal(await hook(),'')
+ assert.equal(f.payloads.length,0)
+ await act('send',{kind:'post',body:'PRIVATE',to:'*',spaceId})
+ assert.equal(await hook(randomUUID()),'')
+ const hint=await hook()
+ assert.match(hint,/新讨论/)
+ assert.doesNotMatch(hint,/PRIVATE/)
+ assert.equal(await hook(),'')
  assert.equal((await call('receive',{body:'PRIVATE'})).isError,true)
- assert.equal(JSON.parse((await call('receive')).content[0].text).connected,true)
+ assert.deepEqual(JSON.parse((await call('receive')).content[0].text),[])
  await act('send',{kind:'ask',body:'PRIVATE',to,spaceId})
- await waitFor(2)
+ if(channel){
+   const event=JSON.parse((await lines.next()).value)
+   assert.equal(event.method,'notifications/claude/channel')
+   assert.equal(event.params.content,'Kude · receive')
+   assert.equal(f.payloads.length,0)
+ }else await waitFor(1)
  assert.equal(JSON.parse((await call('receive')).content[0].text)[0].body,'PRIVATE')
  assert.deepEqual(JSON.parse((await call('receive')).content[0].text),[])
  assert.equal(JSON.parse((await call('project_context')).content[0].text).project,'测试')

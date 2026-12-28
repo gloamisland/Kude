@@ -200,7 +200,7 @@ pub fn dispatch(p: &Value) -> Result<Value, String> {
                 };
                 jobs.push(scope.spawn(move||{
  exchange(plugin,&r,None)?;
- Some(json!({"id":r["id"],"title":r["title"].as_str(),"cwd":r["cwd"].as_str(),"updatedAt":r["updatedAt"].as_u64(),"available":true,"generation":generation(&r)}))
+ Some(json!({"id":r["id"],"title":r["title"].as_str(),"notificationMode":r["notificationMode"].as_str().filter(|v| matches!(*v,"silentHandshake"|"channel")),"cwd":r["cwd"].as_str(),"updatedAt":r["updatedAt"].as_u64(),"available":true,"generation":generation(&r)}))
  }))
             }
             for job in jobs {

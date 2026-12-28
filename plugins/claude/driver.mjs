@@ -218,7 +218,7 @@ export default function activate({ defineDriver }) {
         if(extension){
           sessions.set(row,extension)
           row.companion=true
-          row.detail='已连接 Kude 扩展 · 通过 MCP 查收'
+          row.detail=extension.notificationMode==='channel'?'已连接 Kude 扩展 · Channels 模式':'已连接 Kude 扩展 · 通过 MCP 查收'
         }else row.detail='终端命令收信 · 可能逐次询问权限'
       }
       return rows
@@ -233,9 +233,10 @@ export default function activate({ defineDriver }) {
       if(!tool)throw offline()
       await options.companion.deliver(extension,text,options)
       options.signal?.throwIfAborted()
+      if(extension.notificationMode==='channel'||(extension.notificationMode==='silentHandshake'&&options.notice.handshake))return
       // Keep the private notice in the paired MCP process. The host receives
       // no project content, shell instructions, credentials or local paths.
-      await recipient.send('Kude 本机收信提醒。'+text+' 请用 Kude 插件的 '+tool+' 工具处理本次通知。')
+      await recipient.send('Kude 本机收信提醒。'+tool)
     }
   })
 }

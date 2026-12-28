@@ -215,8 +215,8 @@ function notice(powershell, purpose, file) {
   )
 }
 
-function delivery(row, action, id) {
-  return row.plugin.shell === 'tools' ? { notice: { file: row.file, action, id } } : {}
+function delivery(row, action, id, handshake = false) {
+  return row.plugin.shell === 'tools' ? { notice: { file: row.file, action, id, ...(handshake ? { handshake: true } : {}) } } : {}
 }
 
 function prompt(row, batch) {
@@ -1489,7 +1489,7 @@ export class AutomaticInbox {
     const state = row.auto
     try {
       await this.directory.deliver(this.r.project, row.a, entry, prompt(row, batch), {
-        ...delivery(row, 'receive', batch.id),
+        ...delivery(row, 'receive', batch.id, batch.welcome && !batch.ids.length),
         signal: row.controller.signal,
       })
       if (state.batch === batch) this.status(row, 'submitted', '已提交提示，等待原会话查收')

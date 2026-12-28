@@ -139,6 +139,7 @@ export const sources = [
   'plugins/codex/extension/server.mjs',
   'test/codex-companion.test.mjs',
   'plugins/claude/extension/server.mjs',
+  'plugins/claude/extension/context.mjs',
   'plugins/claude/extension/permission.mjs',
   'plugins/claude/extension/README.md',
   'test/deepseek-harness.test.mjs',
