@@ -79,6 +79,44 @@ class SetupTests {
             Environment.ExitCode=1;
         }
     }
+    static string History(string root,string v) {
+        var folder=Path.Combine(root,v);
+        Directory.CreateDirectory(Path.Combine(folder,@"resources\app"));
+        var rows=new System.Collections.Generic.Dictionary<string,string>();
+        foreach(string item in new[]{"Kude.exe","KudeSetup.exe",@"resources\app\package.json"}){
+            string path=Path.Combine(folder,item);
+            File.WriteAllText(path,"{\"version\":\""+v+"\"}");
+            using(var hash=System.Security.Cryptography.SHA256.Create())
+                rows.Add(item,Convert.ToBase64String(hash.ComputeHash(File.ReadAllBytes(path))));
+        }
+        var json=new System.Web.Script.Serialization.JavaScriptSerializer();
+        File.WriteAllText(Path.Combine(folder,"kude-install.json"),json.Serialize(rows));
+        return folder;
+    }
+
+    static void HistoryChecks(string root) {
+        string prior=History(root,"0.9.10"), stale=History(root,"0.9.9");
+        string held=History(root,"0.9.8"), changed=History(root,"0.9.7");
+        string extra=History(root,"0.9.6"), pinned=History(root,"0.9.5");
+        string future=History(root,"99.0.0");
+        File.AppendAllText(Path.Combine(changed,"Kude.exe"),"edit");
+        File.WriteAllText(Path.Combine(extra,"notes.txt"),"mine");
+        string binding=Path.Combine(root,@"data\bindings\agent\generation");
+        Directory.CreateDirectory(binding);
+        var config=Path.Combine(binding,"mcp.json");
+        File.WriteAllText(config,pinned.Replace('\\','/')+"/resources/app/gateway/bridge.mjs");
+        var app=New("new");
+        using(var lease=File.Open(Path.Combine(held,"Kude.exe"),FileMode.Open,FileAccess.Read,FileShare.None))
+            app.PruneVersions();
+        Check(!Directory.Exists(stale),"Old version was not collected");
+        foreach(var keep in new[]{prior,held,changed,extra,pinned,future,Path.Combine(root,version)})
+            Check(File.Exists(Path.Combine(keep,"Kude.exe")),"Removed protected build: "+keep);
+        File.Delete(config);
+        app.PruneVersions();
+        Check(!Directory.Exists(held)&&!Directory.Exists(pinned),"Deferred cleanup failed");
+        Check(File.ReadAllText(Path.Combine(extra,"notes.txt"))=="mine","Personal file removed");
+    }
+
     static void Run(string[] args) {
         sandbox=Path.GetFullPath(args[0]);
         var root=Path.Combine(sandbox,"new","local","Programs","Kude");
@@ -182,6 +220,7 @@ class SetupTests {
         Directory.Move(backup,backup+"-offline");
         New("failure").RemoveInstalledFiles();
         Check(!File.Exists(Path.Combine(failedRoot,version,"Kude.exe")),"Missing profile blocked uninstall");
+        HistoryChecks(selected);
         var receipt=Path.Combine(selected,version,"kude-install.json");
         var inventory=File.ReadAllText(receipt);
         var unknown=Path.Combine(selected,version,"personal.txt");

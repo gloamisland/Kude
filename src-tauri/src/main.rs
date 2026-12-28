@@ -255,6 +255,9 @@ async fn desktop_action(
             };
             return Ok(Value::Bool(opened));
         }
+        "prune-versions" => {
+            update::prune_after_startup();
+        }
         "installed-update" => {
             #[allow(unused_mut)]
             let mut result = update::inspect();

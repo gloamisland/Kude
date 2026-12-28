@@ -344,7 +344,7 @@ public sealed class Setup {
             undo.Push(RestoreFile(preference));
             Record(preference,new { root=root, data=external?Field(preference,"data"):nextData });
             undo.Push(RestoreFile(marker));
-            Record(marker,new { version=VersionText });
+            Record(marker,new { version=VersionText, healthy=Field(marker,"healthy"), fallback=Field(marker,"fallback") });
             InstalledProgram=program;
             if(registerSystem) {
                 undo.Push(RestoreFile(Maintenance));
@@ -398,6 +398,109 @@ public sealed class Setup {
         key.SetValue("NoRepair",1);
     }
 
+    static bool ValidEntry(string name) {
+        return Regex.IsMatch(name,@"^(?:(?:resources|help|skills)\\|Kude(?:Setup)?\.exe$|README(?:\.en)?\.md$|LICENSE$|(?:UI-LICENSES|RUST-NOTICES)\.txt$)") &&
+            !name.Contains("..") && name.IndexOfAny(new[]{':','/'})<0;
+    }
+
+    // Only inspect Kude's own generated binding files, never external agent settings.
+    bool Referenced(string dir) {
+        foreach(string location in links) {
+            string link=Path.Combine(location,"Kude.lnk");
+            if(File.Exists(link) && Within(dir,ShortcutTarget(link)))return true;
+        }
+        var bindings=Path.Combine(data,"bindings");
+        Plain(bindings);
+        if(!Directory.Exists(bindings))return false;
+        string prefix=Full(dir).Replace('\\','/')+"/";
+        foreach(var agent in Directory.GetDirectories(bindings)){
+            Plain(agent);
+            foreach(var generation in Directory.GetDirectories(agent)){
+                Plain(generation);
+                var config=Path.Combine(generation,"mcp.json");
+                Plain(config);
+                if(File.Exists(config) && File.ReadAllText(config).Replace(@"\\","/").IndexOf(prefix,StringComparison.OrdinalIgnoreCase)>=0)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    // Inspect every entry first. A locked, untracked or changed file pins the whole build.
+    static void InventoryTree(string dir,HashSet<string> expected,List<string> children) {
+        foreach(var entry in Directory.EnumerateFileSystemEntries(dir)) {
+            if((File.GetAttributes(entry)&FileAttributes.ReparsePoint)!=0)
+                throw new IOException("Linked path");
+            if(Directory.Exists(entry)){
+                if(!expected.Contains(entry))throw new IOException("Unknown directory");
+                InventoryTree(entry,expected,children);
+                children.Add(entry);
+            } else if(!expected.Contains(entry))throw new IOException("Unknown file");
+        }
+    }
+
+    void PruneBuild(string dir) {
+        if(Within(dir,data) || Within(dir,profile) || Referenced(dir))return;
+        var receipt=Path.Combine(dir,"kude-install.json");
+        Plain(dir); Plain(receipt);
+        var names=Json.Deserialize<Dictionary<string,string>>(File.ReadAllText(receipt));
+        if(!names.ContainsKey("Kude.exe") || !names.ContainsKey("KudeSetup.exe") ||
+            !names.ContainsKey(@"resources\app\package.json"))return;
+        var expected=new HashSet<string>(StringComparer.OrdinalIgnoreCase){receipt};
+        var files=new List<string>();
+        foreach(var item in names) {
+            if(!ValidEntry(item.Key))return;
+            var file=Full(Path.Combine(dir,item.Key));
+            if(!Within(dir,file) || Same(dir,file) || !expected.Add(file))return;
+            for(var p=Path.GetDirectoryName(file);!Same(p,dir);p=Path.GetDirectoryName(p))expected.Add(p);
+            files.Add(file);
+        }
+        var folders=new List<string>();
+        InventoryTree(dir,expected,folders);
+        if(Field(Path.Combine(dir,@"resources\app\package.json"),"version")!=Path.GetFileName(dir))return;
+        foreach(var file in files) {
+            using(var input=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.None))
+            using(var hash=SHA256.Create())
+                if(Convert.ToBase64String(hash.ComputeHash(input))!=names[file.Substring(dir.Length+1)])return;
+        }
+        // Never recursively delete a version directory. Leave anything newly added alone.
+        foreach(var file in files)File.Delete(file);
+        foreach(var folder in folders)Directory.Delete(folder,false);
+        File.Delete(receipt);
+        Directory.Delete(dir,false);
+    }
+
+    public void PruneVersions() {
+        if(external || !existingData || !Same(Field(preference,"root"),previous))return;
+        string marker=Path.Combine(previous,"installed.json");
+        Plain(previous); Plain(marker); Plain(data);
+        if(Field(marker,"version")!=VersionText)return;
+        var older=new List<Version>();
+        foreach(var dir in Directory.GetDirectories(previous)) {
+            string name=Path.GetFileName(dir);
+            Version v;
+            if(!Version.TryParse(name,out v) || v.Build<0 || v.Revision>=0 || v.ToString()!=name ||
+                v>=new Version(VersionText) || name=="0.65.0")continue;
+            if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)continue;
+            if(File.Exists(Path.Combine(dir,"kude-install.json")) && File.Exists(Path.Combine(dir,"Kude.exe")))older.Add(v);
+        }
+        older.Sort((a,b)=>b.CompareTo(a));
+        var healthy=Field(marker,"healthy");
+        var keep=healthy==VersionText?Field(marker,"fallback"):healthy;
+        if(!older.Exists(v=>v.ToString()==keep))keep=older.Count>0?older[0].ToString():null;
+        if(healthy!=VersionText)Record(marker,new {version=VersionText,healthy=VersionText,fallback=keep});
+        var pairings=Path.Combine(data,"pairings");
+        Plain(pairings);
+        if(Directory.Exists(pairings))
+            foreach(var file in Directory.EnumerateFiles(pairings,"*.json"))
+                if(File.GetLastWriteTimeUtc(file)>DateTime.UtcNow.AddHours(-9))return;
+        foreach(var v in older){
+            if(v.ToString()==keep)continue;
+            try { PruneBuild(Path.Combine(previous,v.ToString())); }
+            catch(Exception) { /* Best effort. Recheck against the manifest on a later launch. */ }
+        }
+    }
+
     public void RemoveInstalledFiles() {
         var marker=Path.Combine(previous,"installed.json");
         Plain(previous); Plain(marker);
@@ -418,9 +521,7 @@ public sealed class Setup {
             if(!files.ContainsKey("Kude.exe")||!files.ContainsKey("KudeSetup.exe"))throw new IOException("Invalid Kude installation manifest.");
             folders.Add(dir);
             foreach(var entry in files){
-                if(!Regex.IsMatch(entry.Key,@"^(?:(?:resources|help|skills)\\|Kude(?:Setup)?\.exe$|README(?:\.en)?\.md$|LICENSE$|(?:UI-LICENSES|RUST-NOTICES)\.txt$)") ||
-                    entry.Key.Contains("..") || entry.Key.IndexOfAny(new[]{':','/'})>=0)
-                    throw new IOException("Invalid Kude installation path.");
+                if(!ValidEntry(entry.Key))throw new IOException("Invalid Kude installation path.");
                 string file=Full(Path.Combine(dir,entry.Key));
                 if(!Within(dir,file)||Within(data,file)||Within(profile,file))throw new IOException("Invalid Kude installation path.");
                 for(var parent=Path.GetDirectoryName(file);!Same(parent,dir);parent=Path.GetDirectoryName(parent)){
@@ -583,6 +684,10 @@ public sealed class Setup {
                     "Kude",MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return 0;
                 app.RemoveInstalledFiles();
                 Registry.CurrentUser.DeleteSubKey(Registration,false);
+                return 0;
+            }
+            if(args.Length==1 && args[0]=="--prune" && Same(App.Location,Path.Combine(app.previous,VersionText,"KudeSetup.exe"))){
+                app.PruneVersions();
                 return 0;
             }
             app.registerSystem=true;

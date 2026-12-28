@@ -27,6 +27,8 @@ Sign in to each coding tool separately. Start with [two existing sessions](quick
 
 Save drafts and finish active operations before handoff. Installation directories are versioned. The new app takes over when the previous version is idle.
 
+**Installers built from source** clean up older versions after the new desktop is ready. Kude keeps the current version and one previous version. It skips modified or locked builds and those referenced by registered sessions or shortcuts. Cleanup leaves `data` intact and does not roll back the app. The public 0.76.4 build does not include this feature.
+
 Installed builds with online updates enabled check GitHub Releases shortly after launch and every six hours. To check manually, choose **应用设置 → 版本与更新 → 检查更新**. Kude verifies the package signature and version before offering **重启更新**. Failed downloads or verification leave the current installation in place. Updates bypass the team relay.
 
 Install once if upgrading from 0.76.2 or earlier. Installed previews check after five seconds and every six hours. In 应用设置 → 版本与更新 you can also check immediately or switch to newer stable releases only.
