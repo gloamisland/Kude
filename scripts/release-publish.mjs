@@ -76,6 +76,7 @@ export function publish(run, dir, repo, sha, config) {
         '### Windows x64',
         '- [下载安装包 / Download setup](https://github.com/' + repo + '/releases/download/' + tag + '/Kude-' + version + '-win-x64-setup.exe)',
         '- 两版均需 WebView2，无需安装 Node.js。 / Both editions use WebView2 and run without Node.js.',
+        '- 从 0.78.0 或更早版本升级，请运行新版安装程序并选择原安装目录。 / Upgrading from 0.78.0 or earlier requires a one-time manual install in the existing folder.',
         '- 自托管团队服务请下载 relay.zip。 / Download the relay ZIP for self-hosting.',
         'Windows 程序未签名，可能出现 SmartScreen 提示。请核对 SHA256SUMS。 / Windows binaries are unsigned. SmartScreen may warn. Check SHA256SUMS.',
         '### Agent 插件 / Agent extensions',

@@ -1,10 +1,10 @@
-# Install or update Kude 0.78.0
+# Install or update Kude 0.79.0
 
-Windows desktop builds from current source no longer require Node.js. The 0.78.0 updater checks for files from the previous gateway. For the first upgrade to a build without Node.js, run the new installer and select your existing installation folder. The following instructions apply to the published 0.78.0 installers.
+**Upgrading from 0.78.0 or earlier** requires one manual installation. Older updaters check for files removed in the Rust migration. Run the new installer in the original folder. Leave the existing data in place.
 
 ## Windows x64 preview
 
-Run `Kude-0.78.0-win-x64-setup.exe` directly. The full edition includes Node.js. To use Node.js 24+ on PATH, choose `Kude-0.78.0-win-x64-lite-setup.exe` instead. Lite checks for SQLite support at launch. Keep a compatible Node.js installation on PATH. Each edition downloads its own updates. Both require WebView2. Install Git separately for project knowledge.
+For a fresh install, run `Kude-0.79.0-win-x64-setup.exe`. To stay on the Lite channel, use `Kude-0.79.0-win-x64-lite-setup.exe`. Both channels use the same Rust gateway and require WebView2. Neither needs Node.js. Future updates follow your chosen channel. Install Git separately for project knowledge.
 
 The installer defaults to `%LOCALAPPDATA%\Programs\Kude` for your Windows account. Choose **Browse** or enter the full path to a writable folder on a fixed local drive. For a new installation, choose an empty folder or one containing only the standalone installer you are running. Kude leaves that installer in place. Updates reuse the installation folder. To move the app, back up your data, uninstall, then reinstall. Data stays at the previous location. Rerun the same build to restore missing program files. If the data folder is unavailable, reconnect the drive or locate the original folder containing `workspace.sqlite` in setup. The installer uses the Windows .NET Framework.
 

@@ -16,9 +16,9 @@ Start with two sessions on your own PC or invite the team. Everyone keeps their 
 
 ## Start with two sessions
 
-Windows desktop builds from current source run without Node.js. The download instructions below cover the published 0.78.0 release.
+**Windows x64 preview** · Run `Kude-0.79.0-win-x64-setup.exe`. The desktop app uses WebView2 and runs without Node.js. The UI is in Chinese. Windows binaries are unsigned, so verify the download against SHA256SUMS.
 
-**Windows x64 preview** · Run `Kude-0.78.0-win-x64-setup.exe`. The standard edition includes Node.js. Choose Lite if you already have Node.js 24+ on your PATH. Both require WebView2. The desktop UI is in Chinese. Starting with 0.76.3, installed previews check for and download signed updates automatically. Confirm to restart. Portable copies update manually. Windows executables are unsigned, so check your download against the release’s SHA256SUMS file. [Installation and updates](docs/en/upgrade.md)
+**Upgrading from 0.78.0 or earlier** · Run the new installer once and select the existing folder. Your data stays in place. Installed copies automatically check for and download subsequent signed updates. Confirm to restart. Update portable copies manually. [Installation and updates](docs/en/upgrade.md)
 
 1. **Create a project** (创建项目). Two sessions on one PC can collaborate without a server or a Git repository. If you have an invitation, choose 加入项目 to join.
 2. **Connect your sessions** (接入本机会话). In 综合讨论, check the titles and working directories. Give each session a role. Choose 接入并自动收信 and complete any prompts in the host apps.
