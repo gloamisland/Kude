@@ -135,7 +135,7 @@ fn generation(r: &Value) -> String {
         Sha256::digest(json!([r["token"], r["pid"], r["port"]]).to_string())
     )
 }
-pub fn dispatch(p: &Value) -> Result<Value, String> {
+pub fn dispatch(profile: &std::path::Path, p: &Value) -> Result<Value, String> {
     let plugin = p["plugin"]
         .as_str()
         .filter(|x| {
@@ -145,7 +145,13 @@ pub fn dispatch(p: &Value) -> Result<Value, String> {
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         })
         .ok_or("插件标识无效")?;
-    let base = dirs::home_dir().ok_or("用户目录不可用")?.join(".kude");
+    // Smoke fixtures must not discover, probe or deliver to the user's live extensions.
+    let home = if crate::smoke() || cfg!(test) {
+        Some(profile.to_path_buf())
+    } else {
+        dirs::home_dir()
+    };
+    let base = home.ok_or("用户目录不可用")?.join(".kude");
     let root = base.join("sessions");
     let dir = root.join(plugin);
     let delivery = p["op"] == "deliver";

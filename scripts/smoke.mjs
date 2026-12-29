@@ -245,11 +245,13 @@ try {
         assert.equal(auth.token, peerToken)
         const text = message.message.content
         assert.ok(!text.includes('次批验收') && !text.includes(peerToken) && !text.includes(sessionId))
-        for (const bin of [helper, node]) assert.ok(text.includes(bin.replaceAll('\\', '/')))
+        assert.ok(text.includes(packaged.replaceAll('\\', '/')))
+        assert.ok(text.includes("'--session'"))
+        assert.ok(!text.includes('session.mjs'))
         const proofFile = join(profile, 'pairings', text.match(/pairings\/([a-f0-9-]{36}\.json)/)[1])
         const batch = text.match(/receive --noticeId ([a-f0-9-]{36})$/)[1]
         return JSON.parse(
-          execFileSync(node, [helper, proofFile, 'receive', '--noticeId', batch], {
+          execFileSync(packaged, ['--session', proofFile, 'receive', '--noticeId', batch], {
             encoding: 'utf8',
             windowsHide: true,
             timeout: 8000,

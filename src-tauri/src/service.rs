@@ -129,7 +129,7 @@ impl Service {
                             "relayHttp" => {
                                 Ok(tauri::async_runtime::block_on(crate::relay_http::post(p)))
                             }
-                            "registeredHost" => crate::registry::dispatch(p),
+                            "registeredHost" => crate::registry::dispatch(&handler.paths.home, p),
                             "discoverHost" => crate::agent::discover(p),
                             "initializeStore" => crate::store::initialize(&handler.paths.home)
                                 .and_then(|_| {
