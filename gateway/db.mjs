@@ -128,7 +128,8 @@ export class Store {
     }
   }
 
-  // Desktop queue writes use this one connection. While Rust reads a WAL
+  // Local writes use this connection. Native inbound commits are serialized
+  // with outbound batches per project by Router. While Rust reads a WAL
   // snapshot, invalidate only affected envelopes, not other busy projects.
   // These temporary triggers never alter the shared on-disk schema.
   useDesktopOutbox(prepare) {

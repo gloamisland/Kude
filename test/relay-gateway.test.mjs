@@ -1358,14 +1358,17 @@ test('desktop outbox · pending reads respect cancellation, member changes and u
     db.deliver('p', id, peer.id, 'queued')
     return { data: JSON.stringify(data), packet: { to: peer.id }, attempts: 0, delay: 2000 }
   })
+  const recorded = []
+  db.commitOutbox = async ({ entries }) => recorded.push(...entries)
   let release
   db.useDesktopOutbox(() => new Promise(resolve => { release = resolve }))
   router.flush()
   db.db.prepare("UPDATE deliveries SET state='cancelled' WHERE id='cancel'").run()
   db.put('another-project', { id: 'send' })
   release({ messages: [...messages.slice(0, 2), { ...messages[1], packet: { to: second.id } }], receipts: [] })
-  await Promise.resolve()
+  await router.batchDone
   assert.deepEqual(sent, ['send', 'send'])
+  assert.deepEqual(recorded.map(r => r.to), ['target', 'other'])
   router.flush()
   peer.memberId = 'replacement'
   release({ messages: messages.slice(2), receipts: [] })
@@ -1378,33 +1381,44 @@ test('desktop outbox · pending reads respect cancellation, member changes and u
   assert.deepEqual(sent, ['send', 'send'])
 })
 
-test('desktop inbound · a queued validation cannot cross membership or connection changes', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'kude-inbound-'))
-  const db = new Store(dir)
-  t.after(() => {
-    db.close()
-    rmSync(dir, { recursive: true, force: true })
-  })
-  db.useDesktopOutbox(() => assert.fail('stale result created a receipt'))
-  const recipient = { id: 'a', local: true, spaceIds: ['s'] }
+test('desktop inbound · wait for commit before confirming, suppress stale routes and failures', async () => {
+  const sent = []
+  const connect = () => ({ directoryReady: true, send: packet => sent.push(packet) })
+  let link = connect()
   const sender = { id: 'b', memberId: 'm', local: false, spaceIds: ['s'] }
-  let link = { directoryReady: true }
-  const router = new Router(db, { id: 'p' }, () => link, () => [recipient, sender])
-  const packet = { type: 'message', from: 'b', to: 'a', memberId: 'm', spaceId: 's',
-    message: { id: 'q', from: 'b', to: 'a', kind: 'ask', body: 'hi', spaceId: 's' } }
+  const packet = { type: 'receipt', from: 'b', to: 'a', memberId: 'm', spaceId: 's', id: 'q' }
+  const confirm = { type: 'confirmed', from: 'a', to: 'b', spaceId: 's', id: 'q' }
+  const db = {}
+  const router = new Router(db, { id: 'p' }, () => link, () => [sender])
   for (const mutate of [
     () => { sender.memberId = 'changed' },
-    () => { link = { directoryReady: true } },
-    () => { db.put('p', { id: 'q', body: 'local' }) },
+    () => { link = connect() },
+    () => { throw Error('rollback') },
   ]) {
     sender.memberId = 'm'
-    db.prepareInbound = async () => {
+    db.commitInbound = async () => {
       mutate()
-      return { type: 'message', new: true, message: packet.message }
+      return { type: 'receipt', confirm }
     }
     await router.enqueueInbound(packet)
-    assert.equal(router.inboundError, undefined)
-    assert.equal(db.delivery('p', 'q', 'a'), undefined)
+    assert.deepEqual(sent, [])
   }
-  assert.equal(db.get('p', 'q').body, 'local')
+  assert.ok(router.inboundError)
+  let release
+  router.preparing = true
+  router.batchDone = new Promise(resolve => { release = resolve })
+  let commits = 0
+  db.commitInbound = async () => {
+    commits++
+    return { type: 'receipt', confirm }
+  }
+  const pending = router.enqueueInbound(packet)
+  await Promise.resolve()
+  assert.equal(commits, 0)
+  router.preparing = false
+  release()
+  await pending
+  assert.equal(commits, 1)
+  assert.equal(router.inboundError, undefined)
+  assert.deepEqual(sent, [confirm])
 })

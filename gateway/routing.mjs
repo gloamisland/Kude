@@ -585,14 +585,14 @@ export class Router {
       this.online = ready
     }
     if (!db.due(p.id, now)) return
-    if (this.preparing) {
+    if (this.receiving || this.preparing) {
       this.flushAgain = true
       return
     }
     const plan = this.routePlan()
     if (!plan) return
     if (db.prepareOutbox) {
-      this.prepareBatch(c, plan, now)
+      this.batchDone = this.prepareBatch(c, plan, now)
       return
     }
     const { routes, receiptOnly } = plan
@@ -653,7 +653,7 @@ export class Router {
     this.preparing = true
     const watch = db.watchOutbox(p.id)
     try {
-      let changed = false
+      const entries = []
       const batch = await db.prepareOutbox({ project: p.id, now, ...plan })
       if (c !== this.relay() || !c.directoryReady || c.status === 'unauthorized') return
       // Never send an async snapshot after cancellation, a changed binding or
@@ -666,17 +666,15 @@ export class Router {
       // share one post ID and all of them belong to this same snapshot.
       watch.close()
       const sentAt = Date.now()
-      for (const { packet, attempts, delay } of batch.receipts) {
+      for (const { packet, attempts, due } of batch.receipts) {
         if (watch.dirty.has(packet.id)) {
           this.flushAgain = true
           continue
         }
         if (!c.send(packet)) break
-        changed = true
-        if (delay) db.receiptAttempt(p.id, packet.id, packet.from, attempts + 1, sentAt + delay)
-        else db.confirmReceipt(p.id, packet.id, packet.from, packet.to, packet.spaceId, packet.read)
+        entries.push({ ...packet, attempts, due })
       }
-      for (const { packet, data, fileText, attempts, delay } of batch.messages) {
+      for (const { packet, data, fileText, attempts, due } of batch.messages) {
         packet.message = JSON.parse(data)
         if (watch.dirty.has(packet.message.id) || watch.dirty.has(packet.message.parentId)) {
           this.flushAgain = true
@@ -684,10 +682,9 @@ export class Router {
         }
         if (fileText !== undefined) packet.message.fileText = fileText
         if (!c.send(packet)) break
-        changed = true
-        db.attempted(p.id, packet.message.id, packet.to, attempts + 1, sentAt, sentAt + delay)
+        entries.push({ type: 'message', id: packet.message.id, to: packet.to, attempts, due })
       }
-      changed ||= !!this.outboxError
+      const changed = (entries.length && await db.commitOutbox({ project: p.id, now: sentAt, entries })) || this.outboxError
       this.outboxError = undefined
       if (changed) this.onQueueChange()
     } catch {
@@ -847,29 +844,29 @@ export class Router {
   }
   async receiveNative(link, packet) {
     const { db, p } = this
-    const { from, to, spaceId, read } = packet
     const active = () => link && link === this.relay() && link.directoryReady && !p.accessBlocked
     if (!active()) return
-    const members = () => this.roster().filter(a => !a.sample && a.spaceIds.includes(spaceId))
-      .map(({ id, memberId, local, host }) => ({ id, memberId, local, host }))
-    const peers = members()
-    const watch = db.watchOutbox(p.id)
+    // Never allow a native commit to invalidate a batch between its SQLite
+    // read and send. Only this project waits, and no DB lock crosses IPC.
+    this.receiving = true
+    let flush = false
     try {
-      const plan = await db.prepareInbound({ project: p.id, packet, peers })
-      if (!plan || !active() || JSON.stringify(peers) !== JSON.stringify(members())) return
-      const key = plan.type === 'message' ? plan.message.id : packet.id
-      if (watch.dirty.has(key) || watch.dirty.has(plan.message?.parentId)) return
-      if (plan.type === 'confirmed') {
-        db.confirmReceipt(p.id, key, to, from, spaceId, read)
-      } else if (plan.type === 'receipt') {
-        this.applyReceipt(packet, db.get(p.id, key), plan.first)
-      } else if (plan.type === 'message') {
-        this.applyMessage(packet, this.member(to, spaceId), plan.new, plan.message)
-      }
+      if (this.preparing) await this.batchDone
+      if (!active()) return
+      const result = await db.commitInbound({ project: p.id, packet })
+      if (!result) return
       this.inboundError = undefined
       this.onQueueChange()
+      if (!active()) return
+      if (result.confirm && this.member(packet.from, packet.spaceId)?.memberId === packet.memberId)
+        link.send(result.confirm)
+      flush = result.type === 'message' || result.first
     } finally {
-      watch.close()
+      this.receiving = false
+      if (flush || this.flushAgain) {
+        this.flushAgain = false
+        if (active()) this.flush()
+      }
     }
   }
   applyReceipt(packet, local, first) {

@@ -1,9 +1,14 @@
-//! Validate incoming relay frames against a single read-only database snapshot.
-//! The owner rechecks the roster and watched rows before committing a plan.
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+//! Resolve the current project membership, validate the packet and persist its
+//! effects under one SQLite write transaction. Confirm only committed packets.
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{collections::HashSet, path::Path, sync::LazyLock, time::Duration};
+use std::{
+    collections::HashSet,
+    path::Path,
+    sync::LazyLock,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 fn id(v: &Value) -> bool {
     v.as_str().is_some_and(|s| {
@@ -268,29 +273,219 @@ impl View<'_> {
     }
 }
 
-pub fn prepare(home: &Path, r: &Value) -> Result<Value, String> {
-    const FAIL: &str = "无法核验团队消息";
-    let project = r["project"].as_str().ok_or(FAIL)?;
-    let peers = r["peers"].as_array().ok_or(FAIL)?;
-    let mut db = Connection::open_with_flags(
-        home.join("workspace.sqlite"),
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .map_err(|_| FAIL)?;
-    db.busy_timeout(Duration::from_secs(3)).map_err(|_| FAIL)?;
-    let tx = db.transaction().map_err(|_| FAIL)?;
-    View {
+fn roster(project: &Value, space: &Value) -> Vec<Value> {
+    let mut rows = Vec::new();
+    let Some(spaces) = project["spaces"].as_array() else {
+        return rows;
+    };
+    if !spaces.iter().any(|s| s["id"] == *space)
+        || project["accessBlocked"] == true
+        || project["connectionReplaced"] == true
+        || !project["credentials"].is_object()
+    {
+        return rows;
+    }
+    rows.push(json!({"id":project["humanId"],"local":true,"host":"Human","name":project["owner"],"owner":project["owner"]}));
+    for (key, local) in [("agents", true), ("peers", false)] {
+        for a in project[key].as_array().into_iter().flatten() {
+            if a["sample"] == true || !a["spaceIds"].as_array().is_some_and(|v| v.contains(space)) {
+                continue;
+            }
+            let mut row = json!({"id":a["id"],"host":a["host"],"local":local});
+            if local {
+                row["name"] = a["name"].clone();
+                row["owner"] = project["owner"].clone();
+            } else {
+                row["memberId"] = a["memberId"].clone();
+            }
+            rows.push(row)
+        }
+    }
+    rows
+}
+
+impl View<'_> {
+    fn apply(&self, p: &Value, now: i64) -> rusqlite::Result<Value> {
+        let mut plan = self.plan(p)?;
+        if plan.is_null() {
+            return Ok(Value::Null);
+        }
+        let (db, pid) = (self.db, self.project);
+        let (from, to, space) = (p["from"].as_str(), p["to"].as_str(), p["spaceId"].as_str());
+        let read = p["read"] == true;
+        let wants = p["wantConfirm"] == true;
+        let key = p["id"].as_str();
+        match plan["type"].as_str() {
+            Some("confirmed") => {
+                db.execute("DELETE FROM receipt_queue WHERE project=? AND id=? AND source=? AND target=? AND space=? AND isRead=?",params![pid,key,to,from,space,read])?;
+                Ok(json!({"type":"confirmed"}))
+            }
+            Some("receipt") => {
+                let state = if read { "read" } else { "delivered" };
+                if db.execute("UPDATE deliveries SET state=? WHERE project=? AND id=? AND target=? AND state!='read' AND state!=?",params![state,pid,key,from,state])?!=0{
+                    db.execute("UPDATE delivery_meta SET updatedAt=?,nextAttemptAt=0 WHERE project=? AND id=? AND target=?",params![now,pid,key,from])?;
+                }
+                if let Some(actor) = p["acceptedBy"].as_str() {
+                    db.execute("UPDATE messages SET data=json_set(data,'$.acceptedBy',?,'$.acceptedAt',?) WHERE project=? AND id=? AND json_extract(data,'$.acceptedBy') IS NULL",params![actor,now,pid,key])?;
+                }
+                if wants {
+                    let mut confirm = json!({"type":"confirmed","id":key,"spaceId":space,"from":to,"to":from,"read":read});
+                    if let Some(actor) = p.get("acceptedBy") {
+                        confirm["acceptedBy"] = actor.clone();
+                    }
+                    plan["confirm"] = confirm;
+                }
+                Ok(plan)
+            }
+            Some("message") => {
+                let fresh = plan["new"] == true;
+                let m = &mut plan["message"];
+                m["createdAt"] = json!(now);
+                let id = m["id"].as_str();
+                if fresh {
+                    db.execute(
+                        "INSERT INTO messages(project,id,data) VALUES(?,?,?)",
+                        params![pid, id, m.to_string()],
+                    )?;
+                    if let Some(text) = p["message"]["fileText"].as_str() {
+                        db.execute(
+                            "INSERT INTO message_files(project,id,content) VALUES(?,?,?)",
+                            params![pid, id, text],
+                        )?;
+                    }
+                    if !p["audience"].is_null() {
+                        db.execute(
+                            "INSERT INTO audiences(project,id,addresses) VALUES(?,?,?)",
+                            params![pid, id, p["audience"].to_string()],
+                        )?;
+                    }
+                }
+                if db.execute("INSERT INTO deliveries(project,id,target,state) VALUES(?,?,?,'delivered') ON CONFLICT(project,id,target) DO NOTHING",params![pid,id,to])?!=0{
+                    let recipient=self.member(&p["to"]).ok_or(rusqlite::Error::InvalidQuery)?;
+                    let mut binding=json!({"name":recipient["name"],"host":recipient["host"],"owner":recipient["owner"],"wantConfirm":wants});
+                    if m["kind"]=="ask"{binding["senderMemberId"]=p["memberId"].clone();}
+                    db.execute("INSERT INTO delivery_meta(project,id,target,binding,updatedAt) VALUES(?,?,?,?,?)",params![pid,id,to,binding.to_string(),now])?;
+                }
+                db.execute("INSERT INTO receipt_queue(project,id,source,target,space,isRead,wantsConfirm)
+                   SELECT project,id,target,?, ?,state='read',? FROM deliveries WHERE project=? AND id=? AND target=?
+                   ON CONFLICT(project,id,source) DO UPDATE SET isRead=max(isRead,excluded.isRead),
+                   wantsConfirm=max(wantsConfirm,excluded.wantsConfirm),attempts=0,nextAt=0",
+                   params![from,space,wants,pid,id,to])?;
+                Ok(json!({"type":"message"}))
+            }
+            _ => Err(rusqlite::Error::InvalidQuery),
+        }
+    }
+}
+
+fn write(db: &mut Connection, project: &str, p: &Value, now: i64) -> rusqlite::Result<Value> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let raw: Option<String> = tx
+        .query_row("SELECT data FROM projects WHERE id=?", [project], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    let Some(raw) = raw else {
+        return Ok(Value::Null);
+    };
+    let profile: Value = serde_json::from_str(&raw).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    let peers = roster(&profile, &p["spaceId"]);
+    let result = View {
         db: &tx,
         project,
-        peers,
+        peers: &peers,
     }
-    .plan(&r["packet"])
-    .map_err(|_| FAIL.into())
+    .apply(p, now)?;
+    tx.commit()?;
+    Ok(result)
+}
+
+pub fn commit(home: &Path, r: &Value) -> Result<Value, String> {
+    const FAIL: &str = "无法保存团队消息或回执";
+    let project = r["project"].as_str().ok_or(FAIL)?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| FAIL)?
+        .as_millis() as i64;
+    let mut db = crate::store::open(home).map_err(|_| FAIL)?;
+    write(&mut db, project, &r["packet"], now).map_err(|_| FAIL.into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn setup(db: &Connection) {
+        let p = json!({"id":"p","credentials":{"memberId":"local"},"humanId":"h","owner":"A",
+            "spaces":[{"id":"s"}],"agents":[{"id":"a","host":"Codex","name":"A1","spaceIds":["s"]}],
+            "peers":[{"id":"b","memberId":"m","spaceIds":["s"]}]});
+        db.execute(
+            "INSERT INTO projects(id,data) VALUES('p',?)",
+            [p.to_string()],
+        )
+        .unwrap();
+    }
+    #[test]
+    fn rollback_replay_and_revocation() {
+        let (mut db, _) = fixture();
+        setup(&db);
+        let text = "正文";
+        let mut packet = json!({"projectId":"p","spaceId":"s","memberId":"m","from":"b","to":"a",
+            "type":"message","wantConfirm":true,"audience":["a","b","h"],
+            "message":{"id":"post","kind":"post","body":"test","spaceId":"s","from":"b","to":"*",
+            "attachment":{"name":"项目.md","bytes":text.len(),"sha256":format!("{:x}",Sha256::digest(text.as_bytes()))},"fileText":text}});
+        db.execute_batch("CREATE TRIGGER reject_ack BEFORE INSERT ON receipt_queue BEGIN SELECT RAISE(ABORT,'forced'); END;").unwrap();
+        assert!(write(&mut db, "p", &packet, 1).is_err());
+        for table in [
+            "messages",
+            "message_files",
+            "audiences",
+            "deliveries",
+            "delivery_meta",
+            "receipt_queue",
+        ] {
+            let count: i64 = db
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(count, 0, "partial write in {table}");
+        }
+        db.execute_batch("DROP TRIGGER reject_ack").unwrap();
+        assert_eq!(write(&mut db, "p", &packet, 2).unwrap()["type"], "message");
+        db.execute_batch("UPDATE deliveries SET state='read'")
+            .unwrap();
+        packet["wantConfirm"] = json!(false);
+        write(&mut db, "p", &packet, 3).unwrap();
+        let row:(i64,i64,i64)=db.query_row("SELECT isRead,wantsConfirm,json_extract(data,'$.createdAt') FROM messages JOIN receipt_queue USING(project,id)",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+        assert_eq!(row, (1, 1, 2));
+        packet["to"] = json!("h");
+        assert_eq!(write(&mut db, "p", &packet, 4).unwrap()["type"], "message");
+        db.execute_batch("UPDATE projects SET data=json_remove(data,'$.peers[0]')")
+            .unwrap();
+        assert!(write(&mut db, "p", &packet, 5).unwrap().is_null());
+        packet["message"]["id"] = json!("new");
+        assert!(write(&mut db, "p", &packet, 6).unwrap().is_null());
+    }
+    #[test]
+    fn receipt_monotonic_and_confirm_after_commit() {
+        let (mut db, _) = fixture();
+        setup(&db);
+        db.execute_batch(r#"
+        INSERT INTO messages VALUES('p','q','{"id":"q","spaceId":"s","from":"a","to":"b","kind":"ask"}');
+        INSERT INTO deliveries VALUES('p','q','b','queued');
+        INSERT INTO delivery_meta(project,id,target,binding,attempts) VALUES('p','q','b','{"memberId":"m"}',1);
+        "#).unwrap();
+        let mut p = json!({"type":"receipt","projectId":"p","id":"q","from":"b","to":"a","spaceId":"s","memberId":"m","acceptedBy":"b","read":true,"wantConfirm":true});
+        let r = write(&mut db, "p", &p, 10).unwrap();
+        assert_eq!(r["first"], true);
+        assert_eq!(r["confirm"]["from"], "a");
+        assert_eq!(r["confirm"]["acceptedBy"], "b");
+        p["read"] = json!(false);
+        assert_eq!(write(&mut db, "p", &p, 11).unwrap()["first"], false);
+        let row:(String,i64)=db.query_row("SELECT state,json_extract(data,'$.acceptedAt') FROM deliveries JOIN messages USING(project,id)",[],|r| Ok((r.get(0)?,r.get(1)?))).unwrap();
+        assert_eq!(row, ("read".into(), 10));
+    }
 
     fn fixture() -> (Connection, Value) {
         let db = Connection::open_in_memory().unwrap();

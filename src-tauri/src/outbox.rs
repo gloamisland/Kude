@@ -53,9 +53,7 @@ fn batch(
         if let Some(id) = row.get::<_, Option<String>>("acceptedBy")? {
             packet["acceptedBy"] = json!(id);
         }
-        receipts.push(
-            json!({"packet":packet,"attempts":n,"delay":if confirmed && n<7 {delay(n)} else {0}}),
-        );
+        receipts.push(json!({"packet":packet,"due":row.get::<_,i64>("nextAt")?,"attempts":n}));
     }
     let mut stmt = db.prepare(MESSAGES)?;
     let mut rows = stmt.query(params![
@@ -89,7 +87,7 @@ fn batch(
         }
         // Preserve the original JS field order for duplicate checks on legacy peers.
         let mut entry =
-            json!({"packet":packet,"data":data,"attempts":attempts,"delay":delay(attempts)});
+            json!({"packet":packet,"data":data,"due":row.get::<_,i64>("due")?,"attempts":attempts});
         if !msg["attachment"].is_null() {
             entry["fileText"] =
                 json!(files.query_row(params![project, id], |r| r.get::<_, String>(0))?);
@@ -97,6 +95,87 @@ fn batch(
         messages.push(entry);
     }
     Ok(json!({"receipts":receipts,"messages":messages}))
+}
+
+// A write may race a manual retry, read marker, reconnect or cancellation.
+// Only advance the exact queue state from which the accepted frames came.
+fn record(
+    db: &mut Connection,
+    project: &str,
+    now: i64,
+    entries: &[Value],
+) -> rusqlite::Result<usize> {
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let mut changed = 0;
+    for entry in entries {
+        let invalid = || rusqlite::Error::InvalidQuery;
+        let key = entry["id"].as_str().ok_or_else(invalid)?;
+        let target = entry["to"].as_str().ok_or_else(invalid)?;
+        let attempts = u32::try_from(entry["attempts"].as_u64().ok_or_else(invalid)?)
+            .map_err(|_| invalid())?;
+        let due = entry["due"].as_i64().ok_or_else(invalid)?;
+        let next = now + i64::from(delay(attempts));
+        match entry["type"].as_str() {
+            Some("message") => {
+                changed+=tx.execute("INSERT INTO delivery_meta(project,id,target,attempts,lastAttemptAt,nextAttemptAt,updatedAt)
+                    SELECT project,id,target,1,?1,?2,?1 FROM deliveries
+                    WHERE project=?3 AND id=?4 AND target=?5 AND state='queued'
+                    ON CONFLICT(project,id,target) DO UPDATE SET
+                    attempts=?6+1,lastAttemptAt=?1,nextAttemptAt=?2,updatedAt=?1
+                    WHERE coalesce(attempts,0)=?6 AND coalesce(nextAttemptAt,0)=?7",
+                    params![now,next,project,key,target,attempts,due])?;
+            }
+            Some("receipt") => {
+                let source = entry["from"].as_str().ok_or_else(invalid)?;
+                let space = entry["spaceId"].as_str().ok_or_else(invalid)?;
+                let read = entry["read"].as_bool().ok_or_else(invalid)?;
+                let wants = entry["wantConfirm"].as_bool().ok_or_else(invalid)?;
+                let accepted = entry["acceptedBy"].as_str();
+                let filter="WHERE project=?1 AND id=?2 AND source=?3 AND target=?4 AND space=?5
+                    AND isRead=?6 AND wantsConfirm=?7 AND attempts=?8 AND nextAt=?9
+                    AND EXISTS(SELECT 1 FROM messages WHERE project=?1 AND id=?2 AND json_extract(data,'$.acceptedBy') IS ?10)";
+                if wants && attempts < 7 {
+                    changed += tx.execute(
+                        &format!(
+                            "UPDATE receipt_queue SET attempts=attempts+1,nextAt=?11 {filter}"
+                        ),
+                        params![
+                            project, key, source, target, space, read, wants, attempts, due,
+                            accepted, next
+                        ],
+                    )?;
+                } else {
+                    changed += tx.execute(
+                        &format!("DELETE FROM receipt_queue {filter}"),
+                        params![
+                            project, key, source, target, space, read, wants, attempts, due,
+                            accepted
+                        ],
+                    )?;
+                }
+            }
+            _ => return Err(invalid()),
+        }
+    }
+    tx.commit()?;
+    Ok(changed)
+}
+
+pub fn commit(home: &Path, p: &Value) -> Result<Value, String> {
+    const FAIL: &str = "无法保存消息投递状态";
+    let project = p["project"].as_str().ok_or(FAIL)?;
+    let now = p["now"]
+        .as_i64()
+        .filter(|v| (0..=9_007_199_254_740_991).contains(v))
+        .ok_or(FAIL)?;
+    let entries = p["entries"]
+        .as_array()
+        .filter(|a| a.len() <= 36)
+        .ok_or(FAIL)?;
+    let mut db = crate::store::open(home).map_err(|_| FAIL)?;
+    record(&mut db, project, now, entries)
+        .map(|n| json!(n))
+        .map_err(|_| FAIL.into())
 }
 
 #[test]
@@ -146,20 +225,70 @@ fn paused_receipts_member_binding_and_order() {
     );
     assert_eq!(initial["messages"][0]["fileText"], "📝");
     assert_eq!(initial["receipts"][0]["packet"]["read"], true);
-    assert_eq!(initial["receipts"][0]["delay"], 2000);
+    assert_eq!(initial["receipts"][0]["due"], 0);
     let retry = run(50);
     assert_eq!(retry["messages"].as_array().unwrap().len(), 2);
     assert!(retry["messages"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|row| row["delay"] == 120000));
+        .any(|row| row["due"] == 50));
     db.execute_batch("UPDATE deliveries SET state='delivered' WHERE id='first'; UPDATE receipt_queue SET attempts=7;").unwrap();
     let next = run(51);
-    assert_eq!(next["receipts"][0]["delay"], 0);
+    assert_eq!(next["receipts"][0]["attempts"], 7);
     assert!(next["messages"]
         .as_array()
         .unwrap()
         .iter()
         .any(|row| row["data"].as_str().unwrap().contains("second")));
+}
+
+#[test]
+fn stale_batch_cannot_reset_queue() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("../../gateway/schema.sql"))
+        .unwrap();
+    db.execute_batch(r#"
+        INSERT INTO messages VALUES('p','q','{"id":"q"}');
+        INSERT INTO deliveries VALUES('p','q','b','queued');
+        INSERT INTO delivery_meta(project,id,target,attempts,nextAttemptAt) VALUES('p','q','b',6,50);
+        INSERT INTO receipt_queue(project,id,source,target,space,wantsConfirm,isRead)
+          VALUES('p','q','a','b','s',1,0);
+    "#).unwrap();
+    let mut msg = json!({"type":"message","to":"b","id":"q","attempts":6,"due":50});
+    let mut ack = json!({"type":"receipt","to":"b","id":"q","from":"a","spaceId":"s","read":false,"wantConfirm":true,"attempts":0,"due":0});
+    let batch = [msg.clone(), ack.clone()];
+    assert_eq!(record(&mut db, "p", 100, &batch).unwrap(), 2);
+    assert_eq!(record(&mut db, "p", 100, &batch).unwrap(), 0);
+    let state: (i64, i64) = db
+        .query_row(
+            "SELECT nextAttemptAt,nextAt FROM delivery_meta JOIN receipt_queue USING(project,id)",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(state, (120100, 2100));
+    msg["attempts"] = json!(7);
+    msg["due"] = json!(120100);
+    ack["attempts"] = json!(1);
+    ack["due"] = json!(2100);
+    db.execute_batch(
+        "UPDATE delivery_meta SET nextAttemptAt=-1; UPDATE receipt_queue SET isRead=1",
+    )
+    .unwrap();
+    assert_eq!(
+        record(&mut db, "p", 101, &[msg.clone(), ack.clone()]).unwrap(),
+        0
+    );
+    db.execute_batch("UPDATE deliveries SET state='cancelled'; UPDATE receipt_queue SET attempts=7; UPDATE messages SET data=json_set(data,'$.acceptedBy','a')").unwrap();
+    msg["due"] = json!(-1);
+    ack["read"] = json!(true);
+    ack["attempts"] = json!(7);
+    assert_eq!(record(&mut db, "p", 102, &[msg, ack.clone()]).unwrap(), 0);
+    ack["acceptedBy"] = json!("a");
+    assert_eq!(record(&mut db, "p", 103, &[ack]).unwrap(), 1);
+    let pending: i64 = db
+        .query_row("SELECT count(*) FROM receipt_queue", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(pending, 0);
 }

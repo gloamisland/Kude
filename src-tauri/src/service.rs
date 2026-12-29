@@ -142,7 +142,8 @@ impl Service {
                                 crate::store::restore(&handler.paths.home, &handler.paths.legacy)
                             }
                             "createLocal" => crate::store::create(&handler.paths.home, p),
-                            "prepareInbound" => crate::inbound::prepare(&handler.paths.home, p),
+                            "commitInbound" => crate::inbound::commit(&handler.paths.home, p),
+                            "commitOutbox" => crate::outbox::commit(&handler.paths.home, p),
                             "prepareOutbox" => crate::outbox::prepare(&handler.paths.home, p),
                             "readMessages" => crate::messages::read(&handler.paths.home, p),
                             "seal" => value().and_then(vault::seal).map(Value::String),
@@ -467,6 +468,8 @@ mod tests {
                     .any(|row| row["id"] == *target)
             })
             .await;
+            let before = api(&b, &tb, "state", json!({"projectId":id})).await;
+            assert_eq!(before["spaces"][0]["unread"], 0);
             let sent = api(
                 &a,
                 &ta,
@@ -475,11 +478,12 @@ mod tests {
             )
             .await;
             until(&b, &tb, id, |s| {
-                s["messages"].as_array().unwrap().iter().any(|m| {
-                    m["id"] == sent["id"]
-                        && m["body"] == "检查 📨"
-                        && m["attachment"]["name"] == "notes.md"
-                })
+                s["spaces"][0]["unread"] == 1
+                    && s["messages"].as_array().unwrap().iter().any(|m| {
+                        m["id"] == sent["id"]
+                            && m["body"] == "检查 📨"
+                            && m["attachment"]["name"] == "notes.md"
+                    })
             })
             .await;
             until(&a, &ta, id, |s| {

@@ -99,7 +99,7 @@ export class Project {
     this.launch = launch
     this.launching = new Set()
     this.creatingSpaces = new Set()
-    this.changeCount = db.db.prepare('SELECT total_changes() AS n')
+    this.changeCount = db.db.prepare('SELECT total_changes() + data_version AS n FROM pragma_data_version')
     this.db = db
     this.leases = new Map()
     this.notices = new Notices(this)
@@ -600,7 +600,7 @@ export class Project {
         this.changes.notify()
       },
       onMessage: (data) => {
-        if (this.db.prepareInbound) this.router.enqueueInbound(data)
+        if (this.db.commitInbound) this.router.enqueueInbound(data)
         else {
           this.router.receive(data)
           this.changes.notify()

@@ -4,7 +4,7 @@ WITH routes AS MATERIALIZED (
          json_extract(r.value,'$[2]') AS member
   FROM json_each(?) r
 )
-SELECT d.id,d.target,m.data,coalesce(t.attempts,0) AS attempts
+SELECT d.id,d.target,m.data,coalesce(t.attempts,0) AS attempts,coalesce(t.nextAttemptAt,0) AS due
 FROM deliveries d JOIN messages m USING(project,id)
 LEFT JOIN delivery_meta t USING(project,id,target)
 LEFT JOIN deliveries parent ON parent.project=d.project AND parent.target=d.target
