@@ -130,6 +130,10 @@ class SetupTests {
         if(badge.Contains("Lite")||badge.Contains("精简")){
             try {
                 Environment.SetEnvironmentVariable("PATH",null);
+                var missing=New("new").CreateWindow();
+                Check(((TextBlock)missing.FindName("RuntimeNotice")).Text.Contains("PATH"),"Missing PATH guidance");
+                Check(((TextBox)missing.FindName("Destination")).IsReadOnly,"Runtime failure offered path edit");
+                Check(System.Text.RegularExpressions.Regex.IsMatch(((Button)missing.FindName("Confirm")).Content.ToString(),"完整版|full installer"),"Missing full edition option");
                 Reject(()=>New("new").Install(selected));
                 Check(!Directory.Exists(selected),"Missing runtime created installation");
             } finally {Environment.SetEnvironmentVariable("PATH",path);}

@@ -35,6 +35,7 @@
     </DockPanel>
     <TextBlock Name="Hint" Margin="0,10,0,0" TextWrapping="Wrap" FontSize="13" LineHeight="21" Foreground="#606268"/>
     <Button Name="LocateData" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+    <TextBlock Name="RuntimeNotice" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,12,0,0" Foreground="#75460B"/>
     <TextBlock Name="Problem" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="#B92D22"/>
     <DockPanel Margin="0,24,0,0" LastChildFill="False">
       <Button DockPanel.Dock="Right" Name="Confirm" Background="#202124" Foreground="White" FontWeight="SemiBold" IsDefault="True"/>

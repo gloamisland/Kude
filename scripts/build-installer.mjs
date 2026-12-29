@@ -58,6 +58,8 @@ export function buildInstaller(dir, version, standalone) {
     writeFileSync(info, '[assembly:System.Reflection.AssemblyVersion("' + version + '.0")]')
     compile(standalone?.target || join(dir, 'KudeSetup.exe'), 'scripts/Setup.cs', [
       '/target:winexe',
+      ...(process.env.GITHUB_REF === 'refs/tags/preview-v' + version ? ['/define:KUDE_PREVIEW'] : []),
+      ...(process.env.GITHUB_REF === 'refs/tags/v' + version ? ['/define:KUDE_STABLE'] : []),
       '/win32icon:' + resolve('src-tauri/icons/icon.ico'),
       '/resource:' + resolve('scripts/Setup.xaml') + ',setup.xaml',
       '/resource:' + resolve('src-tauri/icons/icon.png') + ',setup.png',
