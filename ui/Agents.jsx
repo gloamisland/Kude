@@ -1044,7 +1044,7 @@ export function SettingsPage() {
                 </span>
                 <span className="grow">
                   {!connected
-                    ? '本机项目还没有邀请码。连接团队服务后即可获取。'
+                    ? '先将本机项目共享到团队服务，再邀请同事。'
                     : relay.admin && relay.status !== 'unauthorized'
                       ? '生成或复制邀请码，每个码限一人使用一次，24 小时内有效。'
                       : '仅项目管理员可以生成邀请码。查看如何邀请同事。'}
@@ -3046,7 +3046,7 @@ function Relay() {
               )}
             </>
           )}
-          <p className="hint">24 小时内有效，限一人使用一次。请私下发送。</p>
+          <p className="hint">只有项目管理员能生成邀请码。每个码限一人使用一次，24 小时内有效。新码不会撤销旧码。</p>
           {invite && destination.url && <p>同事在「加入团队项目」粘贴整份入组信息即可。</p>}
           {invite && (
             <div className="nextInvite">
@@ -3103,16 +3103,15 @@ function Relay() {
           </p>
         )}
         <p>
-          本机项目「{project.name}
-          」还没有邀请码。请向部署者索取团队服务地址。确认连接并共享项目后，将生成首个邀请码。
+          「{project.name}」仅在本机可用。共享后，你将成为项目管理员，并获得第一个邀请码。
         </p>
-        <p className="hint">每个邀请码限一人使用一次，生成后 24 小时内有效。请自行私发给同事。</p>
-        <p>
-          已有邀请码？
+        <p className="hint">
+          只想加入同事的项目？
           <button type="button" className="link" disabled={busy} onClick={() => open('joinProject')}>
             加入团队项目
           </button>
         </p>
+        <p className="hint">请向部署 Kude 中继的同事索取服务地址和创建密钥。只在本机协作可跳过。</p>
         <TeamAddress
           value={url}
           address={address}
@@ -3131,26 +3130,31 @@ function Relay() {
             </button>
           </div>
         )}
-        <Field label="服务端建项密钥（如有）">
-          <input
-            type="password"
-            autoComplete="off"
-            value={adminKey}
-            disabled={busy}
-            onChange={(e) => {
-              clearError()
-              setKeyCleared(false)
-              K(e.target.value)
-            }}
-          />
-        </Field>
+        {address.url && (
+          <>
+            <Field label="创建团队项目的密钥">
+              <input
+                type="password"
+                autoComplete="off"
+                value={adminKey}
+                disabled={busy}
+                onChange={(e) => {
+                  clearError()
+                  setKeyCleared(false)
+                  K(e.target.value)
+                }}
+              />
+            </Field>
+            <p className="hint">仅创建项目时使用，加入项目无需填写。服务未设置密钥可留空。</p>
+          </>
+        )}
         {keyCleared && (
           <p className="hint" role="status">
             服务地址已更改，已清除原地址的建项密钥。请核对新地址后按需填写。
           </p>
         )}
         {err?.includes('创建项目密钥错误') && (
-          <p className="hint">请向部署者确认建项密钥。若你拿到的是项目邀请码，请改用「加入团队项目」。</p>
+          <p className="hint">请向部署者确认建项密钥。收到邀请码请点「加入团队项目」，无需创建。</p>
         )}
         <div className="profileAudience" data-expanded={changed}>
           <b>连接后，现有空间将对全项目开放</b>

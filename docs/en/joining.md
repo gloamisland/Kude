@@ -6,6 +6,12 @@ Confirm the service address and project with the sender. In Kude choose **加入
 
 Select a shared space and [connect your own sessions](current.md). Joining the project doesn’t expose your entire conversation list. If a space or recipient is missing, check participation with the organizer.
 
+## Creation keys and invitations
+
+Local sessions on one computer need neither. To share a local project for the first time, ask the relay operator for its address and, if configured, the creation key (`RELAY_ADMIN_KEY`). Keep the key with people authorized to create projects.
+
+The person who first shares a project becomes its administrator. Kude requests the first invitation automatically. Only the project administrator can issue further codes. Each code expires after 24 hours or one successful join. Generating a new code leaves other unused codes valid. Copy the invitation to share just the service address and code.
+
 ## I want to invite someone
 
 1. Use your organization’s [relay](relay.md) or prepare a [short LAN trial](lan.md). A local project alone can’t reach another device.

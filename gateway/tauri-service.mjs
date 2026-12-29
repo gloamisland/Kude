@@ -1,9 +1,11 @@
+import { EventEmitter } from 'node:events'
 // Only the Rust application owns this process's anonymous pipes. The browser
 // receives a single local gateway URL. It has no access to this protocol.
 import { createInterface } from 'node:readline'
 import { isAbsolute } from 'node:path'
 import { createLauncher } from '../desktop/launcher.mjs'
 import { useDesktopBridge } from './binding.mjs'
+import { useDesktopRelay } from '../relay/client.mjs'
 import { openGateway } from './index.mjs'
 import { plugins } from './plugins.mjs'
 import { migrateLegacy } from './legacy-vault.mjs'
@@ -30,6 +32,42 @@ let serial = 0,
 const encode = (data) => JSON.stringify(data) + '\n'
 const notify = (data) => {
   if (!orphaned) process.stdout.write(encode(data))
+}
+// Mirror only the events and flow control used by the relay protocol.
+const sockets = new Map()
+let nextSocket = 0
+class DesktopSocket extends EventEmitter {
+  static OPEN = 1
+  readyState = 0
+  bufferedAmount = 0
+  socket = ++nextSocket
+  constructor(url, options) {
+    super()
+    sockets.set(this.socket, this)
+    this.write('connect', {url, auth: options.headers.Authorization})
+  }
+  write(op, fields) {
+    notify({event:'relaySocket', socket:this.socket, op, ...fields})
+  }
+  send(text) {
+    this.bufferedAmount += Buffer.byteLength(text)
+    this.write('send', {text})
+  }
+  dispatch(event, data) {
+    if (event === 'close') return this.terminate(data)
+    if (event === 'sent') {
+      this.bufferedAmount = Math.max(0, this.bufferedAmount - data)
+      return
+    }
+    if (event === 'open') this.readyState = DesktopSocket.OPEN
+    this.emit(event, data)
+  }
+  terminate(code = 1006) {
+    if (!sockets.delete(this.socket)) return
+    this.readyState = 3
+    this.write('close')
+    queueMicrotask(() => this.emit('close', code))
+  }
 }
 function request(method, params = {}) {
   if (stopping || orphaned) throw Error('桌面已退出')
@@ -148,6 +186,10 @@ local.on('line', (line) => {
   } catch {
     return
   }
+  if (desktopPort && Number.isSafeInteger(data?.relaySocket)) {
+    sockets.get(data.relaySocket)?.dispatch(data.event, data.data)
+    return
+  }
   const id = data?.id
   if (!Number.isSafeInteger(id) || id < 0) return
   if (desktopPort && data.method === 'cancel') {
@@ -192,6 +234,7 @@ local.on('line', (line) => {
   else item.resolve(data.result)
 })
 try {
+  if (desktopPort) useDesktopRelay(params => request('relayHttp', params), DesktopSocket)
   gateway = await openGateway({
     dir,
     tauri: true,
