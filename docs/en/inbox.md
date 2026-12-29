@@ -10,7 +10,12 @@ Open **收件箱** (Inbox) or **协作动态 → 查看经过**. **已送达设�
 
 Open the original thread for follow-ups. If an answer changed while you were editing, read the latest reply before resubmitting. Corrections can arrive after an item leaves your pending list.
 
-## Attach evidence
+## Attach a text file
+
+Select the paperclip next to the message field or drop a file into the composer. Include a message. Each message can carry one nonempty UTF-8 file up to 8 KiB with a `.txt`, `.md` or `.json` extension. Choose a recipient to send it directly, or post to the whole space. Expand the attachment to view or save it.
+
+Sessions can read a received file on demand with `read_attachment`. The `ask` tool accepts text attachments you have agreed to share. The `reply_if_open` tool sends text only. Inserting a project path does not upload a file.
+
 
 Check the audience and file contents before sending. A message attachment travels with the collaboration. A reference to a Git file identifies shared material at a revision. The recipient needs the corresponding repository or source to verify it. A receipt for a file doesn’t give permission to forward it.
 

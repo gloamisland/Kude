@@ -126,13 +126,35 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
       () => document.querySelector('.wires').getAnimations({ subtree: true }).length > 0,
     )
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    for (const tab of await page.locator('.steps button').all()) {
-      await tab.click()
-      await page.locator('.zoom img').evaluate((el) => el.decode())
-      await page.locator('.zoom').click()
-      await page.locator('dialog[open]').waitFor()
-      await page.keyboard.press('Escape')
+    const checkGuide = async (link, slug) => {
+      const url = new URL(await link.getAttribute('href'), page.url())
+      assert.ok(url.pathname.endsWith('/guide/' + prefix + slug + '.html'))
+      assert.equal(url.searchParams.get('theme'), 'dark')
+      assert.equal(url.searchParams.get('lang'), en ? 'en' : 'zh-CN')
     }
+    const paths = ['quickstart', 'joining', 'relay']
+    const cards = page.locator('#start .columns > div')
+    assert.equal(await cards.count(), paths.length)
+    for (const [i, slug] of paths.entries())
+      await checkGuide(cards.nth(i).locator('a').first(), slug)
+    const topics = ['quickstart', 'hosts', 'inbox', 'knowledge']
+    const tabs = await page.locator('.steps button').all()
+    assert.equal(tabs.length, topics.length)
+    for (const viewport of [1440, 360]) {
+      await width(viewport)
+      for (const [i, tab] of tabs.entries()) {
+        await tab.click()
+        await checkGuide(page.locator('#tour figcaption a'), topics[i])
+        const description = page.locator('#tour .step-description')
+        assert.equal(await description.isVisible(), viewport === 360)
+        assert.equal(await description.textContent(), await tab.locator('.step-summary').textContent())
+        await page.locator('.zoom img').evaluate((el) => el.decode())
+        await page.locator('.zoom').click()
+        await page.locator('dialog[open]').waitFor()
+        await page.keyboard.press('Escape')
+      }
+    }
+    await width(1440)
     await theme.click()
     assert.equal(await mode(), 'light')
     await page.locator('nav [data-target=guide]').click()
@@ -189,6 +211,12 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     await page.locator('main h1').first().waitFor()
     assert.equal(await page.locator('#chapters [aria-current]').count(), 1, slug)
     assert.ok(await page.locator('header a.repository svg').isVisible(), slug)
+    await page.locator('main img[src]').evaluateAll(async (images) => {
+      for (const img of images) {
+        img.loading = 'eager'
+        await img.decode()
+      }
+    })
     await width(320)
     await width(390)
     await width(1440)

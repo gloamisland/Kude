@@ -8,6 +8,10 @@ The Windows desktop gateway now runs in Rust. Both the standard and Lite install
 
 Install or update Codex, Claude Code and DeepSeek Harness extensions under **Agent plugins** in Kude. Third-party JavaScript drivers and the self-hosted relay still use Node.js.
 
+- [Connect a session](current.md) by title and folder. For a past DeepSeek Harness conversation, open it in Harness before selecting it.
+- [Island](desktop.md) shows the current project with optional previews of questions and replies. Use the tray menu to toggle Island, check the inbox or open settings.
+- [Manage drivers](hosts.md) independently on your computer. Use project settings to disable an integration in just one project.
+
 ## 0.78.0
 
 The invitation dialog now separates sharing a local project from joining a team. Only the project administrator can issue invitations. Members need the service address and a single-use code, valid for 24 hours.

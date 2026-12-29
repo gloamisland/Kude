@@ -82,6 +82,13 @@ const preview = document.querySelector('.zoom img')
 selector('.steps', (_, button) => {
   preview.src = 'assets/' + button.dataset.image + '.png'
   preview.alt = button.querySelector('b').textContent.slice(3)
+  document.querySelector('#tour .step-description').textContent = button.querySelector('.step-summary').textContent
+  const guide = document.querySelector('#tour figcaption a')
+  // Offline links carry the current language and theme in the query string.
+  const next = new URL('guide/' + (en ? 'en-' : '') + button.dataset.page + '.html', location.href)
+  next.search = guide.search
+  guide.href = next.href
+  guide.textContent = button.dataset.label + ' →'
 })
 const dialog = document.querySelector('dialog')
 document.querySelector('.zoom').onclick = () => {

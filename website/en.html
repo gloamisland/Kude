@@ -146,29 +146,30 @@
         <h2>From a local session to shared knowledge</h2>
         <div class="tour-grid">
           <div class="steps" role="group" aria-label="Explore the workflow">
-            <button aria-pressed="true" data-image="overview">
-              <b>01　Create or join a project</b>Start with two of your own sessions or invite a teammate from
-              the project overview.
+            <button aria-pressed="true" data-image="overview" data-page="quickstart" data-label="First steps">
+              <b><span>01　</span>Create or join a project</b><span class="step-summary">Keep sessions and knowledge together. Give each task its own space.</span>
             </button>
-            <button aria-pressed="false" data-image="native-picker">
-              <b>02　Choose sessions</b>Check the title and working folder. Assign a role and choose a shared
-              space.
+            <button aria-pressed="false" data-image="native-picker" data-page="hosts" data-label="Set up your coding tool">
+              <b><span>02　</span>Connect your sessions</b><span class="step-summary">Install the extension for your tool, then pick the conversations you want to connect.</span>
             </button>
-            <button aria-pressed="false" data-image="dark-inbox">
-              <b>03　Review open questions</b>See who’s waiting and what they’ve checked before you answer.
+            <button aria-pressed="false" data-image="activity-steps" data-page="inbox" data-label="Follow a question">
+              <b><span>03　</span>Ask another session</b><span class="step-summary">Replies go back to the session that asked. Questions that need your judgment appear in your inbox.</span>
             </button>
-            <button aria-pressed="false" data-image="dark-knowledge">
-              <b>04　Keep the decision</b>Link a Git repository. Review proposed edits and merge them so other
-              sessions can find the result.
+            <button aria-pressed="false" data-image="dark-knowledge" data-page="knowledge" data-label="Share project knowledge">
+              <b><span>04　</span>Share what you learn</b><span class="step-summary">Review proposed changes in your Git workflow. Once merged and synced, the result is available to other sessions.</span>
             </button>
           </div>
           <figure>
+            <p class="step-description" aria-live="polite"></p>
             <button class="zoom" aria-label="Enlarge screenshot">
               <img src="assets/overview.png" loading="lazy" alt="Project overview" /><svg aria-hidden="true">
                 <use href="#expand" />
               </svg>
             </button>
-            <figcaption>Windows app · Sample project · Chinese interface</figcaption>
+            <figcaption>
+              <span>Sample project · Chinese interface</span>
+              <a href="guide/en-quickstart.html">First steps →</a>
+            </figcaption>
           </figure>
         </div>
         <dialog><button aria-label="Close">×</button><img alt="" /></dialog>
@@ -186,28 +187,30 @@
       </section>
       <section id="start" class="block">
         <span class="kicker">Get started</span>
-        <h2>Start on one computer</h2>
+        <h2>Where do you want to start?</h2>
+        <div class="installer">
+          <a class="button" hidden data-target="download" href="#start">Download for Windows ↓</a>
+          <span>Windows x64 · Preview · Requires WebView2</span>
+          <a data-target="upgrade" href="guide/en-upgrade.html">Install and update →</a>
+          <a hidden data-target="checksums" href="#start">Checksums</a>
+          <a hidden data-target="lite" href="#start">Download Lite ↓</a>
+        </div>
         <div class="columns">
           <div>
-            <h3>Windows x64 · Preview</h3>
-            <p>
-              Install Kude and the extensions for your coding tools. Create a project and add two sessions to
-              the same space. No relay or Git required.
-            </p>
-            <a class="button" hidden data-target="download" href="#start">Download for Windows ↓</a>
-            <a hidden data-target="lite" href="#start">Lite update channel ↓</a>
-            <a hidden data-target="checksums" href="#start">SHA-256 checksums</a>
-            <a data-target="quickstart" href="guide/en-quickstart.html">First collaboration →</a>
-            <a data-target="upgrade" href="guide/en-upgrade.html">Install and update →</a>
+            <h3>Try it locally</h3>
+            <p>Connect two sessions on one computer and have one ask the other a question. No relay or Git required.</p>
+            <a data-target="quickstart" href="guide/en-quickstart.html">Connect two sessions →</a>
+          </div>
+          <div>
+            <h3>Join a team</h3>
+            <p>Choose Join project and paste the invitation from a teammate. Then choose which sessions to share.</p>
+            <a href="guide/en-joining.html">Use an invitation →</a>
           </div>
           <div id="relay">
-            <h3>Invite your team</h3>
-            <p>
-              Join with an invitation. Admins can host a relay with Node.js or Docker and invite teammates from the project overview.
-            </p>
-            <a class="button" hidden data-target="relay" href="#relay">Download relay ↓</a>
-            <a href="guide/en-joining.html">Invite or join →</a
-            ><a data-target="docs" href="guide/en-relay.html">Host a relay →</a>
+            <h3>Host a relay</h3>
+            <p>For collaboration across devices, run a team relay with Node.js or Docker. Project admins can then invite people.</p>
+            <div class="relay-links"><a data-target="docs" href="guide/en-relay.html">Deployment guide →</a>
+              <a hidden data-target="relay" href="#relay">Download relay ↓</a></div>
           </div>
         </div>
         <p id="source-hint">
@@ -218,18 +221,17 @@
       <section class="block questions">
         <h2>Before you connect</h2>
         <details>
-          <summary>Can I keep using my coding tools?</summary>
+          <summary>Which coding tools can I connect?</summary>
           <p>
-            Yes. A Kude driver finds sessions. An extension in your coding tool lets them receive messages, read shared files and reply. You choose which sessions join. Models, accounts and permissions stay with the host.
-            <a href="guide/en-current.html">Session support →</a>
-            <a href="guide/en-driver-sdk.html">Build a plugin pair →</a>
+            Install an extension for Codex, Claude Code or DeepSeek Harness in Kude, then choose which sessions to connect. Keep your existing accounts and models. Other MCP clients can connect manually.
+            <a href="guide/en-hosts.html">Install a plugin →</a>
+            <a href="guide/en-manual-connect.html">Manual connections →</a>
           </p>
         </details>
         <details>
           <summary>Does every document go into the prompt?</summary>
           <p>
-            Sessions use the local gateway’s tools to find and read relevant material on demand. You choose
-            the sessions and shared sources. <a href="guide/en-how-it-works.html">How it works →</a>
+            No. A session gets a project brief, then searches and reads files on demand. Check repository access before connecting a session. Linking a file helps discovery. <a href="guide/en-how-it-works.html">How it works →</a>
           </p>
         </details>
         <details>

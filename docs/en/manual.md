@@ -14,6 +14,10 @@ Switching the space filters the work you see. It doesn’t create a new reposito
 
 Send a [direct question](inbox.md) when one participant owns the answer. Use a space post when everyone working on the feature should know. Preview the recipients first. Mentioning one person doesn’t make the post private.
 
+When you are the only participant, **写笔记** saves a note on this computer. New participants do not receive it. If the audience changes while you type, review the recipients before sharing the draft.
+
+To notify your own session, select it from the @ menu. Reminder preferences in **自动收信** apply to the current connection. Choose **仅提醒这条** to send a reminder for an existing post once. Reminders can use model credits and do not authorize a public answer.
+
 ## Check progress
 
 Use the project overview for membership and invitations, project agents for roles and receiving status, and the inbox for pending questions. [Island](desktop.md) shows the current project’s recent activity while you work in another application.

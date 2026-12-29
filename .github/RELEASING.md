@@ -13,6 +13,13 @@ Run **Release Kude → Run workflow** for a private rehearsal. On Windows x64 wi
 
 Keep the desktop version unchanged for updates to the website, READMEs and online guides. Merge through a pull request. **Publish website** follows successful main checks and signed releases. Automatic deployments wait for a published release matching the site version, with all required assets. Use a manual main run for recovery. Check the live site and its download links. No release tag or updater signing key is needed. Offline guides remain fixed in existing downloads until the next desktop release.
 
+Before merging documentation changes, review the pages by audience.
+
+- The homepage introduces the product and links to the next action. Keep installer names and URLs in the site build so they track the published assets.
+- Keep both READMEs focused on what users can do, the first connection, and system requirements. Link to detailed steps in the docs.
+- Follow each task in both languages with the current app labels. Capture changed screens from isolated projects with non-personal sample data. Check the image and caption in the site and both READMEs.
+- Run `npm run check:docs` and `npm run smoke:site`. After deployment, check the live languages, first steps, team invitation, relay guide and the version of the public download.
+
 **Verify Kude** always checks the project source and the bilingual site. For a documentation-only change, the desktop gate checks that the site tests passed and the four Windows build and test jobs were skipped. Changes to the application, packaging, dependencies or workflows run the full checks. Manual runs also run the full suite.
 
 ## Windows desktop checks
@@ -29,7 +36,7 @@ Use a protected `preview-vX.Y.Z` tag for a signed GitHub prerelease. Both tracks
 
 Push a new `vX.Y.Z` tag at the reviewed default-branch commit. The tag must match the package version exactly. The workflow builds five ZIPs, two standalone setup EXEs and checksums, signs both Windows ZIPs, generates detached signatures, `latest.json` and `latest-lite.json`, and tests the Tauri client over HTTPS. Only the last job can write releases. It downloads the draft and compares every file before making the release latest. Signed packages use the public GitHub Releases feed and require no project relay.
 
-Check the public feed and downloads, then run **Publish website** separately. From a previous online installation on a clean Windows account, check for updates, save any pending work, restart and confirm the new version, project and gateway. Verify the installer and portable behavior separately. For the first rollout, use two increasing builds on a separate test repository with separate keys before announcing availability.
+Check the public feed and downloads, then verify the automatic **Publish website** run. From a previous online installation on a clean Windows account, check for updates, save any pending work, restart and confirm the new version, project and gateway. Verify the installer and portable behavior separately. For the first rollout, use two increasing builds on a separate test repository with separate keys before announcing availability.
 
 ## Independent relay
 
@@ -41,4 +48,4 @@ If verification fails before publication, inspect any draft first. Remove only a
 
 ## Installed preview check
 
-Run **Check installed preview update** on a fresh GitHub-hosted Windows runner after publishing a newer preview. It installs the pinned public 0.76.3 build, waits for the actual preview feed, confirms restart through Windows accessibility and checks the new desktop process, UI, shortcut and uninstall record. The check uses no signing keys or debug port. It runs independently from packaging and publishing.
+The 0.79.0 gateway change requires a manual upgrade from older builds. Before testing the next compatible preview, update the pinned installer and hash in `scripts/installed-update.ps1` to a build with the Rust gateway. Run **Check installed preview update** on a fresh GitHub-hosted Windows runner only for compatible versions. It installs the pinned public build, waits for the actual preview feed, confirms restart through Windows accessibility and checks the new desktop process, UI, shortcut and uninstall record. The check uses no signing keys or debug port. It runs independently from packaging and publishing.
