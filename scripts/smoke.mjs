@@ -196,15 +196,13 @@ try {
       name: '原线程验收',
     })
     const { code, prompt } = await call('createPairing', { projectId, id })
-    const root = resolve(packaged, '..', 'resources')
-    const node = packaged.includes('-win-x64-lite') ? process.execPath : join(root, 'runtime', 'node.exe')
-    const helper = join(root, 'app', 'gateway', 'session.mjs')
     const file = join(profile, 'pairings', code + '.json')
-    for (const path of [node, helper, file]) assert.ok(prompt.includes(path))
+    for (const path of [packaged, '--session', file]) assert.ok(prompt.includes(path))
+    assert.doesNotMatch(prompt, /session\.mjs|node\.exe/i)
     const thread = randomUUID()
     const launchCommand = (...args) =>
       JSON.parse(
-        execFileSync(node, [helper, file, ...args], {
+        execFileSync(packaged, ['--session', file, ...args], {
           encoding: 'utf8',
           windowsHide: true,
           timeout: 8000,

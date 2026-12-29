@@ -95,7 +95,7 @@ try {
     await copyFile(join(dirname(process.execPath), 'LICENSE'), join(runtime, 'NODE-LICENSE.txt'))
     for (const file of sources.filter(
       (f) =>
-        /^(gateway|knowledge)\//.test(f) ||
+        (/^(gateway|knowledge)\//.test(f) && f !== 'gateway/session.mjs') ||
         ['relay/client.mjs', 'relay/resources.mjs'].includes(f) ||
         ['desktop/launcher.mjs', 'desktop/handoff.mjs'].includes(f) ||
         ['sdk/index.mjs', 'sdk/client.mjs', 'sdk/host.mjs', 'sdk/template/driver.mjs'].includes(f) ||
@@ -107,6 +107,12 @@ try {
       JSON.stringify({ name: 'kude', version, type: 'module', license: 'MIT' }) + '\n',
     )
     for (const file of ['dist', 'node_modules/ws']) await copy(file, join(app, file))
+    // A missing transitive module would otherwise look like an empty session picker.
+    for (const host of ['codex', 'claude']) {
+      execFileSync(process.execPath, ['--input-type=module', '-e', "import './plugins/kude/" + host + "/driver.mjs'"], {
+        cwd: app, windowsHide: true,
+      })
+    }
     await stageExtensions(join(out, 'resources', 'extensions'), resolve(process.env.CARGO_TARGET_DIR || 'src-tauri/target', 'release/kude-host.exe'))
     await buildSite(join(work, site))
     await copy(join(work, site), join(out, 'help'))

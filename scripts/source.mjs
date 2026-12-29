@@ -70,6 +70,7 @@ export const sources = [
   'src-tauri/src/host.rs',
   'src-tauri/src/registry.rs',
   'src-tauri/src/session.rs',
+  'src-tauri/src/session_live.rs',
   'src-tauri/src/store.rs',
   'src-tauri/src/messages.rs',
   'src-tauri/src/outbox.rs',

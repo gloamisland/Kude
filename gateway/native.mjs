@@ -211,7 +211,7 @@ function notice(powershell, purpose, file) {
     '仅用本会话的 ' +
     (powershell ? 'PowerShell' : 'Bash') +
     '，不读凭据、不代填身份。命令需连接本机网关，按宿主策略先申请所需的单次许可。拒绝或失败即停并告知本人。本次命令：' +
-    base(file, powershell, true)
+    base(file, powershell)
   )
 }
 
