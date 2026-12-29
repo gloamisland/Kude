@@ -78,14 +78,19 @@ impl Service {
         let reader = svc.clone();
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
+            let mut sockets = crate::relay_socket::Sockets::default();
             let mut started = false;
             for line in BufReader::new(output).lines().map_while(Result::ok) {
                 let Ok(mut message) = serde_json::from_str::<Value>(&line) else {
                     continue;
                 };
                 match message["event"].as_str() {
+                    Some("relaySocket") => {
+                        sockets.handle(&reader, &message);
+                        continue;
+                    }
                     Some("revision") => {
-                        if let Some(n)=message["revision"].as_u64(){
+                        if let Some(n) = message["revision"].as_u64() {
                             reader.revisions.send_replace(n);
                         }
                         continue;
@@ -116,6 +121,14 @@ impl Service {
                         let p = &message["params"];
                         let value = || p["value"].as_str().ok_or("无效的凭据请求".to_string());
                         let reply = match message["method"].as_str().unwrap_or_default() {
+                            "enrollment" => crate::enrollment::prepare(
+                                &handler.paths.home,
+                                &handler.paths.legacy,
+                                p,
+                            ),
+                            "relayHttp" => {
+                                Ok(tauri::async_runtime::block_on(crate::relay_http::post(p)))
+                            }
                             "registeredHost" => crate::registry::dispatch(p),
                             "discoverHost" => crate::agent::discover(p),
                             "initializeStore" => crate::store::initialize(&handler.paths.home),
@@ -190,14 +203,14 @@ impl Service {
             task.abort()
         }
     }
-    pub async fn watch(&self, revision:u64) -> Value {
+    pub async fn watch(&self, revision: u64) -> Value {
         // Subscribe before comparing so a change between snapshot and
         // subscription or while arming the wait cannot be missed.
-        let mut rx=self.revisions.subscribe();
-        if *rx.borrow_and_update()==revision && !self.stopping.load(Ordering::SeqCst) {
-            let _=tokio::time::timeout(Duration::from_secs(22),rx.changed()).await;
+        let mut rx = self.revisions.subscribe();
+        if *rx.borrow_and_update() == revision && !self.stopping.load(Ordering::SeqCst) {
+            let _ = tokio::time::timeout(Duration::from_secs(22), rx.changed()).await;
         }
-        let current=*rx.borrow();
+        let current = *rx.borrow();
         json!({"revision":current})
     }
     pub async fn dispatch(&self, method: &str, params: Value) -> Reply {
@@ -219,7 +232,7 @@ impl Service {
         self.send(&json!({"id":id,"method":method,"params":params}))?;
         rx.await.map_err(|_| "本机网关已关闭".to_string())?
     }
-    fn send(&self, data: &Value) -> Result<(), String> {
+    pub(crate) fn send(&self, data: &Value) -> Result<(), String> {
         let mut bytes = serde_json::to_vec(data).map_err(|_| "消息格式错误")?;
         bytes.push(b'\n');
         let mut out = self.writer.lock().unwrap();
@@ -302,6 +315,171 @@ mod tests {
         let (s, v) = post(url, token, json!({"action":action,"data":data})).await;
         assert_eq!(s, 200, "{v}");
         v
+    }
+    #[test]
+    fn team_invitation_roundtrip() {
+        struct Fixture {
+            dir: PathBuf,
+            services: Vec<Arc<Service>>,
+            relay: Child,
+        }
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                for svc in &self.services {
+                    let _ = svc.stop(false);
+                }
+                let _ = self.relay.kill();
+                let _ = self.relay.wait();
+                let _ = std::fs::remove_dir_all(&self.dir);
+            }
+        }
+        let app = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .to_owned();
+        let dir = std::env::temp_dir().join(format!("kude-invite-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let relay=Command::new("node").current_dir(&app)
+            .args(["--input-type=module","-e",r#"
+                import {createRelay} from './relay/server.mjs'
+                const relay=await createRelay({host:'127.0.0.1',port:0,dbPath:':memory:',adminKey:'fixture'})
+                console.log(JSON.stringify([relay.url,process.execPath]))
+                process.stdin.resume().on('end',()=>process.exit())
+            "#]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut f = Fixture {
+            dir,
+            services: vec![],
+            relay,
+        };
+        let mut line = String::new();
+        BufReader::new(f.relay.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let (addr, node): (String, String) = serde_json::from_str(&line).unwrap();
+        let mut launch = |sub: &str| {
+            let home = f.dir.join(sub);
+            std::fs::create_dir(&home).unwrap();
+            let paths = Paths {
+                app: app.clone(),
+                root: app.clone(),
+                home: home.clone(),
+                legacy: home,
+                node: node.clone().into(),
+            };
+            let (svc, ready) = Service::launch(paths, None).unwrap();
+            f.services.push(svc);
+            (
+                format!("{}/api", ready["origin"].as_str().unwrap()),
+                ready["url"]
+                    .as_str()
+                    .unwrap()
+                    .split_once("#session=")
+                    .unwrap()
+                    .1
+                    .to_owned(),
+            )
+        };
+        let (a, ta) = launch("admin");
+        let (b, tb) = launch("member");
+        tauri::async_runtime::block_on(async {
+            let p = api(
+                &a,
+                &ta,
+                "createProject",
+                json!({"name":"Shared","owner":"A"}),
+            )
+            .await;
+            let id = &p["id"];
+            let invalid = post(
+                &a,
+                &ta,
+                json!({"action":"hostProject","data":{"projectId":id,"url":addr}}),
+            )
+            .await;
+            assert_eq!(invalid.0, 400);
+            let first = api(
+                &a,
+                &ta,
+                "hostProject",
+                json!({"projectId":id,"url":addr,"adminKey":"fixture"}),
+            )
+            .await;
+            let next = api(&a, &ta, "invite", json!({"projectId":id})).await;
+            assert!(first["invite"].is_string() && next["invite"].is_string());
+            assert_ne!(first["invite"], next["invite"]);
+            let joined = api(
+                &b,
+                &tb,
+                "joinProject",
+                json!({"url":addr,"owner":"B","invite":first["invite"]}),
+            )
+            .await;
+            assert_eq!(joined["id"], *id);
+            let denied = post(&b, &tb, json!({"action":"invite","data":{"projectId":id}})).await;
+            assert_eq!(denied.0, 400);
+            let spent = crate::relay_http::post(
+                &json!({"url":addr,"endpoint":"invites/check","input":{"invite":first["invite"]}}),
+            )
+            .await;
+            assert_eq!(spent["value"]["error"], "invalid_invite");
+            let open = crate::relay_http::post(
+                &json!({"url":addr,"endpoint":"invites/check","input":{"invite":next["invite"]}}),
+            )
+            .await;
+            assert_eq!(open["value"]["projectId"], *id);
+            assert_eq!(open["recovery"], true);
+            async fn until(url: &str, t: &str, id: &Value, pred: impl Fn(&Value) -> bool) -> Value {
+                for _ in 0..150 {
+                    let state = api(url, t, "state", json!({"projectId":id})).await;
+                    if pred(&state) {
+                        return state;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+                }
+                panic!("relay state did not converge");
+            }
+            let bs = until(&b, &tb, id, |s| s["relay"]["status"] == "online").await;
+            let space = &bs["spaces"][0]["id"];
+            let agent = api(
+                &b,
+                &tb,
+                "addAgent",
+                json!({"projectId":id,"name":"Review","host":"Codex","spaceIds":[space]}),
+            )
+            .await;
+            let target = &agent["id"];
+            until(&a, &ta, id, |s| {
+                s["agents"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|row| row["id"] == *target)
+            })
+            .await;
+            let sent = api(
+                &a,
+                &ta,
+                "send",
+                json!({"projectId":id,"kind":"ask","spaceId":space,"to":target,"body":"检查 📨"}),
+            )
+            .await;
+            until(&b, &tb, id, |s| {
+                s["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["id"] == sent["id"] && m["body"] == "检查 📨")
+            })
+            .await;
+            api(
+                &a,
+                &ta,
+                "revoke",
+                json!({"projectId":id,"memberId":bs["relay"]["memberId"]}),
+            )
+            .await;
+            until(&b, &tb, id, |s| s["relay"]["status"] == "unauthorized").await;
+        });
     }
     #[test]
     fn desktop_gateway_roundtrip() {
@@ -405,9 +583,20 @@ mod tests {
             let id = &p["id"];
             let state = api(&url, token, "state", json!({"projectId":id})).await;
             let old = state["watchRevision"].as_u64().unwrap();
-            api(&url,token,"appearance",json!({"key":"theme","value":"dark"})).await;
-            let changed=tokio::time::timeout(Duration::from_secs(3),api(&url,token,"watch",json!({"revision":old}))).await.unwrap();
-            assert!(changed["revision"].as_u64().unwrap()>old);
+            api(
+                &url,
+                token,
+                "appearance",
+                json!({"key":"theme","value":"dark"}),
+            )
+            .await;
+            let changed = tokio::time::timeout(
+                Duration::from_secs(3),
+                api(&url, token, "watch", json!({"revision":old})),
+            )
+            .await
+            .unwrap();
+            assert!(changed["revision"].as_u64().unwrap() > old);
             let space = &state["spaces"][0]["id"];
             let a=api(&url,token,"addAgent",json!({"projectId":id,"name":"Tester","host":"Other","pluginId":"config","spaceIds":[space]})).await;
             let agent = &a["id"];

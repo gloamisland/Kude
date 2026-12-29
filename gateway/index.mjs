@@ -328,7 +328,10 @@ export async function openGateway({
   try {
     if (worker) await desktopStore('initializeStore')
     db = new Store(dir, vault, worker)
-    if (worker) db.readMessages = (params) => desktopStore('readMessages', params)
+    if (worker) {
+      db.readMessages = (params) => desktopStore('readMessages', params)
+      db.enrollment = (params) => desktopStore('enrollment', params)
+    }
     if (vault?.migrate) await vault.migrate(db)
     for (const p of await db.projects()) attach(p)
     syncDrivers()
@@ -410,12 +413,17 @@ export async function openGateway({
         : '本机已有此项目，请从项目列表打开。邀请码未使用。',
     )
     requireValue(!closed, '本地网关已关闭')
-    const memberToken = recovery
-      ? pending?.projectId === projectId
-        ? pending.memberToken
-        : secret()
-      : undefined
-    if (memberToken) await db.prepareEnrollment(key, projectId, memberToken)
+    let memberToken
+    if (recovery) {
+      if (db.enrollment) {
+        const receipt = await db.enrollment({ kind: 'join', fingerprint: key, project: projectId })
+        memberToken = receipt.memberToken
+        requireValue(memberToken, '无法准备成员凭据')
+      } else {
+        memberToken = pending?.projectId === projectId ? pending.memberToken : secret()
+        await db.prepareEnrollment(key, projectId, memberToken)
+      }
+    }
     requireValue(!closed, '本地网关已关闭')
     let creds
     try {

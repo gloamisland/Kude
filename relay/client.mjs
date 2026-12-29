@@ -70,7 +70,24 @@ function transportError(err) {
   return new Error('无法连接协作服务，' + hint)
 }
 
+// The private desktop worker has one native transport for its lifetime.
+// Standalone web gateways and relay tools run without the desktop process.
+let desktopSocket, desktopPost
+export function useDesktopRelay(send, Socket) {
+  if (desktopPost || typeof send !== 'function') throw Error('无效的桌面中继配置')
+  desktopPost = send
+  desktopSocket = Socket
+}
+
 async function post(url, endpoint, input, token, inspect) {
+  if (desktopPost) {
+    const result = await desktopPost({ url, endpoint, input, token })
+    if (result.transport === 'RESPONSE') throw new Error('服务响应异常，请核对协作服务地址')
+    if (result.transport) throw transportError({ code: result.transport })
+    if (!result.ok) throw relayError(result.value?.error)
+    inspect?.(new Headers(result.recovery ? { 'X-Enrollment-Recovery': '1' } : {}))
+    return result.value
+  }
   const headers = { 'Content-Type': 'application/json' }
   if (token) headers.Authorization = 'Bearer ' + token
   const res = await fetch(url + '/v1/' + endpoint, {
@@ -228,7 +245,7 @@ export function connectRelay({
 }) {
   const { projectId, memberId, token } = credentials
   const url = baseUrl(credentials.url).replace(/^http/, 'ws') + '/v1/connect'
-  const { WebSocket } = require('ws')
+  const WebSocket = desktopSocket ?? require('ws').WebSocket
   let local = publicAgents(agents)
   let peers = [],
     members = []

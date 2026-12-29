@@ -183,6 +183,11 @@ export class Store {
       .get(project)?.url
   }
   async hostCredential(project, url, generate) {
+    if (this.enrollment) {
+      const { token, protected: sealed, resuming } = await this.enrollment({ kind: 'host', project, url })
+      this.protectedValues.set(token, sealed)
+      return { token, resuming }
+    }
     const row = this.db
       .prepare('SELECT credential FROM pending_hosts WHERE project=? AND url=?')
       .get(project, url)
@@ -204,6 +209,7 @@ export class Store {
     if (unusedToken) this.protectedValues.delete(unusedToken)
   }
   async pendingEnrollment(fingerprint) {
+    if (this.enrollment) return this.enrollment({ kind: 'lookup', fingerprint })
     this.db.prepare('DELETE FROM pending_enrollments WHERE expires <= ?').run(Date.now())
     const row = this.db
       .prepare('SELECT project,credential FROM pending_enrollments WHERE fingerprint=?')

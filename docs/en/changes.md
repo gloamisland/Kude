@@ -2,6 +2,12 @@
 
 [Install or update](upgrade.md) · [Desktop and Island](desktop.md)
 
+## 0.78.0
+
+The invitation dialog now separates sharing a local project from joining a team. Only the project administrator can issue invitations. Members need the service address and a single-use code, valid for 24 hours.
+
+The Windows desktop gateway now handles relay HTTP requests, live WebSocket connections and enrollment recovery credentials in Rust.
+
 ## 0.77.0
 
 Connect Codex, Claude Code and DeepSeek Harness sessions through local plugins. Direct questions and replies stay in the original thread. Island can preview a question and its answer until you collapse it.

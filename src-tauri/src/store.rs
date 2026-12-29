@@ -3,7 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Value};
 use std::path::Path;
-fn open(home: &Path) -> rusqlite::Result<Connection> {
+pub(crate) fn open(home: &Path) -> rusqlite::Result<Connection> {
     let db = Connection::open(home.join("workspace.sqlite"))?;
     db.busy_timeout(std::time::Duration::from_secs(3))?;
     Ok(db)
