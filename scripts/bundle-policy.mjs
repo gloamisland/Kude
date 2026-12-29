@@ -2,6 +2,11 @@
 import { rolldown } from 'rolldown'
 import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
+import { packagedDrivers } from '../plugins/catalog.mjs'
+const builtins = packagedDrivers
+  .filter((p) => p.module)
+  .map((p) => 'case ' + JSON.stringify(p.id) + ':return import(' + JSON.stringify(p.module) + ')')
+  .join(';')
 for (const part of ['policy', 'driver-policy']) {
   const bundle = await rolldown({
     input: 'gateway/' + part + '.mjs',
@@ -11,6 +16,7 @@ for (const part of ['policy', 'driver-policy']) {
       {
         name: 'desktop-host',
         resolveId(id) {
+          if (id === './standalone-operations.mjs') return resolve('gateway/desktop-operations.mjs')
           if (id.startsWith('node:') || id === 'ws') return resolve('gateway/capabilities.mjs')
         },
         transform(source, id) {
@@ -25,7 +31,7 @@ for (const part of ['policy', 'driver-policy']) {
             .replace("import('./demo.mjs')", "Promise.reject(Error('请创建或加入项目'))")
             .replace(
               'import(new URL(p.module, "file:///gateway/index.mjs"))',
-              "(p.id==='codex'?import('../plugins/kude/codex/driver.mjs'):import('../plugins/kude/claude/driver.mjs'))",
+              `(()=>{switch(p.id){${builtins};default:throw Error('Unknown driver')}})()`,
             )
         },
       },

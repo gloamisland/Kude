@@ -1,6 +1,6 @@
 # Install or update Kude 0.78.0
 
-Windows desktop builds from current source no longer require Node.js. The following instructions apply to the published 0.78.0 installers.
+Windows desktop builds from current source no longer require Node.js. The 0.78.0 updater checks for files from the previous gateway. For the first upgrade to a build without Node.js, run the new installer and select your existing installation folder. The following instructions apply to the published 0.78.0 installers.
 
 ## Windows x64 preview
 

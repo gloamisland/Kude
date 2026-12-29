@@ -83,7 +83,7 @@ const files = [
   'plugins/kude/deepseek-harness/plugin.json',
   ...modules(
     'gateway',
-    'attachment binding bridge changes citation claude-live codex-live db demo discovery driver-sdk index native notice-bridge notices overview pairing plugin-runtime plugin-worker plugins project routing session tools',
+    'attachment binding bridge changes citation claude-live codex-live db demo discovery driver-sdk index native notice-bridge notices overview pairing plugin-runtime plugin-worker plugins project routing standalone-operations session tools',
   ),
   ...modules('knowledge', 'changes git index query'),
   ...modules('relay', 'client resources'),

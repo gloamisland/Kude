@@ -4,7 +4,8 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -163,6 +164,29 @@ try {
   await snap('thread')
   assert.deepEqual(errors, [])
   await app.close()
+  // Seed two previously approved drivers only in this disposable profile. One
+  // exits during discovery. The other and the desktop must remain responsive.
+  const drivers = join(profile, 'drivers')
+  await mkdir(drivers, { recursive: true })
+  const records = []
+  for (const id of ['test-working', 'test-exit']) {
+    const source = "export default ({defineDriver}) => defineDriver({async deliver(){},async discover(){" +
+      (id === 'test-exit' ? "process.exit(1);return new Promise(()=>{})" :
+        "return [{id:'isolated',title:'SDK test',available:true,secret:'private-route'}]") + "}})"
+    const sha256 = createHash('sha256').update(source).digest('hex')
+    await writeFile(join(drivers, sha256 + '.mjs'), source)
+    records.push({ sha256, manifest: {
+      schemaVersion: 1, id, version:'1.0.0', label:id, shell:'bash',
+      sessionEnv: id === 'test-working' ? 'TEST_A_SESSION_ID' : 'TEST_B_SESSION_ID',
+    } })
+  }
+  const db = new DatabaseSync(join(profile, 'workspace.sqlite'))
+  try {
+    assert.equal(db.prepare("UPDATE projects SET data=json_set(data,'$.driverPlugins',json(?))")
+      .run(JSON.stringify(records)).changes, 1)
+  } finally {
+    db.close()
+  }
   app = await launch()
   const second = app.page
   await second.getByText('Kude 验收', { exact: true }).first().waitFor()
@@ -189,6 +213,15 @@ try {
     const state = await call('state')
     const projectId = state.project.id
     const spaceId = state.spaces[0].id
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const scan = await call('discoverSessions', {projectId, spaceId})
+      const row = scan.sessions.find(s => s.pluginId === 'test-working')
+      assert.ok(row, 'Healthy SDK driver must survive a peer exiting')
+      assert.doesNotMatch(JSON.stringify(row), /private-route/)
+      assert.equal((await call('state')).project.id, projectId)
+    }
+    for (const { manifest } of records) await call('removePlugin', { projectId, pluginId: manifest.id })
+    console.log('Desktop and healthy SDK driver survived a sibling driver exit and rediscovery OK')
     const { id } = await call('addAgent', {
       projectId,
       spaceIds: [spaceId],

@@ -10,14 +10,14 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-fn id(v: &Value) -> bool {
+pub(super) fn id(v: &Value) -> bool {
     v.as_str().is_some_and(|s| {
         (1..=100).contains(&s.len())
             && s.bytes()
                 .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
     })
 }
-fn group(v: &Value, max: usize) -> bool {
+pub(super) fn group(v: &Value, max: usize) -> bool {
     v.as_array().is_some_and(|a| {
         !a.is_empty()
             && a.len() <= max
@@ -25,7 +25,7 @@ fn group(v: &Value, max: usize) -> bool {
             && a.iter().map(Value::as_str).collect::<HashSet<_>>().len() == a.len()
     })
 }
-fn attachment(m: &Value) -> Option<Value> {
+pub(super) fn attachment(m: &Value) -> Option<Value> {
     static NAME: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(r"^[\p{L}\p{N}_ -][\p{L}\p{N}_. -]{0,89}\.(?i:txt|md|json)$").unwrap()
     });

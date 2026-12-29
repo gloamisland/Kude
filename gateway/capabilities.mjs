@@ -219,6 +219,12 @@ export class DatabaseSync {
     if (name === 'outbox_changed') callbacks.set(this.id, a.at(-1))
     else if (name !== 'fold_case') throw Error('unsupported function')
   }
+  admit(request) {
+    return host('admit', request)
+  }
+  route(request) {
+    return host('route', this.id, request)
+  }
   exec(sql) {
     host('sql', this.id, 'exec', sql, [])
   }
@@ -352,8 +358,7 @@ globalThis.onDriver = ({ driverReply, payload }) => {
   if (!handle) return
   if (payload) handle.emit('message', payload)
   else {
-    drivers.delete(driverReply)
-    handle.connected = false
+    handle.disconnect()
     handle.emit('exit')
   }
 }

@@ -1,3 +1,4 @@
+import { admitMcp } from './standalone-operations.mjs'
 import { join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { Knowledge } from '../knowledge/index.mjs'
@@ -1569,24 +1570,21 @@ export class Project {
   }
   async mcp({ agentId, lease, action, params, codexClient }, key, signal) {
     const a = this.project.agents.find((a) => a.id === agentId && !a.sample)
-    requireValue(a && a.key === key && typeof lease === 'string' && lease.length >= 16, '接入凭据无效')
-    requireValue(!this.project.connectionReplaced, '此身份已在其他客户端连接，请在项目设置中切回')
-    const current = this.leases.get(a.id)
-    if (action === 'attach') {
+    if (action === 'attach' && a && a.key === key && typeof lease === 'string' && lease.length >= 16) {
       requireValue(enabledPlugin(this.project, a).capabilities.includes('mcp'), '插件不提供 MCP 接入')
       this.pairs?.sweep()
-      requireValue(!this.pairs?.rows.has(a.id), '此身份已用于当前会话配对，请先断开配对')
-      requireValue(!a.nativeFingerprint, '该身份已绑定原生插件会话，请从会话列表接入或重置身份')
-      requireValue(!a.claudeFingerprint, '此身份已关联 Claude Code 原会话，请从本机会话列表接入或重置身份')
-      requireValue(this.status !== 'unauthorized', '团队权限已撤销')
-      requireValue(
-        !current || current.lease === lease || Date.now() - current.time > 25000,
-        '此身份已由另一会话占用。请为新会话新增身份。',
-      )
-      const same = current?.lease === lease && Date.now() - current.time <= 25000
-      const native = a.host === 'Codex' && codexClient === true
+    }
+    const current = this.leases.get(agentId)
+    const access = admitMcp(this.db, {
+      expected: a?.key, key, lease, action, now: Date.now(),
+      replaced: !!this.project.connectionReplaced, revoked: this.status === 'unauthorized',
+      current: current && { lease: current.lease, time: current.time, codexClient: current.codexClient },
+      codexHost: a?.host === 'Codex', codexClient: codexClient === true,
+      paired: this.pairs?.rows.has(agentId), nativeBinding: !!a?.nativeFingerprint, legacyBinding: !!a?.claudeFingerprint,
+    })
+    if (action === 'attach') {
+      const {same, native} = access
       if (same) {
-        requireValue(current.codexClient === native, '宿主发生变化，请重新接入')
         current.time = Date.now()
       } else {
         this.cancelPi(a.id)
@@ -1612,7 +1610,6 @@ export class Project {
         tools,
       }
     }
-    requireValue(current?.lease === lease, '此连接已断开，请重新接入')
     if (action === 'detach') {
       this.leases.delete(a.id)
       this.link?.updateAgents(this.self())
@@ -1637,9 +1634,6 @@ export class Project {
       if (action === 'noticeDispatch') return this.notices.dispatch(a.id, params?.token)
       return this.notices.result(a.id, params)
     }
-    requireValue(action === 'call', '无效的宿主请求')
-    requireValue(this.status !== 'unauthorized', '团队权限已撤销')
-    requireValue(Date.now() - current.time <= 25000, '本机连接已过期，请重新接入')
     this.#checkThread(a, current, params)
     requireValue(!a.paused && a.spaceIds.length > 0, '此身份已暂停或未分配空间')
     current.time = Date.now()

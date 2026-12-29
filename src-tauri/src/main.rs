@@ -2,6 +2,7 @@
 #[cfg(feature = "online-updates")]
 mod channel;
 mod agent;
+mod admission;
 mod agent_view;
 mod extensions;
 mod gateway;
@@ -14,6 +15,7 @@ mod mcp;
 mod messages;
 mod outbox;
 mod inbound;
+mod routing;
 mod native;
 mod runtime;
 mod service;

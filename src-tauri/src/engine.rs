@@ -193,6 +193,11 @@ impl Host {
                 self.db.remove(&p[0].as_u64().ok_or("invalid id")?);
                 Value::Null
             }
+            "admit" => crate::admission::check(&p[0])?,
+            "route" => {
+                let db = self.db.get_mut(&p[0].as_u64().ok_or("invalid id")?).ok_or("closed")?;
+                crate::routing::dispatch(db, &p[1])?
+            }
             "sql" => return self.sql(p),
             "uuid" => json!(uuid::Uuid::new_v4().to_string()),
             "random" => {
