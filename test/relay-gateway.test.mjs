@@ -1374,6 +1374,21 @@ test('desktop outbox · pending reads respect cancellation, member changes and u
   release({ messages: messages.slice(2), receipts: [] })
   await Promise.resolve()
   assert.deepEqual(sent, ['send', 'send'])
+  // An edit committed through Rust is invisible to the temporary SQLite
+  // triggers on this connection. Reject the whole stale batch in that case.
+  router.flush()
+  let finishEdit
+  db.editOutbox = ({ action, targets }) => {
+    assert.equal(action, 'cancel')
+    assert.deepEqual(targets, [peer.id])
+    return new Promise(resolve => { finishEdit = resolve })
+  }
+  const edit = router.cancel('reassign')
+  release({ messages: messages.slice(2), receipts: [] })
+  await router.batchDone
+  assert.deepEqual(sent, ['send', 'send'])
+  finishEdit()
+  await edit
   router.flush()
   c.directoryReady = false
   release({ messages: messages.slice(2), receipts: [] })

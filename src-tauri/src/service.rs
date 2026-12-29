@@ -143,6 +143,7 @@ impl Service {
                             }
                             "createLocal" => crate::store::create(&handler.paths.home, p),
                             "commitInbound" => crate::inbound::commit(&handler.paths.home, p),
+                            "editOutbox" => crate::outbox::edit(&handler.paths.home, p),
                             "commitOutbox" => crate::outbox::commit(&handler.paths.home, p),
                             "prepareOutbox" => crate::outbox::prepare(&handler.paths.home, p),
                             "readMessages" => crate::messages::read(&handler.paths.home, p),
@@ -510,6 +511,21 @@ mod tests {
                     .any(|m| m["id"] == *target && m["gatewayOnline"] == false)
             })
             .await;
+            let stopped = api(
+                &a,
+                &ta,
+                "send",
+                json!({"projectId":id,"kind":"ask","spaceId":space,"to":target,"body":"cancel offline"}),
+            )
+            .await;
+            let cancelled = api(
+                &a,
+                &ta,
+                "cancelDelivery",
+                json!({"projectId":id,"id":stopped["id"],"target":target}),
+            )
+            .await;
+            assert_eq!(cancelled["summary"]["cancelled"], 1);
             let queued = api(
                 &a,
                 &ta,
@@ -539,6 +555,7 @@ mod tests {
             })
             .await;
             assert_eq!(after["relay"]["memberId"], bs["relay"]["memberId"]);
+            assert!(after["messages"].as_array().unwrap().iter().all(|m| m["id"] != stopped["id"]));
             until(&a, &ta, id, |s| {
                 s["messages"]
                     .as_array()

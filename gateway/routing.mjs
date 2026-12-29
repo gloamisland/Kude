@@ -543,6 +543,7 @@ export class Router {
     const { db, p } = this
     const pending = this.details(id).recipients.filter((r) => r.canRetry && (!target || target === r.target))
     requireValue(pending.length, '收件设备尚未就绪或已无需重试')
+    if (db.editOutbox) return this.editQueue('retry', id, pending)
     db.tx(() => {
       for (const r of pending) db.expedite(p.id, id, r.target)
     })
@@ -557,10 +558,27 @@ export class Router {
     )
     requireValue(pending.length, '只能取消待发送的收件项')
     requireValue(!pending.some((r) => r.followUp), '请先停止向同一收件人投递待发送的补充消息')
+    if (db.editOutbox) return this.editQueue('cancel', id, pending)
     db.tx(() => {
       for (const r of pending) db.mark(p.id, id, r.target, 'cancelled')
     })
     if (db.get(p.id, id)?.parentId) this.flush()
+    return this.details(id)
+  }
+  // SQLite TEMP triggers only observe writes on their own connection. An
+  // operator edit on the Rust connection invalidates an outstanding snapshot.
+  queueEdits = 0
+  queueRevision = 0
+  async editQueue(action, id, pending) {
+    this.queueEdits++
+    this.queueRevision++
+    try {
+      await this.db.editOutbox({
+        project: this.p.id, id, action, now: Date.now(), targets: pending.map(r => r.target),
+      })
+    } finally {
+      if (!--this.queueEdits) this.flush()
+    }
     return this.details(id)
   }
   flush(reconcile = false) {
@@ -584,7 +602,7 @@ export class Router {
       )
       this.online = ready
     }
-    if (!db.due(p.id, now)) return
+    if (this.queueEdits || !db.due(p.id, now)) return
     if (this.receiving || this.preparing) {
       this.flushAgain = true
       return
@@ -654,7 +672,12 @@ export class Router {
     const watch = db.watchOutbox(p.id)
     try {
       const entries = []
+      const revision = this.queueRevision
       const batch = await db.prepareOutbox({ project: p.id, now, ...plan })
+      if (revision !== this.queueRevision) {
+        this.flushAgain = true
+        return
+      }
       if (c !== this.relay() || !c.directoryReady || c.status === 'unauthorized') return
       // Never send an async snapshot after cancellation, a changed binding or
       // a pause. No await is allowed between this check and the last send.

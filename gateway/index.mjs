@@ -330,6 +330,7 @@ export async function openGateway({
     db = new Store(dir, vault, worker)
     if (worker) {
       db.commitInbound = (params) => desktopStore('commitInbound', params)
+      db.editOutbox = (params) => desktopStore('editOutbox', params)
       db.commitOutbox = (params) => desktopStore('commitOutbox', params)
       db.useDesktopOutbox((params) => desktopStore('prepareOutbox', params))
       db.readMessages = (params) => desktopStore('readMessages', params)

@@ -292,3 +292,118 @@ fn stale_batch_cannot_reset_queue() {
         .unwrap();
     assert_eq!(pending, 0);
 }
+
+// Manual edits may arrive after a read receipt or a new follow-up has committed.
+// Re-check the entire selection under one write lock before changing any recipient.
+pub fn edit(home: &Path, p: &Value) -> Result<Value, String> {
+    let mut db = crate::store::open(home).map_err(|_| "无法打开本地投递队列")?;
+    change(&mut db, p).map_err(String::from)
+}
+
+fn change(db: &mut Connection, p: &Value) -> Result<Value, &'static str> {
+    const FAIL: &str = "未能修改投递队列，请重试";
+    let project = p["project"].as_str().ok_or(FAIL)?;
+    let id = p["id"].as_str().ok_or(FAIL)?;
+    let targets = p["targets"]
+        .as_array()
+        .filter(|a| !a.is_empty())
+        .ok_or(FAIL)?;
+    let now = p["now"].as_i64().filter(|t| *t >= 0).ok_or(FAIL)?;
+    let cancel = match p["action"].as_str() {
+        Some("cancel") => true,
+        Some("retry") => false,
+        _ => return Err(FAIL),
+    };
+    let tx = db
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|_| FAIL)?;
+    for target in targets {
+        let target = target.as_str().ok_or(FAIL)?;
+        let key = params![project, id, target];
+        let root = tx
+            .query_row(
+                "SELECT json_extract(m.data,'$.parentId') IS NULL
+           FROM deliveries d JOIN messages m USING(project,id)
+           WHERE d.project=? AND d.id=? AND d.target=? AND d.state='queued'",
+                key,
+                |row| row.get::<_, bool>(0),
+            )
+            .optional()
+            .map_err(|_| FAIL)?
+            .ok_or("投递状态已变化，请刷新后重试")?;
+        if cancel {
+            if root && tx.query_row("SELECT EXISTS(SELECT 1 FROM messages m INDEXED BY message_thread
+                JOIN deliveries d USING(project,id)
+                WHERE m.project=? AND json_extract(m.data,'$.parentId')=? AND d.target=? AND d.state='queued')",
+                key,|r| r.get::<_,bool>(0)).map_err(|_|FAIL)? {
+                return Err("请先停止向同一收件人投递待发送的补充消息");
+            }
+            tx.execute(
+                "UPDATE deliveries SET state='cancelled' WHERE project=? AND id=? AND target=?",
+                key,
+            )
+            .map_err(|_| FAIL)?;
+            tx.execute("UPDATE delivery_meta SET nextAttemptAt=0,updatedAt=?4 WHERE project=?1 AND id=?2 AND target=?3",
+                params![project,id,target,now]).map_err(|_|FAIL)?;
+        } else {
+            tx.execute(
+                "INSERT INTO delivery_meta(project,id,target,nextAttemptAt) VALUES(?,?,?,-1)
+                ON CONFLICT(project,id,target) DO UPDATE SET nextAttemptAt=-1",
+                key,
+            )
+            .map_err(|_| FAIL)?;
+        }
+    }
+    tx.commit().map_err(|_| FAIL)?;
+    Ok(json!(true))
+}
+
+#[test]
+fn manual_edits_are_atomic_and_preserve_receipts() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("../../gateway/schema.sql"))
+        .unwrap();
+    db.execute_batch(r#"
+        INSERT INTO messages VALUES('p','m','{}'),('p','child','{"parentId":"m"}');
+        INSERT INTO deliveries VALUES('p','m','a','queued'),('p','m','b','queued'),
+          ('p','child','b','queued'),('p','m','c','read'),('other','m','a','queued');
+        INSERT INTO delivery_meta(project,id,target,attempts,nextAttemptAt) VALUES('p','m','a',5,700);
+    "#).unwrap();
+    let req = |op: &str, id: &str, targets: &[&str]| json!({"project":"p","action":op,"id":id,"targets":targets,"now":99});
+    change(&mut db, &req("retry", "m", &["a", "b"])).unwrap();
+    assert!(change(&mut db, &req("cancel", "m", &["a", "b"]))
+        .unwrap_err()
+        .contains("补充"));
+    assert!(change(&mut db, &req("retry", "m", &["c"])).is_err());
+    assert!(change(&mut db, &req("cancel", "m", &["a", "c"])).is_err());
+    let meta = |db: &Connection| {
+        db.query_row(
+            "SELECT attempts,nextAttemptAt FROM delivery_meta WHERE target='a'",
+            [],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+        )
+        .unwrap()
+    };
+    assert_eq!(meta(&db), (5, -1));
+    change(&mut db, &req("cancel", "child", &["b"])).unwrap();
+    change(&mut db, &req("cancel", "m", &["a", "b"])).unwrap();
+    assert_eq!(meta(&db), (5, 0));
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM deliveries WHERE state='cancelled' AND project='p'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        3
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM deliveries WHERE state='queued' AND project='other'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+}
