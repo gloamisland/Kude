@@ -329,6 +329,7 @@ export async function openGateway({
     let restored = worker && await desktopStore('initializeStore')
     db = new Store(dir, vault, worker)
     if (worker) {
+      db.prepareInbound = (params) => desktopStore('prepareInbound', params)
       db.useDesktopOutbox((params) => desktopStore('prepareOutbox', params))
       db.readMessages = (params) => desktopStore('readMessages', params)
       db.enrollment = (params) => desktopStore('enrollment', params)

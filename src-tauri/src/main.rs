@@ -11,6 +11,7 @@ mod island;
 mod mcp;
 mod messages;
 mod outbox;
+mod inbound;
 mod native;
 mod runtime;
 mod service;

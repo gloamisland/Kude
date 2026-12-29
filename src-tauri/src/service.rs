@@ -142,6 +142,7 @@ impl Service {
                                 crate::store::restore(&handler.paths.home, &handler.paths.legacy)
                             }
                             "createLocal" => crate::store::create(&handler.paths.home, p),
+                            "prepareInbound" => crate::inbound::prepare(&handler.paths.home, p),
                             "prepareOutbox" => crate::outbox::prepare(&handler.paths.home, p),
                             "readMessages" => crate::messages::read(&handler.paths.home, p),
                             "seal" => value().and_then(vault::seal).map(Value::String),

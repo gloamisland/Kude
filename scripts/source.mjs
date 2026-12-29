@@ -71,6 +71,7 @@ export const sources = [
   'src-tauri/src/store.rs',
   'src-tauri/src/messages.rs',
   'src-tauri/src/outbox.rs',
+  'src-tauri/src/inbound.rs',
   'src-tauri/src/mcp_notice.rs',
   'src-tauri/src/runtime.rs',
   'src-tauri/src/service.rs',

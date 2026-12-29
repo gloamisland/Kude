@@ -79,8 +79,8 @@ export function canAccept(m, human, addresses) {
 }
 
 export class Router {
-  constructor(store, project, relay, roster, onOutboxChange = () => {}) {
-    this.onOutboxChange = onOutboxChange
+  constructor(store, project, relay, roster, onQueueChange = () => {}) {
+    this.onQueueChange = onQueueChange
     this.db = store
     this.p = project
     this.relay = relay
@@ -689,11 +689,11 @@ export class Router {
       }
       changed ||= !!this.outboxError
       this.outboxError = undefined
-      if (changed) this.onOutboxChange()
+      if (changed) this.onQueueChange()
     } catch {
       if (c === this.relay() && !this.outboxError) {
         this.outboxError = '待发送消息处理失败，将自动重试'
-        this.onOutboxChange()
+        this.onQueueChange()
       }
       this.flushAgain = false
     } finally {
@@ -742,34 +742,7 @@ export class Router {
           return
         if (local.acceptedBy && local.acceptedBy !== acceptedBy) return
       }
-      db.tx(() => {
-        db.mark(p.id, local.id, from, packet.read ? 'read' : 'delivered')
-        if (acceptedBy && !local.acceptedBy) {
-          db.replace(p.id, { ...local, acceptedBy, acceptedAt: Date.now() })
-        }
-      })
-      if (packet.wantConfirm === true)
-        this.relay()?.send({
-          type: 'confirmed',
-          id: local.id,
-          spaceId,
-          from: to,
-          to: from,
-          read: packet.read,
-          ...(acceptedBy ? { acceptedBy } : {}),
-        })
-      // Release dependent messages on first confirmation, not on duplicate
-      // receipts. Even a brief reconnect can complete the whole exchange.
-      if (
-        ['queued', 'cancelled'].includes(delivery.state) &&
-        db.hasPendingFollowUp(
-          p.id,
-          local.parentId || local.id,
-          from,
-          local.parentId && local.to === '*' ? local.from : null,
-        )
-      )
-        this.flush()
+      this.applyReceipt(packet, local, ['queued', 'cancelled'].includes(delivery.state))
       return
     }
     if (type !== 'message' || !m || m.from !== from || m.spaceId !== spaceId || !validId(m.id)) return
@@ -848,24 +821,95 @@ export class Router {
       if (prior && !prior.includes(to)) return
       if (audience && JSON.stringify(prior) !== JSON.stringify(audience)) return
     }
+    this.applyMessage(packet, recipient, !existing, {
+      id: m.id, from, to: m.to, spaceId, kind: m.kind, parentId: m.parentId || null,
+      ...(m.mentions && { mentions: m.mentions }),
+      ...(attachment && { attachment }),
+      body,
+    })
+  }
+  // Serialize per project so replies cannot pass their parent during native reads.
+  // A dropped frame receives no acknowledgement and remains in the sender's queue.
+  enqueueInbound(packet) {
+    if ((this.inboundCount || 0) >= 128) return
+    this.inboundCount = (this.inboundCount || 0) + 1
+    const link = this.relay()
+    this.inbound = (this.inbound || Promise.resolve())
+      .then(() => this.receiveNative(link, packet))
+      .catch(() => {
+        if (link && this.relay() === link && !this.inboundError) {
+          this.inboundError = '无法核验团队消息，等待对方重试'
+          this.onQueueChange()
+        }
+      })
+      .finally(() => { this.inboundCount-- })
+    return this.inbound
+  }
+  async receiveNative(link, packet) {
+    const { db, p } = this
+    const { from, to, spaceId, read } = packet
+    const active = () => link && link === this.relay() && link.directoryReady && !p.accessBlocked
+    if (!active()) return
+    const members = () => this.roster().filter(a => !a.sample && a.spaceIds.includes(spaceId))
+      .map(({ id, memberId, local, host }) => ({ id, memberId, local, host }))
+    const peers = members()
+    const watch = db.watchOutbox(p.id)
+    try {
+      const plan = await db.prepareInbound({ project: p.id, packet, peers })
+      if (!plan || !active() || JSON.stringify(peers) !== JSON.stringify(members())) return
+      const key = plan.type === 'message' ? plan.message.id : packet.id
+      if (watch.dirty.has(key) || watch.dirty.has(plan.message?.parentId)) return
+      if (plan.type === 'confirmed') {
+        db.confirmReceipt(p.id, key, to, from, spaceId, read)
+      } else if (plan.type === 'receipt') {
+        this.applyReceipt(packet, db.get(p.id, key), plan.first)
+      } else if (plan.type === 'message') {
+        this.applyMessage(packet, this.member(to, spaceId), plan.new, plan.message)
+      }
+      this.inboundError = undefined
+      this.onQueueChange()
+    } finally {
+      watch.close()
+    }
+  }
+  applyReceipt(packet, local, first) {
+    const { p, db } = this
+    const { from, to, spaceId, acceptedBy } = packet
     db.tx(() => {
-      if (!existing) {
-        db.put(
-          p.id,
-          {
-            id: m.id,
-            from,
-            to: m.to,
-            spaceId,
-            kind: m.kind,
-            parentId: m.parentId || null,
-            ...(m.mentions && { mentions: m.mentions }),
-            ...(attachment && { attachment }),
-            body,
-            createdAt: Date.now(),
-          },
-          m.fileText,
-        )
+      db.mark(p.id, local.id, from, packet.read ? 'read' : 'delivered')
+      if (acceptedBy && !local.acceptedBy) {
+        db.replace(p.id, { ...local, acceptedBy, acceptedAt: Date.now() })
+      }
+    })
+    if (packet.wantConfirm === true)
+      this.relay()?.send({
+        type: 'confirmed',
+        id: local.id,
+        spaceId,
+        from: to,
+        to: from,
+        read: packet.read,
+        ...(acceptedBy ? { acceptedBy } : {}),
+      })
+    // Release dependent messages on first confirmation, not on duplicate
+    // receipts. Even a brief reconnect can complete the whole exchange.
+    if (
+      first &&
+      db.hasPendingFollowUp(
+        p.id,
+        local.parentId || local.id,
+        from,
+        local.parentId && local.to === '*' ? local.from : null,
+      )
+    )
+      this.flush()
+  }
+  applyMessage(packet, recipient, isNew, m) {
+    const { p, db } = this
+    const { from, to, spaceId, memberId, audience } = packet
+    db.tx(() => {
+      if (isNew) {
+        db.put(p.id, { ...m, createdAt: Date.now() }, packet.message.fileText)
         if (audience) db.setAudience(p.id, m.id, audience)
       }
       db.deliver(p.id, m.id, to, 'delivered', {

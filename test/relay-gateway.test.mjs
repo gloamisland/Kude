@@ -1377,3 +1377,34 @@ test('desktop outbox · pending reads respect cancellation, member changes and u
   await Promise.resolve()
   assert.deepEqual(sent, ['send', 'send'])
 })
+
+test('desktop inbound · a queued validation cannot cross membership or connection changes', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'kude-inbound-'))
+  const db = new Store(dir)
+  t.after(() => {
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  db.useDesktopOutbox(() => assert.fail('stale result created a receipt'))
+  const recipient = { id: 'a', local: true, spaceIds: ['s'] }
+  const sender = { id: 'b', memberId: 'm', local: false, spaceIds: ['s'] }
+  let link = { directoryReady: true }
+  const router = new Router(db, { id: 'p' }, () => link, () => [recipient, sender])
+  const packet = { type: 'message', from: 'b', to: 'a', memberId: 'm', spaceId: 's',
+    message: { id: 'q', from: 'b', to: 'a', kind: 'ask', body: 'hi', spaceId: 's' } }
+  for (const mutate of [
+    () => { sender.memberId = 'changed' },
+    () => { link = { directoryReady: true } },
+    () => { db.put('p', { id: 'q', body: 'local' }) },
+  ]) {
+    sender.memberId = 'm'
+    db.prepareInbound = async () => {
+      mutate()
+      return { type: 'message', new: true, message: packet.message }
+    }
+    await router.enqueueInbound(packet)
+    assert.equal(router.inboundError, undefined)
+    assert.equal(db.delivery('p', 'q', 'a'), undefined)
+  }
+  assert.equal(db.get('p', 'q').body, 'local')
+})

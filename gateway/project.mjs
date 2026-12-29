@@ -369,7 +369,7 @@ export class Project {
       git: credentials?.git || null,
       invite: this.invite,
       members: this.members,
-      error: this.relayError || this.router.outboxError,
+      error: this.relayError || this.router.inboundError || this.router.outboxError,
     }
     return {
       revision: this.changeCount.get().n,
@@ -600,8 +600,11 @@ export class Project {
         this.changes.notify()
       },
       onMessage: (data) => {
-        this.router.receive(data)
-        this.changes.notify()
+        if (this.db.prepareInbound) this.router.enqueueInbound(data)
+        else {
+          this.router.receive(data)
+          this.changes.notify()
+        }
       },
       onError: (err) => {
         // v0.4 persisted a proposed space before acceptance. Such a record

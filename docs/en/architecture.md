@@ -4,7 +4,9 @@
 
 The Rust and Tauri shell manages windows, the tray, native confirmations and the gateway lifecycle. The local gateway owns project membership on this device, sessions, permissions, local messages and Git snapshots. Rust locks the profile, initializes SQLite, creates local projects and serves the loopback endpoint. New desktop MCP configurations launch `Kude.exe --mcp-stdio`. Automatically connected sessions can retrieve messages and reply through `--session`. Rust sends relay HTTP requests for project creation, invitations, membership and shared resources. Rust also handles live WebSocket connections and stores Windows-protected recovery credentials in SQLite before hosting or joining a project. On startup Rust restores projects and session credentials. For delivery it reads queued messages, attachments, recipients and receipts from one SQLite snapshot, preserving thread order and applying retry delays.
 
-A Node.js worker rechecks membership and space access before dispatch and skips messages changed or cancelled during the read. It records delivery attempts and handles reconnect policy, session permissions and knowledge retrieval. It communicates over private pipes without a separate HTTP listener. The model still runs through the user’s chosen host.
+For incoming messages, Rust validates membership, original recipients, reply ownership, attachment hashes and receipts. The Node.js worker checks for changes before committing on the same SQLite connection used for cancellations.
+
+The worker rechecks membership and space access before dispatch and skips messages changed or cancelled during the read. It records delivery attempts and handles reconnect policy, session permissions and knowledge retrieval. It communicates over private pipes without a separate HTTP listener. The model still runs through the user’s chosen host.
 
 A plugin advertises capabilities such as discovery, notifications and opening a session. Session binding ties a host identity to a project participant. The MCP service or a supported helper forwards requests under that identity. The gateway checks the resource, actor and operation on each request.
 
