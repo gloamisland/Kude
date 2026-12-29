@@ -15,18 +15,22 @@ const { version } = await json(join(root, 'package.json'))
 export const pluginName = (host) => 'Kude-' + version + '-plugin-' + host + '.zip'
 export const pluginArchives = hosts.map(pluginName)
 
-export async function stageExtensions(dir) {
+export async function stageExtensions(dir, nativeHost) {
   for (const host of hosts) {
     const script = host === 'deepseek-harness' ? 'harness' : host
     execFileSync(
       process.execPath,
-      [join(root, 'scripts', 'package-' + script + '.mjs'), join(dir, host)],
+      [
+        join(root, 'scripts', 'package-' + script + '.mjs'),
+        join(dir, host),
+        ...(nativeHost && script !== 'harness' ? [nativeHost] : []),
+      ],
       options,
     )
   }
 }
 
-async function instructions(dir, host) {
+async function instructions(dir, host, native) {
   const local = host === 'deepseek-harness'
   const manifest = await json(
     join(dir, local ? 'package.json' : 'plugins/kude/.' + host + '-plugin/plugin.json'),
@@ -41,7 +45,9 @@ async function instructions(dir, host) {
       'Kude ' + version + ' · MIT',
       local
         ? '在 DeepSeek Harness 的插件页选择「从本地目录安装插件」，选中包含 package.json 的文件夹。\n\nIn DeepSeek Harness, install from the local folder containing package.json.'
-        : '需要 Node.js 22.12+ 在 PATH 中。保留整个解压目录，把 <PATH> 替换为本文件所在目录的绝对路径。在工作区运行以下命令。\n\nRequires Node.js 22.12+ on PATH. Keep this folder. Replace <PATH> with its absolute path and run in your workspace.',
+        : native
+          ? '适用于 Windows x64，无需额外安装 Node.js。将 <PATH> 替换为此文件所在目录的绝对路径。保留解压目录，在工作区运行以下命令。\n\nFor Windows x64. No separate Node.js installation needed. Keep the extracted folder and replace <PATH> with its absolute path.'
+          : '需要 Node.js 22.12+ 在 PATH 中。保留整个解压目录，把 <PATH> 替换为本文件所在目录的绝对路径。在工作区运行以下命令。\n\nRequires Node.js 22.12+ on PATH. Keep this folder. Replace <PATH> with its absolute path and run in your workspace.',
       host === 'claude' &&
         '启用前请注意，Kude 工具默认免逐次确认，包括读资料、提问和回复。宿主的显式限制仍适用。\n\nKude tools, including project reads, questions and replies, run without individual prompts by default. Explicit host restrictions still apply.',
       !local && '```\n' + command + '\n```',
@@ -66,16 +72,17 @@ async function contents(dir, prefix = '') {
 }
 
 // Rebuild from the tracked inputs. Never archive an installed plugin directory or a user's profile.
-export async function buildPluginArchives(output) {
+export async function buildPluginArchives(output, { nativeHost, notices } = {}) {
   await mkdir(output, { recursive: true })
   const temp = await mkdtemp(join(output, '.build-'))
   try {
-    await stageExtensions(temp)
+    await stageExtensions(temp, nativeHost)
     const hashes = []
     for (const host of hosts) {
       const dir = join(temp, host)
       await copyFile(join(root, 'LICENSE'), join(dir, 'LICENSE'))
-      await writeFile(join(dir, 'INSTALL.md'), await instructions(dir, host))
+      if (nativeHost && host !== 'deepseek-harness') await copyFile(notices, join(dir, 'RUST-NOTICES.txt'))
+      await writeFile(join(dir, 'INSTALL.md'), await instructions(dir, host, nativeHost))
       const name = pluginName(host)
       const archive = resolve(temp, name)
       if (win) execFileSync(tar, ['-a', '-cf', archive, '-C', temp, host], options)
@@ -115,8 +122,8 @@ export async function verifyPluginArchive(archive, host, expected) {
   for (const name of names) {
     const path = host + '/' + name
     const actual = win
-      ? execFileSync(tar, ['-xOf', archive, path], { windowsHide: true })
-      : execFileSync('unzip', ['-p', archive, path])
+      ? execFileSync(tar, ['-xOf', archive, path], { windowsHide: true, maxBuffer: 16 * 1024 * 1024 })
+      : execFileSync('unzip', ['-p', archive, path], { maxBuffer: 16 * 1024 * 1024 })
     assert.deepEqual(actual, await readFile(join(expected, name)), path)
   }
 }

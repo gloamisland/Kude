@@ -150,9 +150,117 @@ function ImportPlugin({ back, added }) {
   )
 }
 
+function HostExtension({ id, label }) {
+  const [state, set] = useState({})
+  const [confirm, ask] = useState(false)
+  useEffect(() => {
+    function result({ detail }) {
+      if (detail.pluginId !== id) return
+      if (detail.pending || detail.error || detail.state === 'folder') {
+        set((prev) => ({ ...prev, pending: !!detail.pending, action: detail.action, error: detail.error }))
+      } else set(detail)
+      if (!detail.pending) ask(false)
+    }
+    window.addEventListener('workspace:extension', result)
+    window.dispatchEvent(new CustomEvent('workspace:extension-query', { detail: id }))
+    return () => window.removeEventListener('workspace:extension', result)
+  }, [id])
+  const action = (name) => ({
+    'data-plugin-id': id,
+    'data-desktop-action': 'extension-' + name,
+    disabled: !!state.pending,
+  })
+  const update = state.state === 'update'
+  const manual = state.state === 'manual'
+  const title = state.pending
+    ? state.action === 'extension-install'
+      ? '正在安装…'
+      : state.action === 'extension-folder'
+        ? '正在准备文件…'
+        : '正在检查…'
+    : {
+        installed: '已安装 · v' + state.version,
+        disabled: '已停用 · v' + state.version,
+        absent: '未安装',
+        update: '可更新 · v' + state.version + ' → v' + state.available,
+        manual: '在原应用安装',
+        init: '请先打开桌面版',
+        repair: '扩展文件缺失',
+      }[state.state] || '尚未核实'
+  const hint =
+    id === 'deepseek' && (manual || state.action === 'extension-folder')
+      ? '打开扩展文件夹，在 Harness 的插件页选择从本地目录安装，选中包含 package.json 的这个文件夹。'
+      : state.state === 'init'
+        ? '请启动一次 Harness 桌面版，完成初始化后退出，再点重新检查。'
+        : manual || state.action === 'extension-folder'
+          ? '将扩展文件夹作为本地插件源添加到原应用，选择 Kude。'
+          : state.state === 'disabled'
+            ? '请在原应用的插件列表启用 Kude。'
+            : state.state === 'installed'
+              ? '在原应用重载插件或重新打开会话，然后在 Kude 选择要接入的会话。'
+              : id === 'deepseek'
+                ? '请先完全退出 Harness 桌面版，安装后重新打开。'
+                : '安装在本机当前用户的插件列表。接入会话仍需你在项目里选择。'
+  return (
+    <div className="hostExtension">
+      <div className="row wrap">
+        <strong>{label} 扩展</strong>
+        <span className="grow" role="status">
+          {title}
+        </span>
+        {!confirm && !manual && (state.state === 'absent' || state.state === 'repair' || update) && (
+          <button type="button" className="btn sm primary" disabled={state.pending} onClick={() => ask(true)}>
+            {update ? '更新扩展' : state.state === 'repair' ? '修复扩展' : '安装扩展'}
+          </button>
+        )}
+        {!confirm && (
+          <button type="button" className="btn sm" {...action('folder')}>
+            打开扩展文件夹
+          </button>
+        )}
+        {!confirm && (
+          <button type="button" className="link" {...action('check')}>
+            重新检查
+          </button>
+        )}
+      </div>
+      {confirm ? (
+        <>
+          <p>
+            {id === 'deepseek' ? (
+              '通过 Harness 自带的插件管理器安装到本机桌面配置。已有同名扩展时将替换其链接。请先完全退出 Harness。'
+            ) : (
+              <>
+                将通过 {label} 添加本地插件源 kude-local，{update ? '更新' : '安装'}当前用户的 Kude
+                扩展，对此用户的所有工作区生效。
+              </>
+            )}
+            {id === 'claude' && '启用后，Kude 的读取、提问和回复工具默认免逐次确认，原应用的明确限制仍有效。'}
+          </p>
+          <div className="row">
+            <button type="button" className="btn sm" disabled={state.pending} onClick={() => ask(false)}>
+              取消
+            </button>
+            <button type="button" className="btn sm primary" {...action('install')}>
+              {update ? '确认更新' : '确认安装'}
+            </button>
+          </div>
+        </>
+      ) : (
+        <p>{hint}</p>
+      )}
+      {state.error && (
+        <p className="alert error" role="alert">
+          {state.error}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
   const { busy, offline, open, run, toast, canLaunch, canInstallDrivers, go } = useApp()
-  const { desktopPlugins } = useDesktop()
+  const { desktopPlugins, version } = useDesktop()
   const [confirm, setConfirm] = useState(false)
   const row = useRef(null)
   useEffect(() => {
@@ -222,6 +330,9 @@ function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
       </div>
       {expanded && (
         <div className="pluginDetail" id={'plugin-' + id}>
+          {version && builtin && ['claude', 'codex', 'deepseek'].includes(id) && (
+            <HostExtension id={id} label={label} />
+          )}
           <p>
             {registered
               ? '在原应用中打开会话。登记后即可勾选接入，关闭会话后停止收信。'
@@ -369,7 +480,7 @@ export function PluginDirectory() {
             已启用 {enabled.size} / {allPlugins.length}
           </small>
         </div>
-        <p className="scopeHint">在本机为此项目启用插件，再选择要接入的会话。</p>
+        <p className="scopeHint">展开应用查看扩展和安装方式。右侧开关仅控制当前项目的驱动。</p>
         {canInstallDrivers && reusableDrivers.length > 0 && (
           <section className="reuseLocal">
             <h3>本机已安装，尚未加入此项目</h3>

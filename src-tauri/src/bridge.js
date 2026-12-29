@@ -8,6 +8,25 @@
     const root = document.documentElement
     root.dataset.windowControlsOverlay = ''
     root.dataset.tauriDesktop = ''
+    const extensions = new Map()
+    async function manageExtension(pluginId, action) {
+      if (!['codex', 'claude', 'deepseek'].includes(pluginId)) return
+      if (extensions.has(pluginId)) return
+      extensions.set(pluginId, action)
+      dispatch('extension', { pluginId, action, pending: true })
+      let result
+      try {
+        result = await invoke(action, { pluginId })
+      } catch (e) {
+        result = { error: typeof e === 'string' ? e.slice(0, 160) : '请重新检查原应用的扩展状态。' }
+      } finally {
+        extensions.delete(pluginId)
+      }
+      dispatch('extension', { pluginId, action, ...result })
+    }
+    window.addEventListener('workspace:extension-query', ({ detail }) =>
+      manageExtension(detail, 'extension-check'),
+    )
     const controls = document.createElement('div')
     controls.className = 'workspaceCaption'
     controls.setAttribute('role', 'group')
@@ -96,7 +115,9 @@
         const button = event.target.closest?.('button[data-desktop-action]')
         if (!button || button.disabled) return
         const { desktopAction, projectId, pluginId } = button.dataset
-        if (desktopAction === 'open-data' || desktopAction === 'manage-installation') {
+        if (['extension-check','extension-install','extension-folder'].includes(desktopAction)) {
+          await manageExtension(pluginId, desktopAction)
+        } else if (desktopAction === 'open-data' || desktopAction === 'manage-installation') {
           const ok=await invoke(desktopAction).catch(()=>false)
           if (button.isConnected) dispatch('manage-result',ok?'':desktopAction==='open-data'?'无法打开本机数据目录。':'请在 Windows 设置中打开「应用 → 已安装的应用」。')
         } else if (desktopAction === 'switch-track') {

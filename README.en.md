@@ -56,7 +56,7 @@ A connected session starts with a project brief. It can search relevant discussi
 
 ## Supported agents
 
-Kude for Windows includes the drivers. To use project tools in a conversation, download the matching `plugin-*.zip` from Releases when available, extract it, and follow `INSTALL.md`. Then select the session in Kude. For offline installation, use `resources/extensions/` in your version folder.
+On Windows, open **Agent plugins**, expand the app, and choose **Install extension**. Review the permissions, reload the plugin in the original app, then select the session in Kude. For older releases or manual setup, see the [host guide](docs/en/hosts.md).
 
 Building an integration? Compare the [Kude drivers](plugins/README.md) with the [host extensions](plugins/agents/deepseek-harness/index.mjs) and follow the [SDK walkthrough](docs/en/driver-sdk.md).
 

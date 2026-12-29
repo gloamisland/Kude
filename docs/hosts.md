@@ -3,7 +3,7 @@
 ## 连接已有会话
 
 1. **在 Kude 确认驱动。** 打开「Agent 插件」。Windows 包已带有下表三套驱动。驱动负责发现会话、向选中的会话投递通知。看到驱动只说明 Kude 认识这款应用。
-2. **在原应用启用扩展。** 从 GitHub Releases 选择与桌面版本匹配的 `Kude-版本-plugin-扩展目录.zip`，完整解压并按 `INSTALL.md` 安装。没有单独下载项时，从当前版本的 `resources/extensions` 复制下表中的文件夹。如果应用持续从本地路径加载，请把整个扩展复制到固定位置后再安装。升级 Kude 后，单独安装的扩展仍需在原应用中更新并重载。
+2. **安装扩展。** 在「Agent 插件」中展开应用，点「安装扩展」，检查作用范围后确认。Windows 桌面版通过原应用的插件管理器安装。Codex 和 Claude Code 的扩展对当前系统用户生效，Harness 使用桌面配置。要接入 Harness，请先完整启动过一次，再退出它。
 3. **在 Kude 选会话。** 回到项目，[勾选本机工作会话](current.md)，核对名称和工作目录。用定向提问检查收信。在「协作动态」看到查收记录，才说明会话已取回内容。
 
 | 应用 | 扩展目录 | 怎么确认 |
@@ -13,6 +13,10 @@
 | DeepSeek Harness | `deepseek-harness` | 按下文安装桌面扩展，打开原对话后刷新会话列表 |
 
 如果界面显示「终端命令收信」，说明这条会话还在用命令方式查收，宿主可能要求逐次确认。仅配置 MCP 的会话可以主动查收。需要持续提醒时，宿主还要提供接收通知的能力。
+
+安装完成后，在原应用重载插件。回到「Agent 插件」核对已安装版本。看到「更新扩展」时，确认更新并再次重载。Kude 把托管副本保存在本机数据目录的 `agent-extensions` 下。项目开关只控制驱动，不会卸载原应用中的扩展。卸载请在原应用的插件管理器中操作。
+
+**手动安装**　如果找不到原应用的管理命令，点「打开扩展文件夹」。旧版 Kude 可从 Releases 解压对应的 `plugin-*.zip` 并按 `INSTALL.md` 安装，或把版本目录 `resources/extensions` 下对应的文件夹复制到固定位置。Windows 桌面版附带的 Codex 和 Claude Code 原生扩展不依赖系统 Node.js。Windows x64 发布包中的独立 ZIP 使用相同的原生程序。由源码生成的跨平台脚本版需要 Node.js 22.12 或更高版本。Claude 的 Kude 工具默认允许读取资料、提问和回复，安装前请核对[授权范围](claude-live.md)。
 
 要接入新的应用，可从 [开发一组插件](../sdk/README.md) 开始。
 
@@ -76,7 +80,7 @@ Windows 桌面端在「Agent 插件 → 安装本机驱动」选择插件的 `pl
 
 ## DeepSeek Harness 桌面扩展
 
-解压独立插件包，或从 Windows 版本目录复制 `resources/extensions/deepseek-harness` 到固定位置，记下这个副本的完整路径。源码用户可运行 `node scripts/package-harness.mjs` 生成扩展。在 Harness 的「插件 → 选择添加插件方式 → 安装第三方插件」中粘贴路径，安装并启用。
+如需手动安装，点「打开扩展文件夹」、解压独立插件包，或从 Windows 版本目录复制 `resources/extensions/deepseek-harness` 到固定位置，记下这个副本的完整路径。源码用户可运行 `node scripts/package-harness.mjs` 生成扩展。在 Harness 的「插件 → 选择添加插件方式 → 安装第三方插件」中粘贴路径，安装并启用。
 
 打开目标对话，回到 Kude 的「接入本机会话」，选择对应的 DeepSeek Harness 会话。扩展在本机登记活动会话标识和工作目录。接入后，提醒回到这条对话，会话通过 `kude_receive` 查收，通过 `kude_tools` 和 `kude_call` 访问项目工具。回复仍受宿主权限限制。
 

@@ -121,7 +121,7 @@ export class Project {
     this.router = new Router(
       db,
       p,
-      () => this.closed ? null : this.link,
+      () => (this.closed ? null : this.link),
       () => this.roster(),
       this.changes.notify,
     )
@@ -332,16 +332,45 @@ export class Project {
       )
       .digest('hex')
   }
-  state() {
+  async desktopSnapshot() {
+    if (!this.db.readMessages || this.status === 'unauthorized') return
+    // Read all queues at one SQLite snapshot. Recheck the roster and grant
+    // after IPC before decorating operator-only data for the webview.
+    const spec = () => {
+      const { id, humanId, agents, spaces, cursors } = this.project
+      return {
+        kind: 'snapshot',
+        projectId: id,
+        human: humanId,
+        actors: [humanId, ...agents.filter((a) => !a.sample).map((a) => a.id)],
+        agents: agents.map(({ id, spaceIds }) => ({ id, spaceIds: [...spaceIds] })),
+        positions: spaces.map(({ id }) => [id, typeof cursors?.[id] === 'string' ? cursors[id] : null]),
+      }
+    }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const scope = spec()
+      const revision = this.changeCount.get().n
+      const snapshot = await this.db.readMessages(scope)
+      requireValue(!this.closed, '项目不可用')
+      if (this.status === 'unauthorized') return
+      if (JSON.stringify(spec()) !== JSON.stringify(scope)) continue
+      if (revision !== this.changeCount.get().n && attempt < 2) continue
+      return { ...snapshot, revision }
+    }
+    throw Error('项目成员已变化，请刷新')
+  }
+  state(snapshot) {
     const { id, name, owner, humanId, demo, spaces, credentials } = this.project
-    const unread = this.unread()
+    const unread = snapshot?.unread ?? this.unread()
     const blocked = this.status === 'unauthorized'
-    const counts = blocked ? {} : this.db.spaceCounts(id)
+    const counts = blocked ? {} : (snapshot?.counts ?? this.db.spaceCounts(id))
     const roster = this.roster()
     const addresses = new Map(roster.map((a) => [a.id, a]))
     const localById = new Map(this.project.agents.map((a) => [a.id, a]))
     const localIds = [humanId, ...this.project.agents.filter((a) => !a.sample).map((a) => a.id)]
-    const openItems = blocked ? [] : this.#questions(this.db.openItems(id, localIds, humanId), addresses)
+    const openItems = blocked
+      ? []
+      : this.#questions(snapshot?.open ?? this.db.openItems(id, localIds, humanId), addresses)
     this.automatic?.attachmentOffers(openItems, localById)
     for (const m of openItems)
       if (m.kind === 'ask' && m.replyTip && m.replyTip !== m.id)
@@ -372,7 +401,7 @@ export class Project {
       error: this.relayError || this.router.inboundError || this.router.outboxError,
     }
     return {
-      revision: this.changeCount.get().n,
+      revision: snapshot?.revision ?? this.changeCount.get().n,
       project: { id, name, owner, humanId, demo },
       localPlugins: this.project.localPlugins || [],
       driverPlugins: this.project.driverPlugins || [],
@@ -401,16 +430,18 @@ export class Project {
               boundThreadHint: blocked ? null : (localById.get(a.id)?.boundThread?.hint ?? null),
               threadPending: !!this.leases.get(a.id)?.threadPending,
               threadConflict: !!this.leases.get(a.id)?.threadConflict,
-              pending: blocked ? 0 : this.db.inboxCount(id, a.id, a.spaceIds),
+              pending: blocked ? 0 : (snapshot?.pending[a.id] ?? this.db.inboxCount(id, a.id, a.spaceIds)),
               live: blocked ? null : this.notices.view(a.id),
               connected: !!this.leases.get(a.id),
               since: this.leases.get(a.id)?.since || null,
             }
           : a,
       ),
-      messages: blocked ? [] : this.#questions(this.db.history(id), addresses),
+      messages: blocked ? [] : this.#questions(snapshot?.messages ?? this.db.history(id), addresses),
       openItems,
-      answeredItems: blocked ? [] : this.#questions(this.db.answeredItems(id, localIds), addresses),
+      answeredItems: blocked
+        ? []
+        : this.#questions(snapshot?.answered ?? this.db.answeredItems(id, localIds), addresses),
       knowledge: this.kb.status(),
       proposals: this.kb.proposals(),
       relay: info,
@@ -932,36 +963,51 @@ export class Project {
       case 'acceptQuestion':
         return this.router.accept(p.humanId, d.id)
       case 'searchMessages':
-        return this.#page(this.db.search(p.id, field(d.query, 512)))
       case 'inboxAnswerMatches':
-        return this.db.inboxAnswerMatches(
-          p.id,
-          [p.humanId, ...p.agents.filter((a) => !a.sample).map((a) => a.id)],
-          field(d.query, 512),
-          d.spaceId,
-        )
+      case 'activity':
+      case 'exchanges': {
+        const scope = () => {
+          const spec = { projectId: p.id, kind: action }
+          if (action === 'searchMessages') return { ...spec, query: field(d.query, 512) }
+          if (action === 'inboxAnswerMatches') {
+            return {
+              ...spec,
+              actors: [p.humanId, ...p.agents.filter((a) => !a.sample).map((a) => a.id)],
+              query: field(d.query, 512),
+              spaceId: d.spaceId == null ? null : field(d.spaceId, 100, true),
+            }
+          }
+          const a = agent()
+          spec.actor = a.id
+          spec.spaces = p.spaces.filter((s) => a.spaceIds.includes(s.id)).map((s) => s.id)
+          if (action === 'activity') return { ...spec, source: kb.status().sourceId ?? null }
+          const filter = d.filter ?? 'all'
+          requireValue(['all', 'sent', 'received', 'decision', 'mine'].includes(filter), '未知的记录类型')
+          return {
+            ...spec,
+            human: p.humanId,
+            filter,
+            before: d.before == null ? null : field(d.before, 100),
+            query: field(d.query ?? '', 256, true),
+          }
+        }
+        const spec = scope()
+        if (action === 'activity' && !spec.spaces.length) return { items: [] }
+        if (this.db.readMessages) {
+          const result = await this.db.readMessages(spec)
+          requireValue(!this.closed && this.status !== 'unauthorized' && !p.accessBlocked, '项目不可用')
+          requireValue(JSON.stringify(scope()) === JSON.stringify(spec), '参与范围已变化，请重新查询')
+          return action === 'searchMessages' ? this.#page(result) : result
+        }
+        const { actor, spaces, query } = spec
+        if (action === 'searchMessages') return this.#page(this.db.search(p.id, query))
+        if (action === 'inboxAnswerMatches')
+          return this.db.inboxAnswerMatches(p.id, spec.actors, query, spec.spaceId)
+        if (action === 'activity') return { items: this.db.activity(p.id, actor, spaces, spec.source) }
+        return this.db.exchanges(p.id, actor, spaces, spec.human, spec.filter, spec.before, query)
+      }
       case 'collaboration':
         return this.#collaboration()
-      case 'activity': {
-        const a = agent()
-        const ids = p.spaces.filter((s) => a.spaceIds.includes(s.id)).map((s) => s.id)
-        return { items: ids.length ? this.db.activity(p.id, a.id, ids, kb.status().sourceId) : [] }
-      }
-      case 'exchanges': {
-        const a = agent()
-        const filter = d.filter ?? 'all'
-        requireValue(['all', 'sent', 'received', 'decision', 'mine'].includes(filter), '未知的记录类型')
-        const spaces = p.spaces.filter((s) => a.spaceIds.includes(s.id)).map((s) => s.id)
-        return this.db.exchanges(
-          p.id,
-          a.id,
-          spaces,
-          p.humanId,
-          filter,
-          d.before == null ? null : field(d.before, 100),
-          field(d.query ?? '', 256, true),
-        )
-      }
       case 'history':
       case 'thread': {
         requireValue(

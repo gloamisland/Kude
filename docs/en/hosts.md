@@ -3,7 +3,7 @@
 ## Connect an existing session
 
 1. **Check the Kude driver.** The Windows package includes drivers for the three hosts below. A driver finds sessions and routes notices. Seeing it in Kude does not confirm that the host extension is active.
-2. **Install the matching host extension.** Extract the matching `Kude-VERSION-plugin-FOLDER.zip` from GitHub Releases and follow `INSTALL.md`. If the release has no separate plugins, use the folder below under `resources/extensions` in your Kude installation. Copy the whole extension to a stable location if the host loads it in place. Update separately installed extensions in the host and reload them after upgrades.
+2. **Install the extension.** Expand the app under **Agent plugins**, choose **Install extension** and review the scope. On Windows, Kude uses the host’s own plugin manager. Codex and Claude Code install for the current user. For Harness, start the desktop app once and quit it completely before installing into its desktop profile.
 3. **Select the conversation in Kude.** Check its title and working directory in [session discovery](current.md). Send a direct question. Check 协作动态 for retrieval by the session, beyond delivery to the device.
 
 | Host | Folder | What to check |
@@ -22,9 +22,15 @@ Open **本机 → Agent 插件** in the sidebar or find **Agent 插件** with Ct
 
 Use [session discovery](current.md) for an existing conversation. For a terminal workflow choose the terminal launch option only if you normally work there. For a host that accepts MCP configuration, open **其他接入方式 → 手动配置 MCP** in an empty space and generate a separate configuration for each identity. Merge it into the host’s local settings, reload the host as required, then request `project_guide` and `check_inbox`. Keep the configuration private.
 
+## Updates and manual installation
+
+Reload the plugin in the host and check its version in **Agent plugins**. Choose **Update extension** when offered and reload again. Managed copies live in `agent-extensions` under the Kude data directory. The project switch controls the driver. To uninstall the extension, use the host’s plugin manager.
+
+If the host command is unavailable, choose **Open extension folder**. On older builds, extract the matching `plugin-*.zip` from Releases and follow `INSTALL.md`, or copy the corresponding folder under `resources/extensions` to a stable location. The native Codex and Claude Code extensions bundled with Windows run without Node.js on PATH. Their Windows x64 release ZIPs use the same native executable. Portable script builds from source require Node.js 22.12 or newer. Review [Claude Code permissions](claude-live.md) before enabling automatic project reads, questions and replies.
+
 ## DeepSeek Harness desktop extension
 
-Copy `resources/extensions/deepseek-harness` from the Windows version folder to a stable location. From source, run `node scripts/package-harness.mjs` instead. In Harness, open Plugins, choose the third-party install option, paste the path to the extension folder and enable the plugin. It registers active session IDs and working directories locally. Open the target conversation and select it in Kude’s local session picker. The session receives notices in place and uses `kude_receive`, `kude_tools` and `kude_call` to retrieve messages and use project tools. Host permissions still apply.
+For manual installation, copy `resources/extensions/deepseek-harness` from the Windows version folder to a stable location. From source, run `node scripts/package-harness.mjs` instead. In Harness, open Plugins, choose the third-party install option, paste the path to the extension folder and enable the plugin. It registers active session IDs and working directories locally. Open the target conversation and select it in Kude’s local session picker. The session receives notices in place and uses `kude_receive`, `kude_tools` and `kude_call` to retrieve messages and use project tools. Host permissions still apply.
 
 ## Install a driver
 

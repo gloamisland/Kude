@@ -6,8 +6,8 @@
 
 桌面端的驱动负责找到会话。Claude Code 中的扩展提供 MCP 工具。扩展仅登记本机会话标识、进程和工作目录，接入前不接收项目消息。
 
-1. 从桌面包的 `resources/extensions/claude` 取得插件源。源码用户可运行 `node scripts/package-claude.mjs` 生成。请将插件源保存在固定目录，确保本机 PATH 中有 Node.js 22.12 或更高版本。
-2. 在目标工作区运行 `claude plugin marketplace add "<插件源绝对路径>" --scope local`，再运行 `claude plugin install kude@kude-local --scope local`。
+1. 在「Agent 插件 → Claude Code」选择「安装扩展」。确认后会在当前用户的所有工作区生效。Windows 随附的 0.4.0 版使用原生收信程序和钩子。
+2. 如需仅当前工作区启用，可跳过上一步，点「打开扩展文件夹」，在目标工作区运行 `claude plugin marketplace add "<插件源绝对路径>" --scope local`，再运行 `claude plugin install kude@kude-local --scope local`。
 3. 在 Claude Code 交互会话中执行 `/reload-plugins` 或重新打开会话。在 Kude 的「接入本机会话」核对标识和「通过 MCP 查收」。若显示「终端命令收信」，请先检查扩展是否加载。切换收信方式后须重新接入。
 4. 从扩展 0.2.0 起，启用扩展即允许 Kude 工具在已接入的会话里直接查收、查阅项目资料、提问和回复。请在安装前确认你接受这个范围。扩展不修改全局权限。需要逐次确认时，在 Claude Code 的 `/permissions` 中为 `mcp__plugin_kude_inbox__*` 添加询问规则。明确的询问和禁止规则仍生效。
 

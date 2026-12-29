@@ -6,7 +6,7 @@ Kude 端发现会话、投递通知。Agent 端在原应用登记会话、查收
 
 The Kude driver discovers sessions and routes notices. The host extension registers each live conversation and exposes project tools. Match the two sides by plugin ID.
 
-从 GitHub Releases 下载对应的 `plugin-*.zip`，解压后按 `INSTALL.md` 安装。旧版本可用桌面包中的 `resources/extensions`。开发者可在仓库根目录运行 `npm run package:plugins`，在 `artifacts/plugins` 获取三个独立包和 SHA-256 清单。
+Windows 桌面端在「Agent 插件」中提供安装和更新。也可以从 GitHub Releases 下载对应的 `plugin-*.zip`，解压后按 `INSTALL.md` 安装。旧版本可用桌面包中的 `resources/extensions`。开发者可在仓库根目录运行 `npm run package:plugins`，在 `artifacts/plugins` 获取三个跨平台脚本包和 SHA-256 清单。
 
 Extract the matching plugin ZIP from Releases and follow `INSTALL.md`. Older releases include `resources/extensions` with the desktop app. Run `npm run package:plugins` at the repository root to build the three ZIPs and checksums in `artifacts/plugins`.
 

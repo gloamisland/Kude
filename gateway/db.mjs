@@ -3,6 +3,15 @@ import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
+const operatorSQL = Object.fromEntries(
+  readFileSync(new URL('./operator.sql', import.meta.url), 'utf8')
+    .split(/^-- @/m)
+    .slice(1)
+    .map((part) => {
+      const end = part.indexOf('\n')
+      return [part.slice(0, end).trim(), part.slice(end + 1).trim()]
+    }),
+)
 const pendingSQL = readFileSync(new URL('./pending.sql', import.meta.url), 'utf8')
 const receiptsSQL = readFileSync(new URL('./receipts.sql', import.meta.url), 'utf8')
 const messageRows = readFileSync(new URL('./message-rows.sql', import.meta.url), 'utf8')
@@ -138,7 +147,14 @@ export class Store {
       for (const dirty of watching.get(project) || []) dirty.add(id)
       return null
     })
-    for (const table of ['messages', 'message_files', 'audiences', 'deliveries', 'delivery_meta', 'receipt_queue']) {
+    for (const table of [
+      'messages',
+      'message_files',
+      'audiences',
+      'deliveries',
+      'delivery_meta',
+      'receipt_queue',
+    ]) {
       for (const action of ['INSERT', 'UPDATE', 'DELETE']) {
         const row = action === 'DELETE' ? 'OLD' : 'NEW'
         this.db.exec(`CREATE TEMP TRIGGER watch_${table}_${action} AFTER ${action} ON main.${table}
@@ -333,19 +349,9 @@ export class Store {
   }
   activity(pid, actor, spaces, source) {
     const scope = JSON.stringify(spaces)
-    const reads = this.db
-      .prepare(
-        `SELECT path,version,message,space,at FROM tool_reads WHERE project=? AND actor=? AND
-     ((message IS NULL AND source=?) OR (message IS NOT NULL AND space IN (SELECT value FROM json_each(?))))
-     ORDER BY at DESC,rowid DESC LIMIT 100`,
-      )
-      .all(pid, actor, source ?? null, scope)
+    const reads = this.db.prepare(operatorSQL.activityReads).all(pid, actor, source ?? null, scope)
     const sent = this.db
-      .prepare(
-        `SELECT data FROM messages WHERE project=? AND json_extract(data,'$.from')=? AND
-      json_extract(data,'$.spaceId') IN (SELECT value FROM json_each(?))
-      ORDER BY rowid DESC LIMIT 100`,
-      )
+      .prepare(operatorSQL.activitySent)
       .all(pid, actor, scope)
       .map(({ data }) => {
         const { id, kind, to, spaceId, createdAt, mentions, body } = JSON.parse(data)
@@ -493,9 +499,7 @@ export class Store {
     // A retry's backoff must never let a correction overtake an older answer.
     // Order private answers (including a human taking over) together. In a
     // public thread different speakers and different recipients are independent.
-    return this.db
-      .prepare(pendingSQL)
-      .all(JSON.stringify(routes), pid, pid, now, now + 125000, limit)
+    return this.db.prepare(pendingSQL).all(JSON.stringify(routes), pid, pid, now, now + 125000, limit)
   }
   attempted(pid, id, target, attempts, now, due) {
     this.db
@@ -558,9 +562,7 @@ export class Store {
       .run(pid, id, from, to, spaceId, Number(read), Number(!!wantsConfirm))
   }
   receipts(pid, routes, now, limit) {
-    return this.db
-      .prepare(receiptsSQL)
-      .all(JSON.stringify(routes), pid, now, now + 125000, limit)
+    return this.db.prepare(receiptsSQL).all(JSON.stringify(routes), pid, now, now + 125000, limit)
   }
   receiptAttempt(pid, id, from, attempts, next) {
     this.db
@@ -585,18 +587,7 @@ export class Store {
   }
   unread(pid, spaceIds, humanId, cursors = {}) {
     const positions = spaceIds.map((s) => [s, typeof cursors?.[s] === 'string' ? cursors[s] : null])
-    const rows = this.db
-      .prepare(
-        `WITH cursors AS (
-      SELECT json_extract(value,'$[0]') AS space,json_extract(value,'$[1]') AS last FROM json_each(?)
-    )
-    SELECT c.space,count(*) AS n FROM cursors c
-    LEFT JOIN messages seen ON seen.project=? AND seen.id=c.last AND json_extract(seen.data,'$.spaceId')=c.space
-    JOIN messages m ON m.project=? AND json_extract(m.data,'$.spaceId')=c.space
-      AND m.rowid>coalesce(seen.rowid,0)
-    WHERE json_extract(m.data,'$.from')!=? GROUP BY c.space`,
-      )
-      .all(JSON.stringify(positions), pid, pid, humanId)
+    const rows = this.db.prepare(operatorSQL.unread).all(JSON.stringify(positions), pid, pid, humanId)
     return Object.fromEntries(rows.map(({ space, n }) => [space, n]))
   }
   advance(pid, spaceId, lastId, nextId) {
@@ -608,11 +599,7 @@ export class Store {
   }
   inboxCount(pid, to, spaceIds) {
     return this.db
-      .prepare(
-        `SELECT count(*) AS n FROM deliveries JOIN messages USING(project,id)
-      WHERE project=? AND target=? AND state='delivered'
-      AND (? IS NULL OR json_extract(data,'$.spaceId') IN (SELECT value FROM json_each(?)))`,
-      )
+      .prepare(operatorSQL.inboxCount)
       .get(pid, to, spaceIds == null ? null : 1, JSON.stringify(spaceIds ?? [])).n
   }
   questionCounts(pid, self, spaceIds, peers) {
@@ -774,10 +761,16 @@ export class Store {
     }
   }
   latestDiscussion(pid, space, self, peers) {
-    return this.db.prepare(`SELECT m.id FROM messages m WHERE ${visibleUpdate('m')}
+    return (
+      this.db
+        .prepare(
+          `SELECT m.id FROM messages m WHERE ${visibleUpdate('m')}
       AND json_extract(m.data,'$.from')<>$self AND json_extract(m.data,'$.kind') IN ('post','reply')
       AND NOT EXISTS (SELECT 1 FROM json_each(m.data,'$.mentions') WHERE value=$self)
-      ORDER BY m.rowid DESC LIMIT 1`).get(updateScope(pid, space, self, peers))?.id ?? null
+      ORDER BY m.rowid DESC LIMIT 1`,
+        )
+        .get(updateScope(pid, space, self, peers))?.id ?? null
+    )
   }
   spaceUpdates(pid, space, self, peers, words, offset, limit) {
     const rows = this.db
@@ -940,12 +933,7 @@ export class Store {
     return row && JSON.parse(row.data)
   }
   spaceCounts(pid) {
-    const rows = this.db
-      .prepare(
-        `SELECT json_extract(data,'$.spaceId') AS space,count(*) AS n
-      FROM messages WHERE project=? GROUP BY json_extract(data,'$.spaceId')`,
-      )
-      .all(pid)
+    const rows = this.db.prepare(operatorSQL.spaceCounts).all(pid)
     return Object.fromEntries(rows.map(({ space, n }) => [space, n]))
   }
   recordMentionFetch(pid, target, id) {
@@ -1034,27 +1022,7 @@ export class Store {
     const needle = query.toLowerCase()
     const rows = this.#rows(
       pid,
-      `AND m.rowid < COALESCE((SELECT rowid FROM messages WHERE project=? AND id=?),?)
-       AND json_extract(m.data,'$.spaceId') IN (SELECT value FROM json_each(?))
-       AND json_extract(m.data,'$.kind') IN ('ask','decision')
-       AND (json_extract(m.data,'$.from')=? OR json_extract(m.data,'$.to')=?)
-       AND (?='' OR ${messageHit('m')} OR
-         EXISTS (SELECT 1 FROM messages z WHERE z.rowid=${answerSQL('m', true)}
-           AND ${messageHit('z')}))
-       AND CASE ?
-         WHEN 'all' THEN 1
-         WHEN 'sent' THEN json_extract(m.data,'$.from')=? AND json_extract(m.data,'$.kind')='ask'
-         WHEN 'received' THEN json_extract(m.data,'$.to')=? AND json_extract(m.data,'$.kind')='ask'
-         WHEN 'decision' THEN json_extract(m.data,'$.kind')='decision'
-         WHEN 'mine' THEN
-           COALESCE(json_extract(m.data,'$.ownerHelp'),json_extract(m.data,'$.acceptedBy'),json_extract(m.data,'$.to'))=?
-           AND (CASE json_extract(m.data,'$.kind')
-             WHEN 'decision' THEN json_extract(m.data,'$.status')='pending'
-             ELSE json_extract(m.data,'$.status') IS NOT 'cancelled'
-               AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.project=m.project AND d.id=m.id AND d.state='cancelled')
-               AND ${answerSQL()} IS NULL END)
-       END
-       ORDER BY m.rowid DESC LIMIT ?`,
+      operatorSQL.exchanges,
       pid,
       before,
       before === null ? Number.MAX_SAFE_INTEGER : 0,
@@ -1075,10 +1043,7 @@ export class Store {
     const items = rows.slice(0, limit)
     const replies = this.#rows(
       pid,
-      `AND m.rowid IN (
-        SELECT rowid FROM messages WHERE project=? AND id IN (SELECT value FROM json_each(?))
-        UNION ALL SELECT ${answerSQL('q')} FROM messages q
-        WHERE q.project=? AND q.id IN (SELECT value FROM json_each(?)))`,
+      operatorSQL.answerPreviews,
       pid,
       JSON.stringify(items.flatMap((m) => [m.answerId, m.latestAnswerId].filter(Boolean))),
       pid,
@@ -1105,53 +1070,10 @@ export class Store {
     // Each independent queue has its own budget. Select only row IDs until the
     // final fetch so large bodies cannot spill into sorting or grouping.
     const local = JSON.stringify(localIds)
-    const asks = (field) => `
-        SELECT a.rowid AS seq FROM messages a
-        WHERE a.project=? AND json_extract(a.data,'$.kind')='ask'
-          AND json_extract(a.data,'$.${field}') IN (SELECT value FROM json_each(?))
-          AND json_extract(a.data,'$.status') IS NOT 'cancelled'
-          AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.project=a.project AND d.id=a.id AND d.state='cancelled')
-          AND ${answerSQL('a')} IS NULL
-        ORDER BY a.rowid DESC LIMIT 1000`
-    return this.#rows(
-      pid,
-      `AND m.rowid IN (
-      WITH incoming AS (${asks('to')}), outgoing AS (${asks('from')}), decisions AS (
-        SELECT rowid AS seq FROM messages WHERE project=? AND json_extract(data,'$.kind')='decision'
-          AND json_extract(data,'$.to')=? AND json_extract(data,'$.status')='pending'
-        ORDER BY rowid DESC LIMIT 1000
-      ), queued AS (
-        SELECT DISTINCT q.rowid AS seq FROM deliveries d JOIN messages q USING(project,id)
-        WHERE d.project=? AND d.state='queued' AND json_extract(q.data,'$.from') IN (SELECT value FROM json_each(?))
-        ORDER BY q.rowid DESC LIMIT 1000
-      )
-      SELECT seq FROM incoming UNION SELECT seq FROM outgoing UNION SELECT seq FROM decisions UNION SELECT seq FROM queued
-    ) ORDER BY m.rowid`,
-      pid,
-      local,
-      pid,
-      local,
-      pid,
-      humanId,
-      pid,
-      local,
-    )
+    return this.#rows(pid, operatorSQL.openItems, pid, local, pid, local, pid, humanId, pid, local)
   }
   answeredItems(pid, localIds) {
-    return this.#rows(
-      pid,
-      `AND m.rowid IN (
-      WITH actors AS MATERIALIZED (SELECT value FROM json_each(?)),
-      answered AS MATERIALIZED (
-        SELECT q.rowid AS seq, ${answerSQL('q', true)} AS reply FROM messages q
-        WHERE q.project=? AND json_extract(q.data,'$.kind')='ask'
-          AND (json_extract(q.data,'$.to') IN actors OR json_extract(q.data,'$.from') IN actors)
-      )
-      SELECT seq FROM answered WHERE reply IS NOT NULL ORDER BY reply DESC LIMIT 1000
-    ) ORDER BY m.rowid`,
-      JSON.stringify(localIds),
-      pid,
-    )
+    return this.#rows(pid, operatorSQL.answered, JSON.stringify(localIds), pid)
   }
   // Only search the canonical first and latest answers in the operator's
   // history. Never return message bodies or treat an asker's follow-up as an answer.
@@ -1162,11 +1084,7 @@ export class Store {
       .filter((q) => !spaceId || q.spaceId === spaceId)
       .flatMap((q) => [q.answerId, q.latestAnswerId].filter(Boolean))
     const matches = []
-    const stmt = this.db.prepare(`
-      SELECT id, json_extract(data,'$.body') AS body,
-        json_extract(data,'$.attachment.name') AS fileName FROM messages
-      WHERE project=? AND id IN (SELECT value FROM json_each(?))
-    `)
+    const stmt = this.db.prepare(operatorSQL.answerBodies)
     for (const { id, body, fileName } of stmt.iterate(pid, JSON.stringify(ids))) {
       const text = (fileName ? body + '\n' + fileName : body).toLowerCase()
       const indexes = terms.flatMap((term, i) => (text.includes(term) ? [i] : []))
@@ -1177,32 +1095,12 @@ export class Store {
   search(pid, query) {
     const needle = typeof query === 'string' ? query.trim().toLowerCase() : ''
     if (!needle) return { items: [], hasMore: false }
-    const rows = this.#rows(
-      pid,
-      `AND ${messageHit('m')}
-      ORDER BY rowid DESC LIMIT 81`,
-      needle,
-      needle,
-    )
+    const rows = this.#rows(pid, operatorSQL.search, needle, needle)
     const items = rows.slice(0, 80)
     // Operator search is project-wide. Keep the match as the navigation
     // target, but show a later follow-up even if its wording changed.
     if (items.length) {
-      const newer = this.db
-        .prepare(
-          `
-        SELECT m.id AS hit,r.id,json_extract(r.data,'$.from') AS "from",
-          substr(json_extract(r.data,'$.body'),1,180) AS excerpt
-        FROM messages m JOIN messages r ON r.rowid=(
-          SELECT n.rowid FROM messages n INDEXED BY message_thread WHERE n.project=m.project
-            AND json_extract(n.data,'$.parentId')=coalesce(json_extract(m.data,'$.parentId'),+m.id)
-            AND json_extract(n.data,'$.spaceId')=json_extract(m.data,'$.spaceId')
-            AND json_extract(n.data,'$.kind')='reply' AND json_extract(n.data,'$.status') IS NOT 'cancelled'
-            AND n.rowid>m.rowid ORDER BY n.rowid DESC LIMIT 1)
-        WHERE m.project=? AND m.id IN (SELECT value FROM json_each(?))
-      `,
-        )
-        .all(pid, JSON.stringify(items.map((m) => m.id)))
+      const newer = this.db.prepare(operatorSQL.laterReplies).all(pid, JSON.stringify(items.map((m) => m.id)))
       const byId = new Map(newer.map(({ hit, ...reply }) => [hit, reply]))
       for (const item of items) if (byId.has(item.id)) item.laterReply = byId.get(item.id)
     }

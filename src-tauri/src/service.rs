@@ -146,6 +146,7 @@ impl Service {
                             "editOutbox" => crate::outbox::edit(&handler.paths.home, p),
                             "commitOutbox" => crate::outbox::commit(&handler.paths.home, p),
                             "prepareOutbox" => crate::outbox::prepare(&handler.paths.home, p),
+                            "preferences" => crate::store::preferences(&handler.paths.home, p),
                             "readMessages" => crate::messages::read(&handler.paths.home, p),
                             "seal" => value().and_then(vault::seal).map(Value::String),
                             "open" => value()
@@ -555,7 +556,11 @@ mod tests {
             })
             .await;
             assert_eq!(after["relay"]["memberId"], bs["relay"]["memberId"]);
-            assert!(after["messages"].as_array().unwrap().iter().all(|m| m["id"] != stopped["id"]));
+            assert!(after["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|m| m["id"] != stopped["id"]));
             until(&a, &ta, id, |s| {
                 s["messages"]
                     .as_array()
@@ -691,6 +696,21 @@ mod tests {
             .unwrap();
             assert!(changed["revision"].as_u64().unwrap() > old);
             let space = &state["spaces"][0]["id"];
+            for _ in 0..2 {
+                assert_eq!(
+                    api(
+                        &url,
+                        token,
+                        "pinSpace",
+                        json!({"projectId":id,"spaceId":space,"pinned":true})
+                    )
+                    .await["pins"],
+                    json!([space])
+                );
+            }
+            let ui = api(&url, token, "state", json!({"projectId":id})).await;
+            assert_eq!(ui["appearance"]["theme"], "dark");
+            assert_eq!(ui["pins"], json!([space]));
             let a=api(&url,token,"addAgent",json!({"projectId":id,"name":"Tester","host":"Other","pluginId":"config","spaceIds":[space]})).await;
             let agent = &a["id"];
             let binding = api(&url, token, "binding", json!({"projectId":id,"id":agent})).await;
@@ -768,6 +788,56 @@ mod tests {
             .await;
             assert_eq!(discussion["items"][0]["id"], q["id"]);
             assert_eq!(discussion["items"][1]["body"], "received");
+            let dashboard = api(&url, token, "state", json!({"projectId":id})).await;
+            assert_eq!(
+                dashboard["messages"].as_array().unwrap().last().unwrap()["id"],
+                *rid
+            );
+            assert!(dashboard["answeredItems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["answerId"] == *rid));
+            assert!(!dashboard["openItems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["id"] == q["id"]));
+            assert!(dashboard["spaces"][0]["messageCount"].as_u64().unwrap() >= 2);
+            assert_eq!(
+                dashboard["projects"][0]["unread"],
+                dashboard["spaces"][0]["unread"]
+            );
+            let search = api(
+                &url,
+                token,
+                "searchMessages",
+                json!({"projectId":id,"query":"NoTeS.MD"}),
+            )
+            .await;
+            assert_eq!(search["items"][0]["laterReply"]["id"], *rid);
+            let hits = api(
+                &url,
+                token,
+                "inboxAnswerMatches",
+                json!({"projectId":id,"spaceId":space,"query":"missing RECEIVED"}),
+            )
+            .await;
+            assert_eq!(hits, json!([[rid, [1]]]));
+            let activity = api(&url, token, "activity", json!({"projectId":id,"id":agent})).await;
+            assert!(activity["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["message"] == *rid));
+            let ex = api(
+                &url,
+                token,
+                "exchanges",
+                json!({"projectId":id,"id":agent,"filter":"received","query":"RECEIVED"}),
+            )
+            .await;
+            assert_eq!(ex["items"][0]["answer"]["body"], "received");
             assert_eq!(post(&mcp, key, frame("detach", json!({}))).await.0, 200);
             id.clone()
         });

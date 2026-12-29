@@ -528,13 +528,20 @@ export async function openGateway({
           (key === 'infoWidth' && Number.isInteger(value) && value >= 260 && value <= 560),
         '无效的外观选项',
       )
-      const prefs = db.updateUI('device', { [key]: value })
+      const prefs = worker
+        ? await desktopStore('preferences', { kind: op, key, value })
+        : db.updateUI('device', { [key]: value })
       changes.notify()
       return prefs
     }
     if (op === 'pinSpace') {
       const { id, spaces } = project(d.projectId).project
       requireValue(typeof d.pinned === 'boolean' && spaces.some((s) => s.id === d.spaceId), '无效的空间')
+      if (worker) {
+        const prefs = await desktopStore('preferences', { kind: op, projectId: id, spaceId: d.spaceId, pinned: d.pinned })
+        changes.notify()
+        return prefs
+      }
       const scope = 'spaces:' + id
       const pins = new Set(db.ui(scope).pins)
       if (d.pinned) pins.add(d.spaceId)
@@ -547,14 +554,19 @@ export async function openGateway({
       // Capture before building the snapshot. A change during or after
       // assembly must wake the first watch even if registration happens later.
       const watchRevision = changes.revision
-      if (!d.projectId && !current)
-        return { watchRevision, project: null, projects: [], appearance: db.ui('device'), startAtHome: true }
+      if (!d.projectId && !current) {
+        const appearance = worker ? (await desktopStore('preferences', { kind: 'read' })).appearance : db.ui('device')
+        return { watchRevision, project: null, projects: [], appearance, startAtHome: true }
+      }
       const entry = project(d.projectId || current)
+      const snapshot = db.readMessages ? await entry.desktopSnapshot() : undefined
+      const settings = snapshot?.settings ?? (worker && await desktopStore('preferences', {kind:'read', projectId:entry.project.id}))
+      const state = entry.state(snapshot)
       return {
         watchRevision,
         startAtHome: !demo && !d.projectId && !!entry.project.demo,
-        appearance: db.ui('device'),
-        pins: db.ui('spaces:' + entry.project.id).pins || [],
+        appearance: settings?.appearance ?? db.ui('device'),
+        pins: settings?.pins ?? db.ui('spaces:' + entry.project.id).pins ?? [],
         projects: [...profiles.values()]
           .filter((p) => demo || !p.project.demo)
           .map((entry) => ({
@@ -562,7 +574,9 @@ export async function openGateway({
             name: entry.project.name,
             demo: !!entry.project.demo,
             rotationDemo: !!entry.project.demo && entry.project.demoScenario === 'api-key-rotation',
-            unread: Object.values(entry.unread()).reduce((n, v) => n + v, 0),
+            unread: entry.project.id === state.project.id
+              ? state.spaces.reduce((n, s) => n + s.unread, 0)
+              : Object.values(entry.unread()).reduce((n, v) => n + v, 0),
           })),
         canLaunch: !!launch,
         canInstallDrivers: !!driverInstaller,
@@ -575,7 +589,7 @@ export async function openGateway({
           ]) => ({ key, id, label, version }),
         ),
         demoSetupPending: !!entry.project.demoSetup,
-        ...entry.state(),
+        ...state,
       }
     }
     const entry = project(d.projectId)

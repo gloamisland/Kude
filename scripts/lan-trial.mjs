@@ -68,6 +68,7 @@ const files = [
   'scripts/lan-guest.mjs',
   'gateway/schema.sql',
   'gateway/message-rows.sql',
+  'gateway/operator.sql',
   'gateway/pending.sql',
   'gateway/receipts.sql',
   'sdk/index.mjs',

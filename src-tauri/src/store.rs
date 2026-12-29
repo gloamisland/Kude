@@ -193,3 +193,97 @@ fn restore_mixed_credentials() {
     drop(db);
     std::fs::remove_dir_all(home).unwrap();
 }
+
+// Device preferences never cross the project relay or the host tool API.
+// Reading the current value and applying the patch share a writer lock.
+const PREF_ERR: &str = "无法读取或保存本机设置";
+fn ui(db: &Connection, scope: &str) -> Result<Value, String> {
+    let data: Option<String> = db
+        .query_row(
+            "SELECT data FROM ui_preferences WHERE scope=?",
+            [scope],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| PREF_ERR)?;
+    match data {
+        Some(data) => serde_json::from_str::<Value>(&data)
+            .ok()
+            .filter(Value::is_object)
+            .ok_or_else(|| PREF_ERR.into()),
+        None => Ok(json!({})),
+    }
+}
+pub fn settings(db: &Connection, project: Option<&str>) -> Result<Value, String> {
+    let pins = match project {
+        Some(id) => ui(db, &format!("spaces:{id}"))?
+            .get("pins")
+            .filter(|x| x.is_array())
+            .cloned()
+            .unwrap_or(json!([])),
+        None => json!([]),
+    };
+    Ok(json!({"appearance":ui(db,"device")?,"pins":pins}))
+}
+pub fn preferences(home: &Path, p: &Value) -> Result<Value, String> {
+    let mut db = open(home).map_err(|_| PREF_ERR)?;
+    if p["kind"] == "read" {
+        return settings(&db, p["projectId"].as_str());
+    }
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|_| PREF_ERR)?;
+    let (scope, next) = match p["kind"].as_str() {
+        Some("appearance") => {
+            let key = p["key"].as_str().ok_or(PREF_ERR)?;
+            let value = &p["value"];
+            let valid = match key {
+                "theme" => matches!(value.as_str(), Some("light" | "dark" | "system")),
+                "compactNav" | "landscape" | "showAgents" | "inspector" | "ctrlEnterSends" => {
+                    value.is_boolean()
+                }
+                "navWidth" => matches!(value.as_u64(), Some(196..=340)),
+                "infoWidth" => matches!(value.as_u64(), Some(260..=560)),
+                _ => false,
+            };
+            if !valid {
+                return Err("无效的外观选项".into());
+            }
+            let mut next = ui(&tx, "device")?;
+            next[key] = value.clone();
+            ("device".to_string(), next)
+        }
+        Some("pinSpace") => {
+            let pid = p["projectId"].as_str().ok_or(PREF_ERR)?;
+            let space = p["spaceId"].as_str().ok_or(PREF_ERR)?;
+            let pinned = p["pinned"].as_bool().ok_or(PREF_ERR)?;
+            let scope = format!("spaces:{pid}");
+            let mut next = ui(&tx, &scope)?;
+            let mut pins = next["pins"].as_array().cloned().unwrap_or_default();
+            let mut stmt=tx.prepare("SELECT json_extract(s.value,'$.id') FROM projects p,json_each(p.data,'$.spaces') s WHERE p.id=?").map_err(|_|PREF_ERR)?;
+            let ids = stmt
+                .query_map([pid], |row| row.get::<_, String>(0))
+                .map_err(|_| PREF_ERR)?
+                .collect::<Result<std::collections::HashSet<_>, _>>()
+                .map_err(|_| PREF_ERR)?;
+            if !ids.contains(space) {
+                return Err("无效的空间".into());
+            }
+            let mut seen = std::collections::HashSet::new();
+            pins.retain(|v| {
+                v.as_str().is_some_and(|id| {
+                    ids.contains(id) && (pinned || id != space) && seen.insert(id.to_owned())
+                })
+            });
+            if pinned && !seen.contains(space) {
+                pins.push(json!(space));
+            }
+            next["pins"] = Value::Array(pins);
+            (scope, next)
+        }
+        _ => return Err(PREF_ERR.into()),
+    };
+    tx.execute("INSERT INTO ui_preferences(scope,data) VALUES(?,?) ON CONFLICT(scope) DO UPDATE SET data=excluded.data",rusqlite::params![scope,next.to_string()]).map_err(|_|PREF_ERR)?;
+    tx.commit().map_err(|_| PREF_ERR)?;
+    Ok(next)
+}

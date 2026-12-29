@@ -212,3 +212,26 @@
   color: var(--muted);
   margin-right: 8px;
 }
+
+.hostExtension {
+  display: grid;
+  gap: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  padding: 10px 12px;
+  background: var(--surface);
+}
+.hostExtension strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.hostExtension small {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.hostExtension .row {
+  gap: 8px;
+}
+.hostExtension .link {
+  font-size: 12px;
+}

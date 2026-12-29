@@ -2,6 +2,7 @@
 #[cfg(feature = "online-updates")]
 mod channel;
 mod agent;
+mod extensions;
 mod gateway;
 mod registry;
 mod relay_http;
@@ -240,6 +241,16 @@ async fn desktop_action(
                 data["activityRows"].as_u64().unwrap_or(0).min(4) as u8,
             );
             tray::attention(app, n, &values, data["signal"].as_str().unwrap_or_default());
+        }
+        "extension-check" | "extension-folder" | "extension-install" => {
+            // Automated checks use a background WebView with isolated host profiles.
+            // In a real profile, mutating commands require the visible, foreground Kude window.
+            if !smoke() && (!window.is_visible().unwrap_or(false)
+                || (action != "extension-check" && !window.is_focused().unwrap_or(false))) {
+                return Err("请在 Kude 主窗口中管理扩展。".into());
+            }
+            let id = data["pluginId"].as_str().ok_or("扩展标识无效")?;
+            return extensions::handle(state.gateway.paths.clone(), id, &action).await;
         }
         "plugin-new" => {
             let plugin = data["pluginId"].as_str().unwrap_or("");

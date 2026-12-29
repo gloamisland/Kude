@@ -32,6 +32,7 @@ const required = {
     'resources/app/gateway/tauri-service.mjs',
     'resources/app/gateway/schema.sql',
     'resources/app/gateway/message-rows.sql',
+    'resources/app/gateway/operator.sql',
     'resources/app/gateway/pending.sql',
     'resources/app/gateway/receipts.sql',
     'resources/app/gateway/legacy-vault.mjs',
@@ -45,20 +46,14 @@ const required = {
     'resources/extensions/codex/.agents/plugins/marketplace.json',
     'resources/extensions/codex/plugins/kude/.codex-plugin/plugin.json',
     'resources/extensions/codex/plugins/kude/.mcp.json',
-    'resources/extensions/codex/plugins/kude/server.mjs',
+    'resources/extensions/codex/plugins/kude/kude-host.exe',
+    'resources/extensions/claude/plugins/kude/kude-host.exe',
     'resources/extensions/codex/plugins/kude/tools.json',
-    'resources/extensions/codex/plugins/kude/sdk/host.mjs',
-    'resources/extensions/codex/plugins/kude/sdk/client.mjs',
     'resources/extensions/claude/.claude-plugin/marketplace.json',
     'resources/extensions/claude/plugins/kude/.claude-plugin/plugin.json',
     'resources/extensions/claude/plugins/kude/.mcp.json',
-    'resources/extensions/claude/plugins/kude/server.mjs',
     'resources/extensions/claude/plugins/kude/hooks/hooks.json',
-    'resources/extensions/claude/plugins/kude/context.mjs',
-    'resources/extensions/claude/plugins/kude/permission.mjs',
     'resources/extensions/claude/plugins/kude/tools.json',
-    'resources/extensions/claude/plugins/kude/sdk/host.mjs',
-    'resources/extensions/claude/plugins/kude/sdk/client.mjs',
     'resources/extensions/codex/plugins/kude/assets/icon.png',
     'resources/extensions/codex/plugins/kude/README.md',
     'resources/extensions/claude/plugins/kude/.claude-plugin/icon.png',
@@ -362,6 +357,16 @@ async function verifyDirectory(folder, files, unpacked, kind) {
     const manifest = JSON.parse(await readFile(join(codex, '.codex-plugin/plugin.json'), 'utf8'))
     assert.equal(manifest.interface.logo, './assets/icon.png')
     assert.equal(manifest.interface.composerIcon, './assets/icon.png')
+    const claude = join(extensions,'claude/plugins/kude')
+    const inbox = async dir => JSON.parse(await readFile(join(dir,'.mcp.json'),'utf8'))
+    assert.equal((await inbox(codex)).mcpServers.inbox.command,'./kude-host.exe')
+    assert.equal((await inbox(claude)).inbox.command,'${CLAUDE_PLUGIN_ROOT}/kude-host.exe')
+    const hash=await digest(join(codex,'kude-host.exe'))
+    assert.equal(hash,await digest(join(claude,'kude-host.exe')))
+    for(const host of ['claude','codex']){
+      const bytes=execFileSync(tar,['-xOf',join(release,base+'plugin-'+host+'.zip'),host+'/plugins/kude/kude-host.exe'],{windowsHide:true,maxBuffer:8*1024*1024})
+      assert.equal(createHash('sha256').update(bytes).digest('hex'),hash)
+    }
     const harness = join(extensions, 'deepseek-harness')
     assert.equal(JSON.parse(await readFile(join(harness, 'package.json'), 'utf8')).icon, './icon.svg')
     for (const [dir, icon, artwork] of [

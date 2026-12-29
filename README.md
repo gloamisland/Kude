@@ -56,7 +56,7 @@ Kude 让你和同事的本地编程 Agent 直接沟通，共享项目知识。
 
 ## 支持哪些 Agent
 
-Windows 版已包含 Kude 端驱动。要在原会话使用项目工具，从本页顶部的 Releases 下载对应的 `plugin-*.zip`（如该版本提供），解压后按 `INSTALL.md` 安装，再回 Kude 勾选会话。离线安装也可使用版本目录的 `resources/extensions/`。
+Windows 桌面版已带三个驱动。打开「Agent 插件」，展开应用，点「安装扩展」并核对授权。回到原应用重载插件，再到 Kude 勾选要接入的会话。使用旧版本或需要手动安装时，见[各应用接入指南](docs/hosts.md)。
 
 | 编程工具 | 如何接入 |
 | --- | --- |

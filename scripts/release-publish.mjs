@@ -79,7 +79,7 @@ export function publish(run, dir, repo, sha, config) {
         '- 自托管团队服务请下载 relay.zip。 / Download the relay ZIP for self-hosting.',
         'Windows 程序未签名，可能出现 SmartScreen 提示。请核对 SHA256SUMS。 / Windows binaries are unsigned. SmartScreen may warn. Check SHA256SUMS.',
         '### Agent 插件 / Agent extensions',
-        '下载对应的 ZIP，解压后按 INSTALL.md 安装。 / Extract the ZIP and follow INSTALL.md.',
+        '在 Kude 的「Agent 插件」中安装，或单独下载下方 ZIP 并按 INSTALL.md 操作。Codex 和 Claude Code 原生扩展适用于 Windows x64。 / Install from Agent plugins in Kude or follow INSTALL.md in the ZIP. Native Codex and Claude Code extensions target Windows x64.',
         pluginArchives.map((file, i) => '[' + ['Codex', 'Claude Code', 'DeepSeek Harness'][i] + '](https://github.com/' + repo + '/releases/download/' + tag + '/' + file + ')').join(' · '),
         ...(preview ? ['从 0.76.2 或更早版本升级时，请先安装一次。新版安装后自动检查并验证预览更新，确认后重启。便携版仍需手动更新。 / Install once if upgrading from 0.76.2 or earlier. Installed previews check for signed updates automatically. Portable copies update manually.'] : []),
       ].join('\n\n'),

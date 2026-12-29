@@ -107,7 +107,7 @@ try {
       JSON.stringify({ name: 'kude', version, type: 'module', license: 'MIT' }) + '\n',
     )
     for (const file of ['dist', 'node_modules/ws']) await copy(file, join(app, file))
-    await stageExtensions(join(out, 'resources', 'extensions'))
+    await stageExtensions(join(out, 'resources', 'extensions'), resolve(process.env.CARGO_TARGET_DIR || 'src-tauri/target', 'release/kude-host.exe'))
     await buildSite(join(work, site))
     await copy(join(work, site), join(out, 'help'))
     await copyPublic('skills/project-collaboration/SKILL.md', out)
@@ -173,7 +173,10 @@ if (!process.argv.includes('--folder')) {
     for await (const chunk of createReadStream(target)) sum.update(chunk)
     hashes.push(sum.digest('hex') + '  ' + installer)
   }
-  hashes.push(...await buildPluginArchives(resolve('release')))
+  hashes.push(...await buildPluginArchives(resolve('release'), {
+    nativeHost: resolve('release', name, 'resources/extensions/codex/plugins/kude/kude-host.exe'),
+    notices: resolve('release', name, 'RUST-NOTICES.txt'),
+  }))
   const prior = existsSync('release/SHA256SUMS.txt')
     ? (await readFile('release/SHA256SUMS.txt', 'utf8'))
         .split(/\r?\n/)

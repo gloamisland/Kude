@@ -55,6 +55,36 @@ try {
   await page.locator('.nav').getByTitle('项目总览', { exact: true }).click()
   await page.getByRole('heading', { name: '项目总览', exact: true }).waitFor()
   await snap('project')
+  if (process.env.KUDE_TEST_EXTENSIONS === '1') {
+    // The desktop test mode confines all plugin CLIs to this temporary profile.
+    const dsh = join(profile, 'dsh', 'profiles', 'desktop')
+    await mkdir(dsh, { recursive: true })
+    await writeFile(join(dsh, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop', private: true, dsh: { profile: { bundles: [] } }, dependencies: {},
+    }))
+    for (const name of ['cordis.yml', 'cordis.patch.yml']) await writeFile(join(dsh, name), '[]\n')
+    await page.getByRole('button', { name: 'Agent 插件', exact: true }).click()
+    const directory = page.locator('.pluginDirectory')
+    try {
+      for (const [id,label] of [['deepseek','DeepSeek Harness'],['codex','Codex'],['claude','Claude Code']]) {
+        await directory.locator('.pluginName').filter({ hasText: label }).click()
+        const row = directory.locator('#plugin-' + id + ' .hostExtension')
+        const install = row.getByRole('button', { name:'安装扩展', exact:true })
+        await install.click({timeout:25000})
+        await row.getByRole('button',{name:'取消',exact:true}).click()
+        await install.click()
+        await row.getByRole('button',{name:'确认安装',exact:true}).click()
+        await row.getByText(/^已安装 · v/).waitFor({timeout:70000})
+        console.log(label + ' extension installed and verified through Kude')
+        await snap('extension-' + id)
+      }
+    } catch(error) {
+      console.error(await directory.locator('.hostExtension').allInnerTexts())
+      throw error
+    }
+    await page.keyboard.press('Escape')
+    await directory.waitFor({state:'detached'})
+  }
   await page.locator('.nav').getByText('综合讨论', { exact: true }).click()
   await page.locator('.firstRun .manualEntry summary').click()
   await page.locator('.firstRun').getByText('手动配置 MCP').click()
