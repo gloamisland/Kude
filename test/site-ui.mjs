@@ -56,7 +56,8 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     assert.ok(await github.locator('svg').isVisible())
     const theme = page.locator('#theme')
     const toggle = page.locator('a.language')
-    const mode = () => page.locator('html').getAttribute('data-theme')
+    // The parser creates <html> before the blocking theme script runs.
+    const mode = () => page.locator('html[data-theme]').getAttribute('data-theme')
     if ((await mode()) === 'light') await theme.click()
     assert.equal(await theme.innerText(), '')
     const shape = () =>
@@ -167,6 +168,7 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     await page.locator('main :target').first().waitFor()
     assert.equal(await mode(), 'dark')
     await page.locator('.brand').click()
+    await page.waitForURL(url => url.pathname.endsWith(en ? '/en.html' : '/index.html'))
     assert.equal(await page.locator('html').getAttribute('lang'), en ? 'en' : 'zh-CN')
     assert.equal(await mode(), 'dark')
   }

@@ -220,7 +220,7 @@ export function QuestionTrail({ row }) {
     {
       queued: '等待投递',
       read: '已读取',
-      delivered: '已送达',
+      delivered: '已送达设备',
     }[row.status] || '暂无回执'
   const note =
     row.status === 'queued'
@@ -250,7 +250,7 @@ export function QuestionTrail({ row }) {
           </div>
         )}
         <div>
-          <dt>接手</dt>
+          <dt>接手人</dt>
           <dd>
             {row.acceptedBy ? (
               <>
@@ -262,7 +262,7 @@ export function QuestionTrail({ row }) {
             )}
           </dd>
         </div>
-        <div>
+        <div className={row.answeredAt ? 'answered' : 'awaiting'}>
           <dt>{row.latestAnswerId ? '首次答复' : '回复'}</dt>
           <dd>
             {row.answeredAt ? (

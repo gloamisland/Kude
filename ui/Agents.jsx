@@ -37,8 +37,10 @@ import {
   Footer,
   human,
   IconButton,
-  inboxIssue,
+  sessionWarning,
+  onlineSession,
   Modal,
+  DraftModal,
   PageHeader,
   usePageSearch,
   stepButtons,
@@ -93,8 +95,8 @@ const activeNotice = (a, relay) => liveSession(a, relay) && !!a.live.grantId && 
 const filters = [
   ['all', '全部', () => true],
   ['local', '我的会话', (a) => a.local],
-  ['online', '在线', (a) => !a.sample && a.online && !a.paused],
-  ['offline', '离线', (a) => !a.sample && !a.online && !a.paused && !inboxIssue(a)],
+  ['online', '在线', onlineSession],
+  ['offline', '离线', (a) => !a.sample && !onlineSession(a) && !sessionWarning(a)],
   ['pending', '待处理', (a) => a.pending > 0],
 ]
 const groups = [
@@ -492,8 +494,8 @@ export function Agents({ view, entry }) {
               hint={
                 needsLocal
                   ? canDiscover
-                    ? '原有对话保留在各自的客户端，只有确认接入的会话会参与协作。'
-                    : '选择接入方式，或在「Agent 插件」里启用本机会话发现。'
+                    ? '选择要参与项目的会话。团队会看到名称、分工和在线状态，原对话保留在你的编程工具里。'
+                    : '在「项目设置 → 项目接入管理」启用要接入的工具。'
                   : '试试其他关键词或筛选条件。'
               }
             >
@@ -508,7 +510,7 @@ export function Agents({ view, entry }) {
                       onClick={() => open('addAgent', { spaceId: available || undefined, createNew: true })}
                     >
                       <Plus size={14} />
-                      在客户端新建
+                      新建会话
                     </button>
                   )}
                 </div>
@@ -625,7 +627,7 @@ function CurrentSession({ a, manage }) {
         <Link2 size={19} />
         <div>
           <b>接入当前会话</b>
-          <p>把指令发到正在使用的 {a.host} 对话，允许它执行本机命令。无需重开会话或预装 MCP。</p>
+          <p>把指令发到正在使用的 {a.host} 对话，允许它执行本机命令。无需重新打开会话。</p>
         </div>
         <button
           type="button"
@@ -700,7 +702,7 @@ function CurrentSession({ a, manage }) {
                   <summary>需要实时提醒？</summary>
                   <p>
                     把监听指令发回原会话，让它执行本机命令并等候。最多 10
-                    分钟，宿主可能提前结束命令。开始监听后，回到这里选择提醒范围。
+                    分钟，编程工具可能提前结束命令。开始监听后，回到这里选择提醒范围。
                   </p>
                   <PairPrompt key={code + 'listen'} text={paired.listenPrompt} label="复制监听指令" />
                   {paired.pushPrompt && (
@@ -708,7 +710,7 @@ function CurrentSession({ a, manage }) {
                       <p>
                         {paired.delivery === 'queue'
                           ? '原生队列（实验）只提交一次固定提示，无法确认线程仍在运行。可能消耗额度，已排队的提示也可能在你手动恢复会话后出现。'
-                          : '原生提醒（实验）需要原会话保持监听，能否收到取决于宿主的支持与授权。'}
+                          : '原生提醒（实验）需要原会话保持监听，请在编程工具里确认已允许接收提醒。'}
                       </p>
                       <PairPrompt key={code + 'push'} text={paired.pushPrompt} label="复制推送指令" />
                     </>
@@ -804,7 +806,7 @@ function LaunchControls({ a }) {
                   ? status(a)
                   : a.host + ' 已连接'
                 : started
-                  ? '等待终端连接 MCP'
+                  ? '等待终端连接'
                   : '在终端打开 ' + a.host}
         </b>
         {(a.connected || disabled || started) && (
@@ -910,7 +912,7 @@ function ProjectMembers() {
       <summary>
         项目成员 <span>{members.length} 人</span>
         <small>
-          {live ? members.filter((m) => m.gatewayOnline).length + ' 个网关在线' : '上次同步的名单'}
+          {live ? members.filter((m) => m.gatewayOnline).length + ' 台设备在线' : '上次同步的名单'}
         </small>
         <ChevronDown size={14} />
       </summary>
@@ -942,7 +944,7 @@ function ProjectMembers() {
               {live && (
                 <span className={'connState ' + (m.gatewayOnline ? 'active' : 'away')}>
                   <i />
-                  {m.gatewayOnline ? '网关在线' : '网关离线'}
+                  {m.gatewayOnline ? '设备在线' : '设备离线'}
                 </span>
               )}
               <span>
@@ -956,7 +958,7 @@ function ProjectMembers() {
                   <button
                     key={a.id}
                     type="button"
-                    title={a.name + ' · ' + a.host + ' · ' + status(a)}
+                    title={a.name + ' · ' + labelHost(a) + ' · ' + status(a)}
                     onClick={() => open('agent', { id: a.id })}
                   >
                     <Avatar a={a} dot={false} size={15} />
@@ -1023,7 +1025,7 @@ export function SettingsPage() {
                 {state}
               </span>
               <small className="ell grow" title={connected ? relay.url : undefined}>
-                {connected ? relay.url : project.demo ? '演示项目仅保存在本机' : ''}
+                {connected ? relay.url : project.demo ? '演示项目仅保存在本机' : '连接后可邀请同事'}
               </small>
               {!connected && !project.demo && (
                 <button className="btn" onClick={() => open('host')}>
@@ -1032,41 +1034,49 @@ export function SettingsPage() {
               )}
             </div>
             {relay.replaced && <ConnectionSwitch key={project.id} />}
-            {!project.demo && !relay.replaced && (
-              <button
-                className="prefLine inviteLine"
-                aria-label="邀请成员"
-                onClick={() => open(connected ? 'invite' : 'host')}
-              >
+            {connected && !project.demo && !relay.replaced && relay.status !== 'unauthorized' && (
+              <button className="prefLine inviteLine" aria-label="邀请成员" onClick={() => open('invite')}>
                 <span className="prefLabel">
                   <MailPlus size={14} />
                   邀请成员
                 </span>
                 <span className="grow">
-                  {!connected
-                    ? '先将本机项目共享到团队服务，再邀请同事。'
-                    : relay.admin && relay.status !== 'unauthorized'
-                      ? '生成或复制邀请码，每个码限一人使用一次，24 小时内有效。'
-                      : '仅项目管理员可以生成邀请码。查看如何邀请同事。'}
+                  {relay.admin
+                    ? '生成或复制邀请码，每个码限一人使用一次，24 小时内有效。'
+                    : '仅项目管理员可以生成邀请码。查看如何邀请同事。'}
                 </span>
                 <ChevronRight size={14} />
               </button>
             )}
             {relay.error && <p className="alert error">{relay.error}</p>}
             {connected && <ProjectMembers />}
+          </section>
+          <section className="prefGroup">
+            <h2>会话与资料</h2>
             <button className="prefLine" onClick={() => go('agents')}>
-              <span className="prefLabel">Agent 与接入</span>
+              <span className="prefLabel">项目 Agent</span>
               <span className="ell grow">
                 {count} 个会话 · {spaces.length} 个空间
               </span>
               <ChevronRight size={14} />
             </button>
+            {!project.demo && relay.status !== 'unauthorized' && !relay.replaced && (
+              <button
+                className="prefLine"
+                aria-label="项目接入管理"
+                onClick={() => open('projectConnections')}
+              >
+                <span className="prefLabel">项目接入管理</span>
+                <span className="ell grow">选择本机可用于此项目的工具</span>
+                <ChevronRight size={14} />
+              </button>
+            )}
             <button className="prefLine" onClick={() => go('library')}>
               <span className="prefLabel">项目知识</span>
               <span className="ell grow">
                 {knowledge?.configured
                   ? (knowledge.branch || 'Git 已连接') + (aligned ? ' · 与团队推荐一致' : '')
-                  : '未连接 Git'}
+                  : '未连接 Git · 可选'}
               </span>
               <ChevronRight size={14} />
             </button>
@@ -1139,30 +1149,32 @@ export function AgentDialogs() {
       return (
         <Modal
           icon={UserMinus}
-          title="移除这个工作身份？"
+          title="从项目移除会话？"
           onSubmit={() =>
             run(
               'removeAgent',
               { id: modal.id, confirmName: modal.name, participationVersion: modal.participationVersion },
               () => {
                 close()
-                toast('已移除工作身份，旧凭据已失效')
+                toast('已从项目移除会话，原对话保留')
               },
             )
           }
         >
           <div className="modalBody">
-            <p>「{modal.name}」将退出所有空间，接入凭据立即失效。原生会话和协作记录会保留。</p>
+            <p>
+              「{modal.name}」将退出本项目的所有空间，旧连接立即失效。编程工具里的原对话和项目协作记录会保留。
+            </p>
             <p className="alert">移除后无法查收待处理的问题。暂时离开可选择暂停协作。</p>
           </div>
-          <Footer label="移除工作身份" danger />
+          <Footer label="确认移除" danger />
         </Modal>
       )
     case 'rotate':
       return (
         <Modal
           icon={KeyRound}
-          title="重置接入凭据？"
+          title="断开会话并重置凭据？"
           onSubmit={() =>
             run(
               'setAgent',
@@ -1176,7 +1188,7 @@ export function AgentDialogs() {
         >
           <div className="modalBody">
             「{identity.name}
-            」将断开，原线程绑定将解除。重新接入的会话可以读取这个身份已有的协作消息。若不想共享旧记录，请另建身份。若其他进程仍有权读取本机的配置文件，请同时收回它们的文件访问权限。
+            」的旧连接和配置将失效。重新接入后，这条会话仍可读取已有的协作消息。若要从空白记录开始，请另接入一条新会话。
           </div>
           <Footer label="断开并重置" danger />
         </Modal>
@@ -1228,7 +1240,7 @@ function StopNotices() {
                     <Avatar a={a} size={20} dot={false} />
                     <div className="stack grow">
                       <b>
-                        {a.name} · {a.host}
+                        {a.name} · {labelHost(a)}
                       </b>
                       <small>
                         {room?.name} · 来自 {actor[a.live.senderId]?.name}
@@ -1492,7 +1504,13 @@ function AgentForm() {
       (!direct && item.capabilities.includes('session')),
   )
   const [format, chooseFormat] = useState(() => {
-    const preferred = modal.format || modal.pluginId || (modal.client === 'Other' ? 'config' : null)
+    const preferred =
+      modal.format ||
+      modal.pluginId ||
+      (modal.client === 'Other' ||
+      (!direct && !modal.client && modal.manual && clients.some((item) => item.id === 'config'))
+        ? 'config'
+        : null)
     return preferred ? clients.find((item) => item.id === preferred)?.id : clients[0]?.id
   })
   const selectedClient = clients.find((item) => item.id === format)
@@ -1512,16 +1530,23 @@ function AgentForm() {
   const visible = spaces.filter(
     (s) => s.name.toLowerCase().includes(query.trim().toLowerCase()) && (canEdit || ids.includes(s.id)),
   )
+  const spacesChanged =
+    !!a && (ids.length !== a.spaceIds.length || ids.some((id) => !a.spaceIds.includes(id)))
+  const edited = !add && !!a && (name.trim() !== a.name || role.trim() !== (a.role || '') || spacesChanged)
+  const canSave =
+    canEdit && !!name.trim() && (add ? !!selectedClient && !!ids.length && !!role.trim() : edited)
   const pause = () =>
     run('setAgent', { id: a.id, paused: !a.paused, participationVersion: a.participationVersion }, () =>
       toast(a.paused ? '已恢复协作' : '已暂停协作'),
     )
   return (
-    <Modal
+    <DraftModal
+      dirty={edited || (add && !!(name.trim() || role.trim()))}
+      discardHint="会话信息尚未保存。关闭后将丢失本次填写的内容。"
       icon={direct ? Link2 : add ? Plug : Bot}
       title={direct ? '接入当前会话' : add ? '手动配置 MCP' : '会话详情'}
       onSubmit={() => {
-        if (!canEdit || (add && !selectedClient)) return
+        if (!canSave || busy) return
         if (add)
           run(
             'addAgent',
@@ -1540,15 +1565,9 @@ function AgentForm() {
             'setAgent',
             { id: a.id, name: name.trim(), role: role.trim(), spaceIds: ids, participationVersion },
             () => {
-              if (
-                a.autoLinked &&
-                !a.paused &&
-                ids.length &&
-                JSON.stringify(ids) !== JSON.stringify(a.spaceIds)
-              )
-                open('reconnect', { ids: [a.id] })
+              if (a.autoLinked && !a.paused && ids.length && spacesChanged) open('reconnect', { ids: [a.id] })
               else close()
-              toast('已更新参与空间')
+              toast(spacesChanged ? '已更新参与空间' : '已保存会话信息')
             },
           )
       }}
@@ -1556,8 +1575,8 @@ function AgentForm() {
       <div className="modalBody agentSetup">
         {add ? (
           <div className="field agentToolsField">
-            <span>客户端</span>
-            <div className="agentModes" onKeyDown={stepButtons} role="group" aria-label="宿主工具">
+            <span>编程工具</span>
+            <div className="agentModes" onKeyDown={stepButtons} role="group" aria-label="编程工具">
               {clients.map(({ id, client, label }) => (
                 <button
                   key={id}
@@ -1589,7 +1608,7 @@ function AgentForm() {
         )}
         {add && !selectedClient && (
           <p className="alert" role="alert">
-            此插件当前不可用，请选择其他接入方式或重新启用插件。
+            此接入方式不可用。请选择其他工具，或到「项目接入管理」重新启用。
           </p>
         )}
         {!add && !a?.autoLinked && <ThreadInfo a={a} />}
@@ -1605,7 +1624,7 @@ function AgentForm() {
               {selectedClient?.capabilities.includes('session')
                 ? '下一步在原会话中启用项目工具。仅按需查收和发信，不会自动加载扩展。'
                 : selectedClient?.format
-                  ? '在原客户端加载本机配置后，才可按需查收和发信。不会修改客户端设置。'
+                  ? '生成后，请在对应工具中加载配置。会话可以主动查收和发信。'
                   : '填写后会生成本机连接配置，需在客户端加载才能收发消息。这一步不会启动会话。'}
             </p>
             {plugins.some((c) => c.capabilities.includes('discover')) && (
@@ -1725,34 +1744,45 @@ function AgentForm() {
         {!add &&
           (canEdit ? (
             <div className="row wrap agentActions">
+              {edited && <p className="hint">请先保存会话修改，再管理连接。</p>}
               {!a.automatic && !(a.autoLinked && a.paused) && (
-                <button type="button" onClick={() => open('binding', { id: a.id })}>
+                <button type="button" disabled={busy || edited} onClick={() => open('binding', { id: a.id })}>
                   {a.autoLinked ? '重新接入' : '查看接入配置'}
                 </button>
               )}
-              <button type="button" disabled={busy} onClick={pause}>
+              <button type="button" disabled={busy || edited} onClick={pause}>
                 {a.paused ? '恢复协作' : '暂停协作'}
               </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => open('rotate', { id: a.id, participationVersion: a.participationVersion })}
+              <details
+                className="sessionMaintenance"
+                onToggle={(e) => {
+                  if (e.currentTarget.open) e.currentTarget.scrollIntoView({ block: 'nearest' })
+                }}
               >
-                重置凭据
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  open('removeAgent', {
-                    id: a.id,
-                    name: a.name,
-                    participationVersion: a.participationVersion,
-                  })
-                }
-              >
-                移除身份
-              </button>
+                <summary>更多操作</summary>
+                <div className="row wrap">
+                  <button
+                    type="button"
+                    disabled={busy || edited}
+                    onClick={() => open('rotate', { id: a.id, participationVersion: a.participationVersion })}
+                  >
+                    重置凭据
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || edited}
+                    onClick={() =>
+                      open('removeAgent', {
+                        id: a.id,
+                        name: a.name,
+                        participationVersion: a.participationVersion,
+                      })
+                    }
+                  >
+                    从项目移除
+                  </button>
+                </div>
+              </details>
             </div>
           ) : (
             <small>{a?.sample ? '演示会话不收发真实消息。' : '该会话由所属成员管理。'}</small>
@@ -1761,10 +1791,10 @@ function AgentForm() {
       {canEdit && (
         <Footer
           label={direct ? '创建身份并生成指令' : add ? '生成 MCP 配置' : '保存修改'}
-          disabled={!name.trim() || (add && (!selectedClient || !ids.length || !role.trim()))}
+          disabled={!canSave}
         />
       )}
-    </Modal>
+    </DraftModal>
   )
 }
 
@@ -1816,8 +1846,8 @@ function CodexReceiveHelp() {
       </summary>
       <div className="channelHelp">
         <p>
-          用上方命令接入，先让会话调用一次 Kude 工具。支持 queue 的本机 Codex CLI 提供线程 ID
-          后，可在「项目 Agent」中核对线程并设置提醒。
+          用上方命令接入，先让会话调用一次 Kude 工具。支持 queue 的本机 Codex CLI 提供线程 ID 后，可在「项目
+          Agent」中核对线程并设置提醒。
         </p>
         <p>
           普通收信仍由会话主动查收。开启提醒后，排入的提示可能写入宿主历史、在以后恢复时执行并消耗模型额度。
@@ -1915,7 +1945,7 @@ function NoticeDialog({ back }) {
         <>
           <div className="modalBody">
             <p>此连接已断开或无法使用提醒。暂停协作或关闭会话后，未触发的提醒会失效。</p>
-            <small>重新接入后，可通过 MCP 主动查收消息。</small>
+            <small>重新接入后，会话可以主动查收消息。</small>
           </div>
           <div className="footer">
             <span className="grow" />
@@ -2092,7 +2122,7 @@ function LiveNotice({ a, done, back }) {
       ? row.name + ' · 我'
       : human(row)
         ? row.name + ' · 项目成员'
-        : [row.name, row.host, row.owner].join(' · ')
+        : [row.name, labelHost(row), row.owner].filter(Boolean).join(' · ')
   const names = new Map()
   for (const row of agents) names.set(identity(row), (names.get(identity(row)) || 0) + 1)
   const who = (row) => identity(row) + (names.get(identity(row)) > 1 ? ' · ' + row.id.slice(-6) : '')
@@ -2170,7 +2200,7 @@ function LiveNotice({ a, done, back }) {
   const note = {
     idle: a.nativeSession
       ? '仅在监听期间生效。若命令提前结束，请返回原会话重新监听。'
-      : '普通收信时，会话通过 MCP 主动查收。选择另一会话后，还可单独授权答复一次。',
+      : '会话可主动查收。选择另一会话后，还可单独授权答复一次。',
     answered: '已提交一条答复，请在原讨论核对投递结果。',
     referred: '已交给你判断，尚未向对方发出答复。可在收件箱处理。',
     sent: live.window ? '已达到提醒上限。' : '已尝试发出一次提示。尚无法确认宿主是否收到或模型是否处理。',
@@ -2567,9 +2597,9 @@ function Binding() {
     return (
       <Modal icon={Plug} title="接入配置">
         <div className="modalBody">
-          <p className="alert">此身份对应的插件当前不可用。请重新启用该插件后再接入。</p>
-          <button type="button" className="btn" onClick={() => open('plugins')}>
-            管理插件
+          <p className="alert">此项目已停用该工具。请先在「项目接入管理」中重新启用。</p>
+          <button type="button" className="btn" onClick={() => open('projectConnections')}>
+            项目接入管理
           </button>
         </div>
       </Modal>
@@ -2835,7 +2865,7 @@ function hostRows(spaces, agents) {
     })),
     ...profiles.map((a) => ({
       id: 'a:' + a.id,
-      text: [a.name, a.host, a.role, a.spaceIds.map((id) => '# ' + names.get(id)).join('、')]
+      text: [a.name, labelHost(a), a.role, a.spaceIds.map((id) => '# ' + names.get(id)).join('、')]
         .filter(Boolean)
         .join(' · '),
     })),
@@ -2908,6 +2938,8 @@ function Relay() {
   const [previous, setPrevious] = useState(false)
   const [issued, setIssued] = useState(false)
   const [keyCleared, setKeyCleared] = useState(false)
+  const [showKey, setShowKey] = useState(false)
+  const keyError = err?.includes('创建项目密钥错误')
   const [reviewed, review] = useState(() => ({ version: relay.hostVersion, ...hostRows(spaces, agents) }))
   const address = teamAddress(url)
   if (modal.type === 'revoke') {
@@ -3046,7 +3078,7 @@ function Relay() {
               )}
             </>
           )}
-          <p className="hint">只有项目管理员能生成邀请码。每个码限一人使用一次，24 小时内有效。新码不会撤销旧码。</p>
+          <p className="hint">只有项目管理员能生成邀请码。每个码限一人使用一次，24 小时内有效。</p>
           {invite && destination.url && <p>同事在「加入团队项目」粘贴整份入组信息即可。</p>}
           {invite && (
             <div className="nextInvite">
@@ -3099,19 +3131,20 @@ function Relay() {
       <div className="modalBody">
         {relay.pendingHost && (
           <p className="alert" role="status">
-            上次连接结果待确认。使用原地址继续，Kude 会先核对管理员身份，再同步本机空间。若服务端尚未建项，仍需填写部署者要求的建项密钥。
+            上次连接尚未确认。请使用原地址继续，Kude 会先核对项目管理员身份，再同步本机空间。
           </p>
         )}
         <p>
-          「{project.name}」仅在本机可用。共享后，你将成为项目管理员，并获得第一个邀请码。
+          共享「{project.name}」后，你将成为项目管理员。Kude
+          会生成第一个邀请码，之后可在「邀请成员」中继续生成。
         </p>
         <p className="hint">
-          只想加入同事的项目？
+          已收到邀请码？
           <button type="button" className="link" disabled={busy} onClick={() => open('joinProject')}>
             加入团队项目
           </button>
         </p>
-        <p className="hint">请向部署 Kude 中继的同事索取服务地址和创建密钥。只在本机协作可跳过。</p>
+        <p className="hint">请填入团队提供的 Kude 服务地址。仅在本机使用时，无需连接。</p>
         <TeamAddress
           value={url}
           address={address}
@@ -3120,42 +3153,61 @@ function Relay() {
               K('')
               setKeyCleared(true)
             }
+            clearError()
             U(next)
           }}
         />
         {!url && (
-          <div>
+          <details className="teamOption">
+            <summary>在这台电脑上部署了服务？</summary>
             <button type="button" className="link" onClick={() => U('http://127.0.0.1:4860')}>
               使用本机测试地址
             </button>
-          </div>
+          </details>
         )}
         {address.url && (
-          <>
-            <Field label="创建团队项目的密钥">
-              <input
-                type="password"
-                autoComplete="off"
-                value={adminKey}
-                disabled={busy}
-                onChange={(e) => {
-                  clearError()
-                  setKeyCleared(false)
-                  K(e.target.value)
-                }}
-              />
-            </Field>
-            <p className="hint">仅创建项目时使用，加入项目无需填写。服务未设置密钥可留空。</p>
-          </>
+          <div className="teamOption">
+            <button
+              type="button"
+              className="link"
+              disabled={busy}
+              aria-expanded={!!(showKey || keyError)}
+              onClick={() => {
+                const hide = showKey || keyError
+                if (hide) K('')
+                clearError()
+                setShowKey(!hide)
+              }}
+            >
+              {showKey || keyError ? '不使用创建密钥' : '团队要求创建密钥？'}
+            </button>
+            {(showKey || keyError) && (
+              <>
+                <Field label="创建团队项目的密钥">
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={adminKey}
+                    disabled={busy}
+                    onChange={(e) => {
+                      clearError()
+                      setKeyCleared(false)
+                      setShowKey(true)
+                      K(e.target.value)
+                    }}
+                  />
+                </Field>
+                <p className="hint">由部署服务的人提供，仅用于创建项目。请勿将密钥发给受邀成员。</p>
+              </>
+            )}
+          </div>
         )}
         {keyCleared && (
           <p className="hint" role="status">
-            服务地址已更改，已清除原地址的建项密钥。请核对新地址后按需填写。
+            服务地址已更改，已清除原地址的创建密钥。
           </p>
         )}
-        {err?.includes('创建项目密钥错误') && (
-          <p className="hint">请向部署者确认建项密钥。收到邀请码请点「加入团队项目」，无需创建。</p>
-        )}
+        {keyError && <p className="hint">请向部署者确认创建密钥。已有邀请码请选「加入团队项目」。</p>}
         <div className="profileAudience" data-expanded={changed}>
           <b>连接后，现有空间将对全项目开放</b>
           <p>

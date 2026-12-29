@@ -1,3 +1,4 @@
+import { hostLabel } from './hostConfigs.mjs'
 import React, { useState } from 'react'
 import { Users, Search } from 'lucide-react'
 import { Avatar, Modal, human, status, useApp, useQuery } from './kit'
@@ -28,7 +29,7 @@ export function useAudience(spaceId, rootId) {
 }
 
 export function AudienceDialog() {
-  const { actor, modal, spaces, close, session, relay } = useApp()
+  const { actor, modal, spaces, close, session, relay, allPlugins } = useApp()
   const { spaceId, rootId, draftId } = modal
   const space = spaces.find((s) => s.id === spaceId)
   const { key, ids, loading, error, refresh } = useAudience(spaceId, rootId)
@@ -67,7 +68,7 @@ export function AudienceDialog() {
           a?.name,
           a?.owner,
           a?.role,
-          a?.host,
+          hostLabel(a, allPlugins),
           delivery(id),
           ((a && human(a) && a.memberId) || id).slice(-8),
           label,
@@ -112,7 +113,7 @@ export function AudienceDialog() {
                 ? '仅发给仍在空间内的原讨论参与者，后来加入的身份不会收到。'
                 : ids.length
                   ? '不含你本人。离线或暂停的会话仍在名单内，恢复后可查收。'
-                  : '没有其他收件人。发送后只在本机保存。'}
+                  : '没有其他收件人。可以将草稿作为笔记保存在这台电脑上。'}
             </p>
             {stale && <p className="alert">中继未连接，显示本机上次同步的名单。</p>}
             {waiting > 0 && (
@@ -156,7 +157,7 @@ export function AudienceDialog() {
                               <small className="ell" title={a?.role}>
                                 {[
                                   a && !human(a) && a.owner,
-                                  a && !human(a) && a.host,
+                                  hostLabel(a, allPlugins),
                                   a?.role,
                                   a && human(a) && a.memberId
                                     ? a.tag
@@ -194,7 +195,7 @@ export function AudienceDialog() {
             </button>
           ) : (
             <button type="button" className="btn primary" onClick={accept}>
-              {!ids.length ? '改为本机记录' : rootId ? '确认回复范围' : '改为当前空间草稿'}
+              {!ids.length ? '改为笔记草稿' : rootId ? '确认回复范围' : '改为当前空间草稿'}
             </button>
           ))}
       </div>

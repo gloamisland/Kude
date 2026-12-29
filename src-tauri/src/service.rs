@@ -1,10 +1,7 @@
-use crate::{native, vault, Paths};
+use crate::{native, Paths};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
-    io::{BufRead, BufReader, Write},
-    os::windows::process::CommandExt,
-    process::{Child, ChildStdin, Command, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc, Arc, Mutex,
@@ -18,30 +15,15 @@ pub const IN_USE: &str = "另一个 Kude 实例或网关正在使用这个目录
 pub type Reply = Result<Value, String>;
 type Sender = mpsc::Sender<Reply>;
 pub struct Service {
-    child: Mutex<Child>,
+    engine: Mutex<Option<thread::JoinHandle<()>>>,
     listener: Mutex<Option<(tokio::task::JoinHandle<()>, crate::gateway::Profile)>>,
     requests: Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Reply>>>,
-    writer: Mutex<ChildStdin>,
+    writer: mpsc::Sender<Value>,
     pending: Mutex<HashMap<u64, Sender>>,
     serial: AtomicU64,
     revisions: tokio::sync::watch::Sender<u64>,
     pub stopping: AtomicBool,
     pub paths: Paths,
-}
-pub fn command(paths: &Paths, file: &str) -> Command {
-    let mut cmd = Command::new(&paths.node);
-    cmd.current_dir(&paths.app)
-        .arg(paths.app.join("gateway").join(file))
-        .env("TANDEM_HOME", &paths.home)
-        .env("TANDEM_LEGACY_PROFILE", &paths.legacy)
-        .env_remove("NODE_OPTIONS")
-        .env_remove("NODE_PATH")
-        .env_remove("NODE_USE_ENV_PROXY")
-        .env_remove("TANDEM_NODE")
-        .env_remove("ELECTRON_RUN_AS_NODE")
-        .env_remove("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
-        .creation_flags(0x08000000);
-    cmd
 }
 impl Service {
     pub fn start(paths: Paths, handle: AppHandle) -> Result<(Arc<Self>, Value), String> {
@@ -49,26 +31,31 @@ impl Service {
     }
     fn launch(paths: Paths, handle: Option<AppHandle>) -> Result<(Arc<Self>, Value), String> {
         let gateway = crate::gateway::Gateway::bind(&paths.home)?;
-        let mut child = command(&paths, "tauri-service.mjs")
-            .arg("--private-worker")
-            .arg(gateway.port().to_string())
-            .arg(gateway.instance.to_string())
-            .env(
-                "KUDE_MCP_BINARY",
-                std::env::current_exe().map_err(|e| e.to_string())?,
-            )
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| "无法启动本地网关，请完整解压客户端。")?;
-        let input = child.stdin.take().unwrap();
-        let output = child.stdout.take().unwrap();
+        let (writer, requests) = mpsc::channel();
+        let (events, output) = mpsc::channel();
+        let engine_paths = paths.clone();
+        let app = handle.clone();
+        let port = gateway.port();
+        let instance = gateway.instance.to_string();
+        let engine = thread::Builder::new()
+            .name("kude-gateway".into())
+            .stack_size(12 * 1024 * 1024)
+            .spawn(move || {
+                if let Err(error) =
+                    crate::engine::run(engine_paths, app, port, instance, requests, events.clone())
+                {
+                    if cfg!(test) {
+                        eprintln!("gateway startup: {error}")
+                    }
+                    let _ = events.send(json!({"event":"error","message":"无法启动本地网关。"}));
+                }
+            })
+            .map_err(|_| "无法启动本地网关")?;
         let svc = Arc::new(Self {
-            child: Mutex::new(child),
+            engine: Mutex::new(Some(engine)),
             requests: Mutex::new(HashMap::new()),
             listener: Mutex::new(None),
-            writer: Mutex::new(input),
+            writer,
             pending: Mutex::new(HashMap::new()),
             serial: AtomicU64::new(1),
             revisions: tokio::sync::watch::channel(0).0,
@@ -80,10 +67,7 @@ impl Service {
         thread::spawn(move || {
             let mut sockets = crate::relay_socket::Sockets::default();
             let mut started = false;
-            for line in BufReader::new(output).lines().map_while(Result::ok) {
-                let Ok(mut message) = serde_json::from_str::<Value>(&line) else {
-                    continue;
-                };
+            for mut message in output {
                 match message["event"].as_str() {
                     Some("relaySocket") => {
                         sockets.handle(&reader, &message);
@@ -114,42 +98,7 @@ impl Service {
                 let Some(id) = message["id"].as_u64() else {
                     continue;
                 };
-                if message["method"].is_string() {
-                    let handler = reader.clone();
-                    let app = handle.clone();
-                    thread::spawn(move || {
-                        let p = &message["params"];
-                        let value = || p["value"].as_str().ok_or("无效的凭据请求".to_string());
-                        let reply = match message["method"].as_str().unwrap_or_default() {
-                            "enrollment" => crate::enrollment::prepare(
-                                &handler.paths.home,
-                                &handler.paths.legacy,
-                                p,
-                            ),
-                            "relayHttp" => {
-                                Ok(tauri::async_runtime::block_on(crate::relay_http::post(p)))
-                            }
-                            "registeredHost" => crate::registry::dispatch(p),
-                            "discoverHost" => crate::agent::discover(p),
-                            "initializeStore" => crate::store::initialize(&handler.paths.home),
-                            "createLocal" => crate::store::create(&handler.paths.home, p),
-                            "readMessages" => crate::messages::read(&handler.paths.home, p),
-                            "seal" => value().and_then(vault::seal).map(Value::String),
-                            "open" => value()
-                                .and_then(|v| vault::open(v, &handler.paths.legacy))
-                                .map(Value::String),
-                            method => app
-                                .as_ref()
-                                .ok_or_else(|| "窗口不可用".to_string())
-                                .and_then(|app| native::handle(app, method, p)),
-                        };
-                        let response = match reply {
-                            Ok(v) => json!({"id":id,"result":v}),
-                            Err(e) => json!({"id":id,"error":e}),
-                        };
-                        let _ = handler.send(&response);
-                    });
-                } else if let Some(waiter) = reader.requests.lock().unwrap().remove(&id) {
+                if let Some(waiter) = reader.requests.lock().unwrap().remove(&id) {
                     let _ = waiter.send(match message["error"].as_str() {
                         Some(error) => Err(error.into()),
                         None => Ok(message["result"].take()),
@@ -233,11 +182,8 @@ impl Service {
         rx.await.map_err(|_| "本机网关已关闭".to_string())?
     }
     pub(crate) fn send(&self, data: &Value) -> Result<(), String> {
-        let mut bytes = serde_json::to_vec(data).map_err(|_| "消息格式错误")?;
-        bytes.push(b'\n');
-        let mut out = self.writer.lock().unwrap();
-        out.write_all(&bytes)
-            .and_then(|_| out.flush())
+        self.writer
+            .send(data.clone())
             .map_err(|_| "本地网关不可用".into())
     }
     pub fn call(&self, method: &str, params: Value) -> Reply {
@@ -264,34 +210,35 @@ impl Service {
         };
         if !error.is_empty()
             && self
-                .child
+                .engine
                 .lock()
                 .unwrap()
-                .try_wait()
-                .ok()
-                .flatten()
-                .is_none()
+                .as_ref()
+                .is_some_and(|t| !t.is_finished())
         {
             self.stopping.store(false, Ordering::SeqCst);
             return Err(error);
         }
-        let _ = self.child.lock().unwrap().wait();
+        self.abort_startup();
         self.release_gateway();
         Ok(())
     }
     fn abort_startup(&self) {
         self.stopping.store(true, Ordering::SeqCst);
-        if let Ok(mut child) = self.child.lock() {
-            let _ = child.kill();
-            let _ = child.wait();
+        let _ = self.writer.send(Value::Null);
+        if let Some(t) = self.engine.lock().unwrap().take() {
+            let _ = t.join();
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
+    use std::{
+        io::{BufRead, BufReader},
+        process::{Child, Command, Stdio},
+    };
     async fn post(url: &str, token: &str, body: Value) -> (u16, Value) {
         let response = reqwest::Client::builder()
             .no_proxy()
@@ -342,6 +289,17 @@ mod tests {
         let relay=Command::new("node").current_dir(&app)
             .args(["--input-type=module","-e",r#"
                 import {createRelay} from './relay/server.mjs'
+                import {ServerResponse} from 'node:http'
+                // Drop the first successful acknowledgment at each irreversible step.
+                const lost=new Set(['/v1/projects','/v1/join'])
+                const end=ServerResponse.prototype.end
+                ServerResponse.prototype.end=function(...args){
+                    if (this.statusCode===201 && lost.delete(this.req.url)){
+                        this.destroy()
+                        return this
+                    }
+                    return end.apply(this,args)
+                }
                 const relay=await createRelay({host:'127.0.0.1',port:0,dbPath:':memory:',adminKey:'fixture'})
                 console.log(JSON.stringify([relay.url,process.execPath]))
                 process.stdin.resume().on('end',()=>process.exit())
@@ -355,7 +313,7 @@ mod tests {
         BufReader::new(f.relay.stdout.take().unwrap())
             .read_line(&mut line)
             .unwrap();
-        let (addr, node): (String, String) = serde_json::from_str(&line).unwrap();
+        let (addr, _node): (String, String) = serde_json::from_str(&line).unwrap();
         let mut launch = |sub: &str| {
             let home = f.dir.join(sub);
             std::fs::create_dir(&home).unwrap();
@@ -364,7 +322,6 @@ mod tests {
                 root: app.clone(),
                 home: home.clone(),
                 legacy: home,
-                node: node.clone().into(),
             };
             let (svc, ready) = Service::launch(paths, None).unwrap();
             f.services.push(svc);
@@ -390,6 +347,15 @@ mod tests {
             )
             .await;
             let id = &p["id"];
+            let local = api(&a, &ta, "state", json!({"projectId":id})).await;
+            let original = &local["spaces"][0]["id"];
+            api(
+                &a,
+                &ta,
+                "setRefs",
+                json!({"projectId":id,"spaceId":original,"refs":["private.md"],"shared":false}),
+            )
+            .await;
             let invalid = post(
                 &a,
                 &ta,
@@ -407,14 +373,19 @@ mod tests {
             let next = api(&a, &ta, "invite", json!({"projectId":id})).await;
             assert!(first["invite"].is_string() && next["invite"].is_string());
             assert_ne!(first["invite"], next["invite"]);
-            let joined = api(
+            let input = json!({"url":addr,"owner":"B","invite":first["invite"],"requestKey":"join-replay-00001"});
+            let joined = api(&b, &tb, "joinProject", input.clone()).await;
+            assert_eq!(joined["id"], *id);
+            assert_eq!(
+                api(&b, &tb, "joinProject", input).await,
+                json!({"id":id,"replayed":true})
+            );
+            let duplicate = post(
                 &b,
                 &tb,
-                "joinProject",
-                json!({"url":addr,"owner":"B","invite":first["invite"]}),
-            )
-            .await;
-            assert_eq!(joined["id"], *id);
+                json!({"action":"joinProject","data":{"url":addr,"owner":"B","invite":next["invite"]}}),
+            ).await;
+            assert_eq!(duplicate.0, 400);
             let denied = post(&b, &tb, json!({"action":"invite","data":{"projectId":id}})).await;
             assert_eq!(denied.0, 400);
             let spent = crate::relay_http::post(
@@ -440,6 +411,43 @@ mod tests {
             }
             let bs = until(&b, &tb, id, |s| s["relay"]["status"] == "online").await;
             let space = &bs["spaces"][0]["id"];
+            assert_eq!(bs["spaces"][0]["refs"], json!([]));
+            let admin = until(&a, &ta, id, |s| {
+                s["relay"]["members"]
+                    .as_array()
+                    .is_some_and(|r| r.len() == 2)
+            })
+            .await;
+            assert_eq!(admin["spaces"][0]["refs"], json!(["private.md"]));
+            let shared = api(
+                &a,
+                &ta,
+                "createSpace",
+                json!({"projectId":id,"name":"Review","memberIds":[bs["relay"]["memberId"]]}),
+            )
+            .await;
+            api(
+                &a, &ta, "setRefs",
+                json!({"projectId":id,"spaceId":shared["id"],"refs":["shared.md"],"shared":true,"expectedRefs":[]}),
+            ).await;
+            until(&b, &tb, id, |s| {
+                s["spaces"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|row| row["id"] == shared["id"] && row["refs"] == json!(["shared.md"]))
+            })
+            .await;
+            let unread = |s: &Value| {
+                s["spaces"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|row| row["id"] == *space)
+                    .unwrap()["unread"]
+                    .as_u64()
+                    .unwrap()
+            };
             let agent = api(
                 &b,
                 &tb,
@@ -456,19 +464,103 @@ mod tests {
                     .any(|row| row["id"] == *target)
             })
             .await;
+            let before = api(&b, &tb, "state", json!({"projectId":id})).await;
+            assert_eq!(unread(&before), 0);
             let sent = api(
                 &a,
                 &ta,
                 "send",
-                json!({"projectId":id,"kind":"ask","spaceId":space,"to":target,"body":"检查 📨"}),
+                json!({"projectId":id,"kind":"ask","spaceId":space,"to":target,"body":"检查 📨","fileName":"notes.md","fileText":"文档 📝"}),
             )
             .await;
             until(&b, &tb, id, |s| {
+                unread(s) == 1
+                    && s["messages"].as_array().unwrap().iter().any(|m| {
+                        m["id"] == sent["id"]
+                            && m["body"] == "检查 📨"
+                            && m["attachment"]["name"] == "notes.md"
+                    })
+            })
+            .await;
+            until(&a, &ta, id, |s| {
                 s["messages"]
                     .as_array()
                     .unwrap()
                     .iter()
-                    .any(|m| m["id"] == sent["id"] && m["body"] == "检查 📨")
+                    .any(|m| m["id"] == sent["id"] && m["status"] == "delivered")
+            })
+            .await;
+            // A stopped device keeps its address. Reopening the same profile
+            // must restore the original credentials and drain the queued ask.
+            let prior = f.services.pop().unwrap();
+            let paths = prior.paths.clone();
+            tokio::task::spawn_blocking(move || prior.stop(false))
+                .await
+                .unwrap()
+                .unwrap();
+            until(&a, &ta, id, |s| {
+                s["agents"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["id"] == *target && m["gatewayOnline"] == false)
+            })
+            .await;
+            let stopped = api(
+                &a,
+                &ta,
+                "send",
+                json!({"projectId":id,"kind":"ask","spaceId":space,"to":target,"body":"cancel offline"}),
+            )
+            .await;
+            let cancelled = api(
+                &a,
+                &ta,
+                "cancelDelivery",
+                json!({"projectId":id,"id":stopped["id"],"target":target}),
+            )
+            .await;
+            assert_eq!(cancelled["summary"]["cancelled"], 1);
+            let queued = api(
+                &a,
+                &ta,
+                "send",
+                json!({"projectId":id,"kind":"ask","spaceId":space,"to":target,"body":"offline"}),
+            )
+            .await;
+            let (next, ready) = tokio::task::spawn_blocking(move || Service::launch(paths, None))
+                .await
+                .unwrap()
+                .unwrap();
+            f.services.push(next);
+            let b = format!("{}/api", ready["origin"].as_str().unwrap());
+            let tb = ready["url"]
+                .as_str()
+                .unwrap()
+                .split_once("#session=")
+                .unwrap()
+                .1
+                .to_owned();
+            let after = until(&b, &tb, id, |s| {
+                s["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["id"] == queued["id"])
+            })
+            .await;
+            assert_eq!(after["relay"]["memberId"], bs["relay"]["memberId"]);
+            assert!(after["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|m| m["id"] != stopped["id"]));
+            until(&a, &ta, id, |s| {
+                s["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["id"] == queued["id"] && m["status"] == "delivered")
             })
             .await;
             api(
@@ -489,20 +581,11 @@ mod tests {
             .to_owned();
         let home = std::env::temp_dir().join(format!("kude-native-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&home).unwrap();
-        let node = String::from_utf8(
-            Command::new("node")
-                .args(["-p", "process.execPath"])
-                .output()
-                .unwrap()
-                .stdout,
-        )
-        .unwrap();
         let paths = Paths {
             app: app.clone(),
             root: app,
             home: home.clone(),
             legacy: home.clone(),
-            node: node.trim().into(),
         };
         let endpoint = home.join("endpoint.json");
         std::fs::write(&endpoint, b"{}").unwrap();
@@ -598,6 +681,21 @@ mod tests {
             .unwrap();
             assert!(changed["revision"].as_u64().unwrap() > old);
             let space = &state["spaces"][0]["id"];
+            for _ in 0..2 {
+                assert_eq!(
+                    api(
+                        &url,
+                        token,
+                        "pinSpace",
+                        json!({"projectId":id,"spaceId":space,"pinned":true})
+                    )
+                    .await["pins"],
+                    json!([space])
+                );
+            }
+            let ui = api(&url, token, "state", json!({"projectId":id})).await;
+            assert_eq!(ui["appearance"]["theme"], "dark");
+            assert_eq!(ui["pins"], json!([space]));
             let a=api(&url,token,"addAgent",json!({"projectId":id,"name":"Tester","host":"Other","pluginId":"config","spaceIds":[space]})).await;
             let agent = &a["id"];
             let binding = api(&url, token, "binding", json!({"projectId":id,"id":agent})).await;
@@ -627,6 +725,39 @@ mod tests {
             .await;
             assert!(q["id"].is_string());
             assert_eq!(rows[0]["id"], q["id"]);
+            let (_, after) = post(
+                &mcp,
+                key,
+                frame(
+                    "call",
+                    json!({"name":"check_inbox","args":{"after":q["id"]}}),
+                ),
+            )
+            .await;
+            assert_eq!(after, json!([]));
+            let (_, attachment) = post(
+                &mcp,
+                key,
+                frame(
+                    "call",
+                    json!({"name":"read_attachment","args":{"spaceId":space,"id":q["id"]}}),
+                ),
+            )
+            .await;
+            assert_eq!(attachment["content"], "核对附件");
+            assert_ne!(
+                post(
+                    &mcp,
+                    key,
+                    frame(
+                        "call",
+                        json!({"name":"read_attachment","args":{"spaceId":"other","id":q["id"]}})
+                    )
+                )
+                .await
+                .0,
+                200
+            );
             let file = api(
                 &url,
                 token,
@@ -666,6 +797,17 @@ mod tests {
             )
             .await;
             assert_eq!(earlier["items"][0]["answerId"], *rid);
+            assert!(earlier["items"][0]["sessionFetchedAt"].is_number());
+            let (_, answered) = post(
+                &mcp,
+                key,
+                frame(
+                    "call",
+                    json!({"name":"check_inbox","args":{"includeRead":true}}),
+                ),
+            )
+            .await;
+            assert_eq!(answered[0]["answerId"], *rid);
             let discussion = api(
                 &url,
                 token,
@@ -675,6 +817,56 @@ mod tests {
             .await;
             assert_eq!(discussion["items"][0]["id"], q["id"]);
             assert_eq!(discussion["items"][1]["body"], "received");
+            let dashboard = api(&url, token, "state", json!({"projectId":id})).await;
+            assert_eq!(
+                dashboard["messages"].as_array().unwrap().last().unwrap()["id"],
+                *rid
+            );
+            assert!(dashboard["answeredItems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["answerId"] == *rid));
+            assert!(!dashboard["openItems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["id"] == q["id"]));
+            assert!(dashboard["spaces"][0]["messageCount"].as_u64().unwrap() >= 2);
+            assert_eq!(
+                dashboard["projects"][0]["unread"],
+                dashboard["spaces"][0]["unread"]
+            );
+            let search = api(
+                &url,
+                token,
+                "searchMessages",
+                json!({"projectId":id,"query":"NoTeS.MD"}),
+            )
+            .await;
+            assert_eq!(search["items"][0]["laterReply"]["id"], *rid);
+            let hits = api(
+                &url,
+                token,
+                "inboxAnswerMatches",
+                json!({"projectId":id,"spaceId":space,"query":"missing RECEIVED"}),
+            )
+            .await;
+            assert_eq!(hits, json!([[rid, [1]]]));
+            let activity = api(&url, token, "activity", json!({"projectId":id,"id":agent})).await;
+            assert!(activity["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["message"] == *rid));
+            let ex = api(
+                &url,
+                token,
+                "exchanges",
+                json!({"projectId":id,"id":agent,"filter":"received","query":"RECEIVED"}),
+            )
+            .await;
+            assert_eq!(ex["items"][0]["answer"]["body"], "received");
             assert_eq!(post(&mcp, key, frame("detach", json!({}))).await.0, 200);
             id.clone()
         });
@@ -692,6 +884,101 @@ mod tests {
                 .1;
             let state = api(&url, token, "state", json!({"projectId":id})).await;
             assert_eq!(state["messages"].as_array().unwrap().len(), 2);
+            // A second project must not inherit the first project's history,
+            // credentials, drivers or access to its spaces.
+            let create = json!({"name":"Second","owner":"Owner","requestKey":"test-request-once"});
+            let second = api(&url, token, "createProject", create.clone()).await;
+            let pid = &second["id"];
+            let replay = api(&url, token, "createProject", create).await;
+            assert_eq!(replay["id"], *pid);
+            assert_eq!(replay["replayed"], true);
+            let empty = api(&url, token, "state", json!({})).await;
+            assert_eq!(empty["project"]["id"], *pid);
+            assert_eq!(empty["messages"], json!([]));
+            assert_eq!(empty["projects"].as_array().unwrap().len(), 2);
+            let sid = &empty["spaces"][0]["id"];
+            let local =
+                json!({"schemaVersion":1,"id":"editor-test","format":"config","label":"Editor"});
+            api(
+                &url,
+                token,
+                "addPlugin",
+                json!({"projectId":pid,"manifest":local}),
+            )
+            .await;
+            let deny = |action: &str, data: Value| json!({"action":action,"data":data});
+            assert_eq!(
+                post(
+                    &url,
+                    token,
+                    deny("addPlugin", json!({"projectId":pid,"manifest":local}))
+                )
+                .await
+                .0,
+                400
+            );
+            let mut add = json!({"projectId":pid,"pluginId":"editor-test","host":"Other","name":"Editor","spaceIds":[state["spaces"][0]["id"]]});
+            assert_eq!(
+                post(&url, token, deny("addAgent", add.clone())).await.0,
+                400
+            );
+            add["spaceIds"] = json!([sid]);
+            let a = api(&url, token, "addAgent", add).await;
+            let agent = &a["id"];
+            let remove = json!({"projectId":pid,"pluginId":"editor-test"});
+            assert_eq!(
+                post(&url, token, deny("removePlugin", remove.clone()))
+                    .await
+                    .0,
+                400
+            );
+            let room = api(
+                &url,
+                token,
+                "createSpace",
+                json!({"projectId":pid,"name":"Review"}),
+            )
+            .await;
+            let room = &room["id"];
+            let current = api(&url, token, "state", json!({"projectId":pid})).await;
+            let row = current["agents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["id"] == *agent)
+                .unwrap();
+            assert!(row.get("key").is_none() && current["project"].get("credentials").is_none());
+            let version = &row["participationVersion"];
+            let link = json!({"projectId":pid,"spaceId":room,"spaceName":"Review","items":[{"id":agent,"version":version}]});
+            api(&url, token, "linkAgents", link.clone()).await;
+            assert_eq!(post(&url, token, deny("linkAgents", link)).await.0, 400);
+            api(
+                &url,
+                token,
+                "setFocusSpace",
+                json!({"projectId":pid,"id":agent,"spaceId":room,"previous":null}),
+            )
+            .await;
+            assert_eq!(post(&url,token,deny("setAgent",json!({"projectId":pid,"id":agent,"participationVersion":version,"rotate":true}))).await.0,400);
+            api(
+                &url,
+                token,
+                "setAgent",
+                json!({"projectId":pid,"id":agent,"paused":true,"rotate":true}),
+            )
+            .await;
+            api(
+                &url,
+                token,
+                "removeAgent",
+                json!({"projectId":pid,"id":agent,"confirmName":"Editor"}),
+            )
+            .await;
+            api(&url, token, "removePlugin", remove).await;
+            api(&url, token, "selectProject", json!({"projectId":id})).await;
+            let back = api(&url, token, "state", json!({})).await;
+            assert_eq!(back["project"]["id"], id);
+            assert_eq!(back["messages"], state["messages"]);
         });
         next.stop(false).unwrap();
         std::fs::remove_dir_all(home).unwrap();

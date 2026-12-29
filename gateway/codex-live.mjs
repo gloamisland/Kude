@@ -10,6 +10,7 @@ const run = promisify(execFile)
 // A separately configured loopback connection is optional. Never start an app
 // server, discover endpoints, load a thread or request any conversation data.
 function isLoaded(address, thread) {
+  if (process.kudeNative) return process.kudeNative('loadedThread', {address, thread})
   return new Promise((resolve) => {
     const socket = new WebSocket(address, { maxPayload: 1024 * 1024, perMessageDeflate: false })
     const timer = setTimeout(() => finish(false), 3000)

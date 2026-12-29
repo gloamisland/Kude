@@ -1,3 +1,5 @@
+import { validDriverIcon } from '../sdk/index.mjs'
+import { packagedById, packagedByLabel } from '../plugins/catalog.mjs'
 import React, { createContext, useContext, useRef, useEffect, useLayoutEffect, useState } from 'react'
 import { holdUpdateForDialog } from './updateGuard.mjs'
 import { angles, stroke, weight } from './brand.mjs'
@@ -5,6 +7,8 @@ import {
   Check,
   Copy,
   FileText,
+  FileX2,
+  Bot,
   FileCode2,
   X,
   Activity,
@@ -190,21 +194,27 @@ export function inboxIssue(a) {
   if (a?.automatic?.checking && a.automatic.status !== 'offline') return '检查中'
   return ''
 }
+export function sessionWarning(a) {
+  return !!(a?.paused || a?.threadConflict || a?.threadPending || inboxIssue(a))
+}
+export function onlineSession(a) {
+  return !!a?.online && !a.sample && !sessionWarning(a) && a.automatic?.status !== 'offline'
+}
 export function status(a) {
   if (a?.sample) return '演示会话'
   if (a?.paused) return '已暂停'
   if (a?.threadConflict) return '线程不符'
   if (a?.threadPending) return '待核对线程'
-  if (a?.online) return '在线'
   const issue = inboxIssue(a)
   if (issue) return issue
+  if (onlineSession(a)) return '在线'
   if (a?.gatewayOnline) return '离线，可收件'
   return '离线'
 }
 export function rosterPresence(agents) {
   if (!agents.length) return '暂无会话'
   const real = agents.filter((a) => !a.sample)
-  const online = real.filter((a) => a.online && !a.paused).length
+  const online = real.filter(onlineSession).length
   const samples = agents.length - real.length
   if (samples && !real.length) return samples + ' 个演示会话'
   return online + '/' + real.length + ' 在线' + (samples ? ' · ' + samples + ' 演示' : '')
@@ -253,7 +263,59 @@ export function Brand() {
     </div>
   )
 }
+function useDriver(id) {
+  const app = useApp()
+  return (
+    app?.driverPackages?.find((p) => p.id === id) ||
+    app?.allPlugins?.find((p) => p.id === id) ||
+    packagedById.get(id)
+  )
+}
+export function HostGlyph({ id, size = 18 }) {
+  const key = React.useId()
+  const installed = useDriver(id)
+  const layers = installed?.icon ?? packagedById.get(id)?.icon
+  if (!validDriverIcon(layers))
+    return <Bot size={size} className="toolGlyph toolFallback" aria-hidden="true" />
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+      className="toolGlyph"
+      data-driver-icon={id}
+      stroke="none"
+    >
+      {layers.map(({ path, fill, evenodd }, i) => {
+        const gradient = Array.isArray(fill)
+        const ref = 'driver-' + key + '-' + i
+        return (
+          <React.Fragment key={i}>
+            {gradient && (
+              <defs>
+                <linearGradient id={ref} x1="12" x2="12" y1="3" y2="21" gradientUnits="userSpaceOnUse">
+                  {fill.map((color, index) => (
+                    <stop key={index} offset={index / (fill.length - 1)} stopColor={color} />
+                  ))}
+                </linearGradient>
+              </defs>
+            )}
+            <path
+              d={path}
+              fillRule={evenodd ? 'evenodd' : 'nonzero'}
+              fill={gradient ? 'url(#' + ref + ')' : fill || 'currentColor'}
+            />
+          </React.Fragment>
+        )
+      })}
+    </svg>
+  )
+}
 export function Avatar({ a, size = 24, dot = true }) {
+  const id = a?.pluginId || packagedByLabel.get(a?.host)?.id
+  const driver = useDriver(id)
   const type = human(a) ? 'user' : 'session'
   const tone = [...String(a?.name || '')].reduce((v, c) => v + c.charCodeAt(0), 0) % 5
   return (
@@ -263,31 +325,135 @@ export function Avatar({ a, size = 24, dot = true }) {
       title={
         (a?.name || '未知成员') +
         ' · ' +
-        (human(a) ? '成员' : a?.host || 'Agent') +
+        (human(a) ? '成员' : a?.host === 'Other' ? driver?.label || 'Agent' : a?.host || 'Agent') +
         (dot || a?.sample ? ' · ' + status(a) : '')
       }
     >
       {type === 'user' ? (
         [...(a.name || a.owner || '我')][0]
       ) : (
-        <svg
-          className="avatarGlyph"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <rect x="2.5" y="4" width="19" height="16" rx="5" />
-          <path d="m7.5 15 2.5-6h2.5L10 15zm5 0L15 9h2.5L15 15z" fill="currentColor" stroke="none" />
-        </svg>
+        <HostGlyph id={id} size={Math.max(12, Math.round(size * 0.84))} />
       )}
-      {dot && !a?.sample && <span className={'light ' + (a?.paused ? 'away' : a?.online ? 'online' : '')} />}
+      {dot && !a?.sample && (
+        <span className={'light ' + (sessionWarning(a) ? 'away' : onlineSession(a) ? 'online' : '')} />
+      )}
     </span>
   )
 }
+// One transient hint for the whole workbench, including dialogs and disabled
+// controls. Keep the accessible name available even when the hint is closed.
+export function useActionHints() {
+  useEffect(() => {
+    const hint = document.createElement('div')
+    hint.className = 'actionHint'
+    hint.id = 'kude-action-hint'
+    hint.setAttribute('role', 'tooltip')
+    const topLayer = typeof hint.showPopover === 'function'
+    if (topLayer) hint.setAttribute('popover', 'manual')
+    let anchor,
+      timer,
+      nativeTitle,
+      described,
+      tabbing = false
+    const observe = new MutationObserver(() => {
+      if (anchor && (!anchor.isConnected || !anchor.getClientRects().length)) hide()
+    })
+    const changes = new MutationObserver(() => hide())
+    function hide() {
+      clearTimeout(timer)
+      observe.disconnect()
+      changes.disconnect()
+      if (anchor && nativeTitle && !anchor.hasAttribute('title')) anchor.title = nativeTitle
+      if (anchor && described && anchor.getAttribute('aria-describedby') === hint.id)
+        anchor.removeAttribute('aria-describedby')
+      nativeTitle = null
+      described = false
+      anchor = null
+      hint.remove()
+    }
+    function show(button) {
+      if (!button.isConnected || !button.getClientRects().length) return hide()
+      if (button.closest('[inert]') || button.matches('[aria-expanded=true]:not([data-tip])')) return hide()
+      const text = button.dataset.tip || button.title || button.getAttribute('aria-label')
+      if (!text) return hide()
+      nativeTitle = button.getAttribute('title')
+      if (nativeTitle) button.removeAttribute('title')
+      described =
+        !!button.dataset.tip &&
+        button.dataset.tip !== button.getAttribute('aria-label') &&
+        !button.hasAttribute('aria-describedby')
+      if (described) button.setAttribute('aria-describedby', hint.id)
+      hint.textContent = text
+      const shortcut = button.getAttribute('aria-keyshortcuts')
+      if (shortcut && !button.disabled && !text.includes(shortcut.replace('Control+', 'Ctrl+'))) {
+        const key = document.createElement('kbd')
+        key.textContent = shortcut.replace('Control+', 'Ctrl+')
+        hint.append(key)
+      }
+      const parent = button.closest('dialog') || document.body
+      parent.append(hint)
+      if (topLayer) hint.showPopover()
+      const r = button.getBoundingClientRect()
+      const w = hint.offsetWidth,
+        h = hint.offsetHeight
+      const left = Math.max(8, Math.min(innerWidth - w - 8, r.left + (r.width - w) / 2))
+      const top = r.top > h + 14 ? r.top - h - 7 : Math.min(innerHeight - h - 8, r.bottom + 7)
+      hint.style.left = Math.round(left) + 'px'
+      hint.style.top = Math.round(top) + 'px'
+      observe.observe(document.body, { childList: true, subtree: true })
+      changes.observe(button, {
+        attributes: true,
+        attributeFilter: ['aria-expanded', 'aria-label', 'data-tip', 'disabled', 'title'],
+      })
+    }
+    function enter(e) {
+      const b = e.target.closest?.('button')
+      if (!b || e.pointerType === 'touch' || e.buttons || b.contains(e.relatedTarget)) return
+      if (e.type === 'focusin' && (!tabbing || !b.matches(':focus-visible'))) return
+      if (!b.dataset.tip && !b.matches('.iconBtn') && (!b.querySelector('svg') || b.textContent.trim()))
+        return
+      if (!b.dataset.tip && !b.title && !b.getAttribute('aria-label')) return
+      hide()
+      anchor = b
+      if (e.type === 'focusin') show(b)
+      else timer = setTimeout(() => show(b), 320)
+    }
+    function leave(e) {
+      if (anchor?.contains(e.target) && !anchor.contains(e.relatedTarget)) hide()
+    }
+    function key(e) {
+      tabbing = e.key === 'Tab'
+      // Hints never own focus. Escape must still dismiss the current popup.
+      if (anchor) hide()
+    }
+    const events = {
+      pointerover: enter,
+      pointerout: leave,
+      focusin: enter,
+      focusout: leave,
+      pointerdown: () => {
+        tabbing = false
+        hide()
+      },
+      click: hide,
+      keydown: key,
+      keyup: () => {
+        tabbing = false
+      },
+      scroll: hide,
+      resize: hide,
+      blur: (e) => {
+        if (e.target === window) hide()
+      },
+    }
+    for (const [name, fn] of Object.entries(events)) window.addEventListener(name, fn, true)
+    return () => {
+      for (const [name, fn] of Object.entries(events)) window.removeEventListener(name, fn, true)
+      hide()
+    }
+  }, [])
+}
+
 export function IconButton({ title, children, className = '', ...props }) {
   return (
     <button type="button" className={'iconBtn ' + className} aria-label={title} title={title} {...props}>
@@ -366,6 +532,59 @@ export function Field({ label, hint, children }) {
     </label>
   )
 }
+// Route the modal and footer's shared close action through this editor only.
+export function DraftModal({ dirty, back, discardHint, ...props }) {
+  const app = useApp()
+  const leave = back || app.close
+  const prompt = useRef(null)
+  function requestClose() {
+    if (app.busy) return
+    if (!dirty) return leave()
+    if (!prompt.current.open) prompt.current.showModal()
+  }
+  return (
+    <>
+      <Store.Provider value={{ ...app, close: requestClose }}>
+        <Modal {...props} />
+      </Store.Provider>
+      {dirty && (
+        <dialog
+          ref={prompt}
+          aria-labelledby="discard-title"
+          aria-describedby="discard-detail"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) prompt.current.close()
+          }}
+        >
+          <div className="modalHead">
+            <h2 id="discard-title" className="row">
+              <span className="dialogIcon" aria-hidden="true">
+                <FileX2 size={16} />
+              </span>
+              放弃这份草稿？
+            </h2>
+          </div>
+          <div className="modalBody" id="discard-detail">
+            {discardHint ||
+              (back
+                ? '关闭后将丢失本次修订，原提议不受影响。'
+                : '尚未生成本地提议。关闭后将丢失本次编辑，原讨论不受影响。')}
+          </div>
+          <div className="footer">
+            <span className="grow" />
+            <button type="button" className="btn" onClick={() => prompt.current.close()}>
+              继续编辑
+            </button>
+            <button type="button" className="btn danger" onClick={leave}>
+              放弃草稿
+            </button>
+          </div>
+        </dialog>
+      )}
+    </>
+  )
+}
+
 export function Footer({ label = '确认', disabled, children, danger = false }) {
   const { close, busy } = useApp()
   return (
@@ -391,8 +610,17 @@ export function Modal({
   className = '',
   icon: Icon,
   blocksUpdate = true,
+  onClose,
 }) {
-  const { close, err, pendingInboxLabel, inboxAccepted, acceptPendingInbox, cancelPendingInbox } = useApp()
+  const {
+    close: closeModal,
+    err,
+    pendingInboxLabel,
+    inboxAccepted,
+    acceptPendingInbox,
+    cancelPendingInbox,
+  } = useApp()
+  const close = onClose || closeModal
   const ref = useRef()
   React.useLayoutEffect(() => (blocksUpdate ? holdUpdateForDialog() : undefined), [blocksUpdate])
   // Close while the dialog is still connected so the host restores the opener's focus.
@@ -409,6 +637,7 @@ export function Modal({
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault()
+        e.stopPropagation()
         close()
       }}
       onClick={(e) => {
@@ -418,6 +647,7 @@ export function Modal({
       <form
         onSubmit={(e) => {
           e.preventDefault()
+          e.stopPropagation()
           if (onSubmit) onSubmit(e)
         }}
       >
@@ -434,7 +664,7 @@ export function Modal({
             <X size={19} />
           </IconButton>
         </div>
-        {err && (
+        {!onClose && err && (
           <p role="alert" className="alert error">
             {err}
           </p>

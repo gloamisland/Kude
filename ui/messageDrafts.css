@@ -73,3 +73,10 @@
 .draftEntry summary svg {
   vertical-align: middle;
 }
+
+.draftEntry .draftContext {
+  overflow-wrap: anywhere;
+}
+.draftEntry .row small {
+  flex-shrink: 0;
+}

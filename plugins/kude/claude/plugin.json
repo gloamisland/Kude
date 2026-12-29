@@ -2,8 +2,17 @@
   "schemaVersion": 1,
   "id": "claude",
   "label": "Claude Code",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "sessionEnv": "CLAUDE_CODE_SESSION_ID",
   "shell": "bash",
-  "hint": "启用 Kude 扩展后，通过 MCP 查收。未加载扩展的会话使用终端命令，可能需要逐次确认。"
+  "hint": "启用 Kude 扩展后，通过 MCP 查收。未加载扩展的会话使用终端命令，可能需要逐次确认。",
+  "transport": "process",
+  "extension": "install",
+  "icon": [
+    {
+      "path": "M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z",
+      "fill": "#D97757",
+      "evenodd": true
+    }
+  ]
 }

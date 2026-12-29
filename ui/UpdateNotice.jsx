@@ -23,6 +23,15 @@ function Installation({ installed }) {
           打开文件夹
         </button>
       </div>
+      <div className="row">
+        <div className="grow">
+          <b>离线文档</b>
+          <p>随当前版本提供，断网也能查看。</p>
+        </div>
+        <button className="btn sm" type="button" data-desktop-action="open-guide">
+          查看文档
+        </button>
+      </div>
       {installed && (
         <div className="row">
           <div className="grow">

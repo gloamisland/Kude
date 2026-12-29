@@ -45,6 +45,7 @@ import {
   Footer,
   IconButton,
   Modal,
+  DraftModal,
   PageHeader,
   usePageSearch,
   stepButtons,
@@ -303,7 +304,14 @@ function Proposals({ proposals, candidates }) {
           <ChevronRight size={15} />
         </button>
       ))}
-      {!queue.length && <div className="kb-blank">没有符合筛选条件的提议</div>}
+      {!queue.length && (
+        <div className="kb-blank kb-not-found">
+          没有符合筛选条件的提议
+          <button className="link" onClick={() => choose('all')}>
+            查看全部提议
+          </button>
+        </div>
+      )}
     </div>
   )
 }
@@ -536,6 +544,17 @@ function Browser({ activity, updated, history }) {
           ) : files.length === 0 ? (
             <div className="kb-blank kb-not-found">
               {q ? '未找到匹配文件' : focus ? '此空间尚未关联资料' : '没有可用文件'}
+              {q && (
+                <button
+                  className="link"
+                  onClick={() => {
+                    search('')
+                    input.current?.focus()
+                  }}
+                >
+                  清除关键词
+                </button>
+              )}
               {focus && (
                 <button className="link" onClick={() => choose('')}>
                   在全部文件中查找
@@ -653,6 +672,7 @@ function ReferenceStatus({ item }) {
 function ReferenceReport({ references }) {
   const { open, spaces, relay } = useApp()
   const [expand, setExpand] = useState(null)
+  const [onlyAttention, filterRefs] = useState(false)
   const { data, loading, error } = references
   if (loading || (!data && !error)) return null
   if (error) return <p className="alert error">关联资料检查失败 · {error}</p>
@@ -661,6 +681,7 @@ function ReferenceReport({ references }) {
   const ordered = [...refs].sort((a, b) => rank(a) - rank(b))
   const issues = refs.filter((r) => rank(r) === 0).length
   const changed = refs.filter((r) => rank(r) === 1).length
+  const optional = !!(issues + changed) && issues + changed < refs.length
   const expanded = expand ?? !!(issues || changed || truncated)
   const owners = new Map()
   for (const space of spaces) {
@@ -678,7 +699,7 @@ function ReferenceReport({ references }) {
         onClick={() => setExpand(!expanded)}
       >
         <Hash size={15} /> 空间关联资料
-        <small>{refs.length - issues} 份可读</small>
+        <small>共 {refs.length} 份</small>
         {!!changed && <small className="kb-state changed">{changed} 份有变化</small>}
         {!!issues && <small className="kb-state">{issues} 份需核对</small>}
         <span className="grow" />
@@ -686,50 +707,64 @@ function ReferenceReport({ references }) {
       </button>
       {expanded && (
         <>
-          <p className="hint">按本机同步的版本检查路径和可读性。内容有变时，可与上次同步的版本比较。</p>
+          <div className="row wrap refFilter">
+            <small className="grow">与上次同步的版本比较</small>
+            {optional && (
+              <button
+                type="button"
+                aria-pressed={onlyAttention}
+                className="btn sm"
+                onClick={() => filterRefs(!onlyAttention)}
+              >
+                只看变动与异常
+              </button>
+            )}
+          </div>
           {truncated && <p className="alert">仅检查了部分内容。请到各空间单独核对未检查的路径。</p>}
-          {ordered.map((item) => {
-            const { path, base, state, suggestedPath } = item
-            return (
-              <div key={path} className="kb-reference">
-                <ReferenceStatus item={item} />
-                <div className="stack">
-                  <b>{path}</b>
-                  {suggestedPath && <small>同内容文件 · {suggestedPath}</small>}
-                </div>
-                <div className="row wrap kb-reference-actions">
-                  {base && (state === 'present' || state === 'missing') && (
-                    <button
-                      type="button"
-                      className="link"
-                      onClick={() => open('knowledgeDiff', { path, base, head })}
-                    >
-                      {state === 'missing' ? '查看旧版' : '对比变化'}
-                    </button>
-                  )}
-                  {state === 'present' && (
-                    <button type="button" className="link" onClick={() => open('file', { path })}>
-                      阅读
-                    </button>
-                  )}
-                  {owners.get(path)?.map((s) => {
-                    const repair = state === 'missing' && (relay.status === 'local' || s.canEditRefs)
-                    return (
+          {ordered
+            .filter((item) => !optional || !onlyAttention || rank(item) !== 2)
+            .map((item) => {
+              const { path, base, state, suggestedPath } = item
+              return (
+                <div key={path} className="kb-reference">
+                  <ReferenceStatus item={item} />
+                  <div className="stack">
+                    <b>{path}</b>
+                    {suggestedPath && <small>同内容文件 · {suggestedPath}</small>}
+                  </div>
+                  <div className="row wrap kb-reference-actions">
+                    {base && (state === 'present' || state === 'missing') && (
                       <button
-                        key={s.id}
-                        className="btn sm"
                         type="button"
-                        title={s.name}
-                        onClick={() => open('refs', { spaceId: s.id, focus: path })}
+                        className="link"
+                        onClick={() => open('knowledgeDiff', { path, base, head })}
                       >
-                        {repair ? '修复关联' : '关联'} <span className="ell">#{s.name}</span>
+                        {state === 'missing' ? '查看旧版' : '对比变化'}
                       </button>
-                    )
-                  })}
+                    )}
+                    {state === 'present' && (
+                      <button type="button" className="link" onClick={() => open('file', { path })}>
+                        阅读
+                      </button>
+                    )}
+                    {owners.get(path)?.map((s) => {
+                      const repair = state === 'missing' && (relay.status === 'local' || s.canEditRefs)
+                      return (
+                        <button
+                          key={s.id}
+                          className="btn sm"
+                          type="button"
+                          title={s.name}
+                          onClick={() => open('refs', { spaceId: s.id, focus: path })}
+                        >
+                          {repair ? '修复关联' : '查看关联'} <span className="ell">#{s.name}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
                 </div>
-              </div>
-            )
-          })}
+              )
+            })}
         </>
       )}
     </section>
@@ -1261,7 +1296,7 @@ function Config() {
       <div className="modalBody">
         <p className="hint">
           「{project.name}
-          」的所有空间共用这份资料来源。你可以直接使用项目代码仓库，各空间只需关联相关文件。此项可选。
+          」的所有空间共用一个仓库。可以使用项目代码仓库，再为各空间选择相关文件。
         </p>
         {modal.returnToRefs && <p className="hint">同步成功后可选择空间资料，确认前不会更改关联。</p>}
         {(recommended || changed) && (
@@ -1318,7 +1353,7 @@ function Config() {
             onChange={(e) => R(e.target.value)}
           />
         </Field>
-        <Field label="正式发布分支" hint="团队从这条分支同步已合并的文档。留空使用远端默认分支。">
+        <Field label="同步分支" hint="留空使用默认分支。只读取已提交的文件。">
           <input placeholder="例如，main" value={branch} onChange={(e) => B(e.target.value)} />
         </Field>
         {k.configured && (remote.trim() !== k.remote || branch.trim() !== k.branch) && (
@@ -1332,7 +1367,7 @@ function Config() {
             这里填写上游仓库。审核提议时可以改推到个人 Fork，再去 Git 平台发起合并请求。只读资料无需推送权限。
           </p>
         </details>
-        <p className="hint">此设置仅在本机生效。同步不会覆盖工作区里未提交的修改。</p>
+        <p className="hint">Kude 在本机单独保存副本。同步不会修改工作区，也不会向仓库推送文件。</p>
       </div>
       <Footer label="连接并同步" disabled={disabled} />
     </Modal>
@@ -1688,7 +1723,9 @@ function Propose() {
     [content, C] = useState(modal.file?.content || ''),
     [note, N] = useState('')
   return (
-    <Modal
+    <DraftModal
+      dirty={path !== (modal.file?.path || '') || content !== (modal.file?.content || '') || !!note.trim()}
+      discardHint="这份提议尚未保存。关闭后将丢失本次编辑，仓库文件不受影响。"
       icon={modal.file ? FilePenLine : FilePlus2}
       wide
       className="kb-dialog"
@@ -1736,7 +1773,7 @@ function Propose() {
         label="生成本地提议"
         disabled={changed || !path.trim() || !content || content === modal.file?.content}
       />
-    </Modal>
+    </DraftModal>
   )
 }
 
@@ -1910,7 +1947,9 @@ function ReapplyForm({ data }) {
     deleted: '正式版本已经删除此文件。确认需要恢复时，才可使用原提议重新创建。',
   }
   return (
-    <Modal
+    <DraftModal
+      dirty={content !== data.content || note !== data.note}
+      discardHint="合并结果尚未保存。关闭后将丢失本次修改，原提议会保留。"
       icon={RefreshCw}
       wide
       className="kb-dialog"
@@ -1987,7 +2026,7 @@ function ReapplyForm({ data }) {
         )}
       </div>
       {mode !== 'identical' && <Footer label="生成新提议" disabled={blocked} />}
-    </Modal>
+    </DraftModal>
   )
 }
 

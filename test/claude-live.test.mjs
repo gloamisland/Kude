@@ -160,6 +160,8 @@ function respond(res, model, seq, command) {
 // A real gateway and an independent MCP sender. The Claude process has no MCP
 // binding. It receives the same join and push instructions the desktop shows.
 async function currentSession(root) {
+  const binary = process.env.KUDE_TEST_BRIDGE
+  if (binary) (await import('../gateway/binding.mjs')).useDesktopBridge(binary)
   const dir = join(root, 'gateway')
   const gateway = await openGateway({ dir, demo: false })
   const { id: projectId } = await gateway.action('createProject', { name: 'QA', owner: 'Local' })
@@ -168,7 +170,12 @@ async function currentSession(root) {
   const add = (name, host) => act('addAgent', { host, name, spaceIds: [spaceId] })
   const { id } = await add('Backend', 'Claude Code')
   const { id: senderId } = await add('Frontend', 'Other')
-  const sender = await attach(gateway, projectId, senderId, [])
+  const cleanup = []
+  const sender = await attach(gateway, projectId, senderId, cleanup).catch(async (error) => {
+    await Promise.allSettled(cleanup.map((close) => close()))
+    await gateway.close()
+    throw error
+  })
   const agent = async () => (await act('state')).agents.find((a) => a.id === id)
   const quote = (path) => "'" + path.replaceAll('\\', '/').replaceAll("'", "'\\''") + "'"
   const question = 'PRIVATE_QUESTION_' + randomUUID()
@@ -188,7 +195,7 @@ async function currentSession(root) {
       const pairing = await act('createPairing', { id })
       code = pairing.code
       prefix =
-        [process.execPath, resolve('gateway/session.mjs'), join(dir, 'pairings', code + '.json')]
+        [binary || process.execPath, binary ? '--session' : resolve('gateway/session.mjs'), join(dir, 'pairings', code + '.json')]
           .map(quote)
           .join(' ') + ' '
       assert.equal(pairing.prompt.split('\n').at(-1), prefix + 'join')

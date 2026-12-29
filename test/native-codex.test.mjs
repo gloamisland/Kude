@@ -447,3 +447,37 @@ test(
     assert.equal(requests.length, 10)
   },
 )
+
+test('两种原生驱动能列出可选的宿主历史索引，定向投递不能借用历史记录', async (t) => {
+  const { env, cwd, cleanup } = isolatedProfile(t)
+  t.after(cleanup)
+  const root = join(cwd, 'sessions')
+  const { exposeSessionCatalog } = await import('../sdk/host.mjs')
+  const { builtinDrivers } = await import('../gateway/plugin-runtime.mjs')
+  const adapters = builtinDrivers(async () => [], root)
+  for (const pluginId of ['codex', 'claude']) {
+    const id = randomUUID()
+    let calls = 0
+    const catalog = await exposeSessionCatalog({
+      pluginId,
+      root,
+      list: async () => {
+        calls++
+        return [{ id, title: '发布准备', cwd, updatedAt: 1700000000000 }]
+      },
+    })
+    try {
+      const adapter = adapters.get(pluginId)
+      const options = { env, dir: env.CLAUDE_CONFIG_DIR }
+      const rows = await adapter.discover(options)
+      assert.equal(rows.length, 1)
+      assert.equal(rows[0].title, '发布准备')
+      assert.equal(rows[0].history, true)
+      assert.equal(rows[0].available, false)
+      assert.deepEqual(await adapter.discover({ ...options, ids: new Set([id]) }), [])
+      assert.equal(calls, 1)
+    } finally {
+      await catalog.close()
+    }
+  }
+})

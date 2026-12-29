@@ -1,0 +1,29 @@
+[package]
+name = "kude-codex"
+version = "1.1.1"
+edition = "2021"
+rust-version = "1.90"
+license = "MIT"
+publish = false
+build = "../native/build.rs"
+
+[[bin]]
+name = "kude-codex"
+path = "driver.rs"
+
+[dependencies]
+regex = "1"
+getrandom.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+rusqlite.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+base64.workspace = true
+dirs.workspace = true
+winreg.workspace = true
+windows.workspace = true

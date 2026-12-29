@@ -216,7 +216,7 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
               <section>
                 <Monitor size={19} />
                 <div>
-                  <strong>在原应用中新建</strong>
+                  <strong>在编程工具中新建</strong>
                   <p>
                     {canOpenChat
                       ? '打开应用后，在新对话里发出第一条消息。切回来，勾选要加入的会话。'
@@ -237,7 +237,11 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
                         onClick={() => beginOpen(desktop)}
                       >
                         <PendingMark active={opening?.id === desktop.id} size={15}>
-                          <Avatar a={{ host: desktop.host, name: desktop.label }} size={15} dot={false} />
+                          <Avatar
+                            a={{ host: desktop.host, pluginId: desktop.id, name: desktop.label }}
+                            size={15}
+                            dot={false}
+                          />
                         </PendingMark>
                         在 {desktop.label} {desktop.builtin ? '桌面端新建' : '新建'}
                       </button>
@@ -257,7 +261,7 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
                   )}
                   {failed && (
                     <small role="alert">
-                      已取消或未能打开 {failed}。也可以在原应用手动新建，再回来查找。
+                      未能打开 {failed}。请手动打开 {failed}，新建对话后回来查找。
                     </small>
                   )}
                 </div>
@@ -273,24 +277,18 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
                 <ChevronRight size={15} />
               </button>
             )}
-            {!!manualHosts.length && (
+            {!!manualHosts.length && !discoverable.length && !(canLaunch && terminals.length) && (
               <button type="button" disabled={locked || !!opening} onClick={manual}>
                 <Cable size={18} />
                 <span>
-                  <strong>其他 Agent 与 MCP</strong>
-                  <small>
-                    {manualHosts
-                      .slice(0, 4)
-                      .map((c) => c.client || c.label)
-                      .join('、')}
-                    {manualHosts.length > 4 ? ' 等' : ''}。在原客户端加载项目工具。
-                  </small>
+                  <strong>手动配置 MCP</strong>
+                  <small>为支持 MCP 的编程工具生成连接配置。</small>
                 </span>
                 <ChevronRight size={15} />
               </button>
             )}
             {!discoverable.length && !(canLaunch && terminals.length) && !manualHosts.length && (
-              <p className="hint">请先启用接入插件。</p>
+              <p className="hint">请先在「项目设置 → 项目接入管理」启用编程工具。</p>
             )}
           </div>
         </div>
@@ -322,8 +320,7 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
         ) : (
           <>
             <p className="hint">
-              为每项工作打开独立终端，使用已安装的命令行工具。逐个选择目录并确认启动，完成 MCP
-              连接后才能协作。不会自动发送任务。
+              为每项工作打开独立终端，使用已安装的命令行工具。逐个选择目录并确认启动。连接后即可协作，不会自动发送任务。
             </p>
             <ProfileAudience ids={[space.id]} />
             {drafts.map((row, i) => {
@@ -350,7 +347,7 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
                             disabled={locked}
                             onClick={() => update(row.key, { host, pluginId: id })}
                           >
-                            <Avatar a={{ host, name: host }} dot={false} size={15} />
+                            <Avatar a={{ host, pluginId: id, name: host }} dot={false} size={15} />
                             {label}
                           </button>
                         ))}

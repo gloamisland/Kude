@@ -65,6 +65,9 @@ fn line(s: &mut BufReader<TcpStream>, end: Instant) -> Option<String> {
     }
 }
 fn exchange(plugin: &str, r: &Value, body: Option<&str>) -> Option<()> {
+    request(plugin, r, body, false).map(|_| ())
+}
+fn request(plugin: &str, r: &Value, body: Option<&str>, catalog: bool) -> Option<Vec<Value>> {
     let token = r["token"].as_str()?;
     if token.len() != 43 || B64.decode(token).ok()?.len() != 32 {
         return None;
@@ -73,7 +76,13 @@ fn exchange(plugin: &str, r: &Value, body: Option<&str>) -> Option<()> {
     if port == 0 {
         return None;
     }
-    let limit = Duration::from_millis(if body.is_some() { 5400 } else { 500 });
+    let limit = Duration::from_millis(if catalog {
+        3000
+    } else if body.is_some() {
+        5400
+    } else {
+        500
+    });
     let end = Instant::now() + limit;
     let mut socket = TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), limit).ok()?;
     socket.set_write_timeout(Some(limit)).ok()?;
@@ -102,11 +111,32 @@ fn exchange(plugin: &str, r: &Value, body: Option<&str>) -> Option<()> {
     if let Some(text) = body {
         let proof = B64.encode(mac("notice", text).finalize().into_bytes());
         writeln!(s.get_mut(), "{}", json!({"text":text,"proof":proof})).ok()?;
+        if catalog {
+            // Keep the existing handshake. Only a dedicated catalog listener
+            // can respond with a list. Bound the entire UTF-8 payload.
+            let mut data = Vec::new();
+            loop {
+                s.get_ref()
+                    .set_read_timeout(Some(end.checked_duration_since(Instant::now())?))
+                    .ok()?;
+                let bytes = s.fill_buf().ok()?;
+                let size = bytes.len();
+                if size == 0 || data.len() + size > 4 * 1024 * 1024 + 1 {
+                    return None;
+                }
+                data.extend_from_slice(bytes);
+                s.consume(size);
+                if data.ends_with(b"\n") {
+                    let entries: Vec<Value> = serde_json::from_slice(&data).ok()?;
+                    return (entries.len() <= 4096).then_some(entries);
+                }
+            }
+        }
         if line(&mut s, end)? != "ok" {
             return None;
         }
     }
-    Some(())
+    Some(Vec::new())
 }
 fn record(dir: &Path, file: &str) -> Option<Value> {
     let path = dir.join(file);
@@ -135,7 +165,7 @@ fn generation(r: &Value) -> String {
         Sha256::digest(json!([r["token"], r["pid"], r["port"]]).to_string())
     )
 }
-pub fn dispatch(p: &Value) -> Result<Value, String> {
+pub fn dispatch(profile: &std::path::Path, p: &Value) -> Result<Value, String> {
     let plugin = p["plugin"]
         .as_str()
         .filter(|x| {
@@ -145,7 +175,13 @@ pub fn dispatch(p: &Value) -> Result<Value, String> {
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         })
         .ok_or("插件标识无效")?;
-    let base = dirs::home_dir().ok_or("用户目录不可用")?.join(".kude");
+    // Smoke fixtures must not discover, probe or deliver to the user's live extensions.
+    let home = if crate::smoke() || cfg!(test) {
+        Some(profile.to_path_buf())
+    } else {
+        dirs::home_dir()
+    };
+    let base = home.ok_or("用户目录不可用")?.join(".kude");
     let root = base.join("sessions");
     let dir = root.join(plugin);
     let delivery = p["op"] == "deliver";
@@ -191,6 +227,7 @@ pub fn dispatch(p: &Value) -> Result<Value, String> {
             .collect()
     };
     let mut result = vec![];
+    let mut sources = std::collections::HashMap::new();
     for batch in files.chunks(16) {
         std::thread::scope(|scope| {
             let mut jobs = vec![];
@@ -198,17 +235,171 @@ pub fn dispatch(p: &Value) -> Result<Value, String> {
                 let Some(r) = record(&dir, name) else {
                     continue;
                 };
-                jobs.push(scope.spawn(move||{
- exchange(plugin,&r,None)?;
- Some(json!({"id":r["id"],"title":r["title"].as_str(),"notificationMode":r["notificationMode"].as_str().filter(|v| matches!(*v,"silentHandshake"|"channel")),"cwd":r["cwd"].as_str(),"updatedAt":r["updatedAt"].as_u64(),"available":true,"generation":generation(&r)}))
- }))
+                jobs.push(scope.spawn(move || {
+                    exchange(plugin, &r, None)?;
+                    let mode = r["notificationMode"]
+                        .as_str()
+                        .filter(|v| matches!(*v, "silentHandshake" | "channel"));
+                    let entry = json!({
+                        "id":r["id"],"title":r["title"].as_str(),"notificationMode":mode,
+                        "cwd":r["cwd"].as_str(),"updatedAt":r["updatedAt"].as_u64(),
+                        "available":true,"generation":generation(&r)
+                    });
+                    Some((r["pid"].clone(), entry))
+                }))
             }
             for job in jobs {
-                if let Ok(Some(entry)) = job.join() {
+                if let Ok(Some((pid, entry))) = job.join() {
+                    sources.insert(entry["id"].as_str().unwrap_or_default().to_owned(), pid);
                     result.push(entry)
                 }
             }
         })
     }
+    if p["ids"].is_null() || p["includeCatalog"] == true {
+        let catalog = dir.join(".catalog");
+        if plain(&catalog, true) {
+            let records = fs::read_dir(&catalog)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|f| record(&catalog, f.file_name().to_str()?))
+                .take(16);
+            std::thread::scope(|scope| {
+                let jobs = records
+                    .map(|r| {
+                        scope.spawn(move || {
+                            let rows = request(plugin, &r, Some("catalog-v1"), true)?;
+                            Some((r["pid"].clone(), rows))
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                for job in jobs {
+                    if let Ok(Some((pid, rows))) = job.join() {
+                        merge_catalog(&mut result, &sources, &pid, rows);
+                    }
+                }
+            })
+        }
+    }
     Ok(Value::Array(result))
+}
+
+// Metadata can refine the label on the same host. It cannot change a live
+// target, manufacture a delivery handle, or establish a binding.
+fn merge_catalog(
+    result: &mut Vec<Value>,
+    sources: &std::collections::HashMap<String, Value>,
+    pid: &Value,
+    rows: Vec<Value>,
+) {
+    let mut lookup = result
+        .iter()
+        .enumerate()
+        .filter_map(|(i, row)| Some((row["id"].as_str()?.to_owned(), i)))
+        .collect::<std::collections::HashMap<_, _>>();
+    for row in rows {
+        let Some(id) = row["id"].as_str().filter(|s| valid_id(s)) else {
+            continue;
+        };
+        let title = row["title"]
+            .as_str()
+            .filter(|s| s.len() <= 720)
+            .unwrap_or_default();
+        let updated = row["updatedAt"]
+            .as_u64()
+            .filter(|t| *t < 8640000000000000)
+            .unwrap_or(0);
+        if let Some(i) = lookup.get(id) {
+            let entry = &mut result[*i];
+            if entry["available"] == true && sources.get(id) != Some(pid) {
+                continue;
+            }
+            if entry["available"] == true
+                || updated >= entry["updatedAt"].as_u64().unwrap_or_default()
+            {
+                if !title.is_empty() {
+                    entry["title"] = json!(title)
+                }
+                if updated > 0 {
+                    entry["updatedAt"] = json!(updated)
+                }
+            }
+        } else if result.len() < 4608 {
+            let cwd = row["cwd"]
+                .as_str()
+                .filter(|s| s.len() <= 4096)
+                .unwrap_or_default();
+            lookup.insert(id.to_owned(), result.len());
+            result.push(json!({"id":id,"title":title,"cwd":cwd,"updatedAt":updated,"available":false,"history":true,"detail":"请先在对应工具中打开这条历史会话。"}));
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn picker_catalog_never_supplies_a_delivery_handle() {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let home = std::env::temp_dir().join(format!("kude-catalog-{}", uuid::Uuid::new_v4()));
+    fs::create_dir(&home).unwrap();
+    struct Host(std::process::Child, std::path::PathBuf);
+    impl Drop for Host {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+            let _ = std::fs::remove_dir_all(&self.1);
+        }
+    }
+    let project=Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().find(|p|p.join("plugins/agents/deepseek-harness").exists()).unwrap();
+    let node=Command::new("node").current_dir(project)
+        .creation_flags(0x08000000)
+        .args(["--input-type=module","-e",r#"
+          import {start} from './plugins/agents/deepseek-harness/index.mjs'
+          const agent={session:{id:'live',header:{id:'live',title:'旧标题'}},ctx:{}}
+          await start({
+            on(){},agents:{list:()=>[agent]},
+            sessionTitle:{get:()=>({title:'现在的标题'})},
+            sessionQuery:{listSessions:async()=>Array.from({length:150},(_,i)=>({header:{id:'old-'+i,title:'上周的会话'+i,cwd:'工作区'}}))}
+          },process.argv[1])
+          console.log('ready')
+        "#]).arg(home.join(".kude/sessions")).stdout(Stdio::piped()).spawn().unwrap();
+    let mut host = Host(node, home);
+    let mut ready = String::new();
+    BufReader::new(host.0.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    assert_eq!(ready.trim(), "ready");
+    let items = dispatch(&host.1, &json!({"op":"discover","plugin":"deepseek"})).unwrap();
+    let rows = items.as_array().unwrap();
+    assert_eq!(rows.len(), 151);
+    let picker = dispatch(
+        &host.1,
+        &json!({"op":"discover","plugin":"deepseek",
+        "ids":[],"includeCatalog":true}),
+    )
+    .unwrap();
+    let preview = picker.as_array().unwrap();
+    assert!(preview.iter().any(|r| r["id"] == "old-99"));
+    assert!(preview
+        .iter()
+        .all(|r| r["available"] == false && r.get("generation").is_none()));
+    let live = rows.iter().find(|r| r["id"] == "live").unwrap();
+    assert_eq!(live["title"], "现在的标题");
+    assert_eq!(live["available"], true);
+    let old = rows.iter().find(|r| r["id"] == "old-99").unwrap();
+    assert_eq!(old["title"], "上周的会话99");
+    assert_eq!(old["available"], false);
+    assert!(old.get("generation").is_none());
+    assert!(dispatch(
+        &host.1,
+        &json!({"op":"deliver","plugin":"deepseek","id":"old-99","packet":"no"})
+    )
+    .is_err());
+    let active = dispatch(
+        &host.1,
+        &json!({"op":"discover","plugin":"deepseek","ids":["old-99","live"]}),
+    )
+    .unwrap();
+    assert_eq!(active.as_array().unwrap().len(), 1);
 }

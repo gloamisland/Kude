@@ -2,6 +2,12 @@
 
 [Install or update](upgrade.md) · [Desktop and Island](desktop.md)
 
+## 0.79.0
+
+The Windows desktop gateway now runs in Rust. Both the standard and Lite installers work without Node.js. To upgrade an older installation, run the new installer in the original directory to keep your projects and sessions.
+
+Install or update Codex, Claude Code and DeepSeek Harness extensions under **Agent plugins** in Kude. Third-party JavaScript drivers and the self-hosted relay still use Node.js.
+
 ## 0.78.0
 
 The invitation dialog now separates sharing a local project from joining a team. Only the project administrator can issue invitations. Members need the service address and a single-use code, valid for 24 hours.

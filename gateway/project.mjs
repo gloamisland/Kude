@@ -1,3 +1,4 @@
+import { admitMcp } from './standalone-operations.mjs'
 import { join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { Knowledge } from '../knowledge/index.mjs'
@@ -99,7 +100,7 @@ export class Project {
     this.launch = launch
     this.launching = new Set()
     this.creatingSpaces = new Set()
-    this.changeCount = db.db.prepare('SELECT total_changes() AS n')
+    this.changeCount = db.db.prepare('SELECT total_changes() + data_version AS n FROM pragma_data_version')
     this.db = db
     this.leases = new Map()
     this.notices = new Notices(this)
@@ -121,8 +122,9 @@ export class Project {
     this.router = new Router(
       db,
       p,
-      () => this.link,
+      () => (this.closed ? null : this.link),
       () => this.roster(),
+      this.changes.notify,
     )
     p.peers = p.peers.map((peer) => ({ ...peer, online: false, gatewayOnline: false }))
     if (p.credentials && p.connectionReplaced) {
@@ -331,16 +333,45 @@ export class Project {
       )
       .digest('hex')
   }
-  state() {
+  async desktopSnapshot() {
+    if (!this.db.readMessages || this.status === 'unauthorized') return
+    // Read all queues at one SQLite snapshot. Recheck the roster and grant
+    // after IPC before decorating operator-only data for the webview.
+    const spec = () => {
+      const { id, humanId, agents, spaces, cursors } = this.project
+      return {
+        kind: 'snapshot',
+        projectId: id,
+        human: humanId,
+        actors: [humanId, ...agents.filter((a) => !a.sample).map((a) => a.id)],
+        agents: agents.map(({ id, spaceIds }) => ({ id, spaceIds: [...spaceIds] })),
+        positions: spaces.map(({ id }) => [id, typeof cursors?.[id] === 'string' ? cursors[id] : null]),
+      }
+    }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const scope = spec()
+      const revision = this.changeCount.get().n
+      const snapshot = await this.db.readMessages(scope)
+      requireValue(!this.closed, '项目不可用')
+      if (this.status === 'unauthorized') return
+      if (JSON.stringify(spec()) !== JSON.stringify(scope)) continue
+      if (revision !== this.changeCount.get().n && attempt < 2) continue
+      return { ...snapshot, revision }
+    }
+    throw Error('项目成员已变化，请刷新')
+  }
+  state(snapshot) {
     const { id, name, owner, humanId, demo, spaces, credentials } = this.project
-    const unread = this.unread()
+    const unread = snapshot?.unread ?? this.unread()
     const blocked = this.status === 'unauthorized'
-    const counts = blocked ? {} : this.db.spaceCounts(id)
+    const counts = blocked ? {} : (snapshot?.counts ?? this.db.spaceCounts(id))
     const roster = this.roster()
     const addresses = new Map(roster.map((a) => [a.id, a]))
     const localById = new Map(this.project.agents.map((a) => [a.id, a]))
     const localIds = [humanId, ...this.project.agents.filter((a) => !a.sample).map((a) => a.id)]
-    const openItems = blocked ? [] : this.#questions(this.db.openItems(id, localIds, humanId), addresses)
+    const openItems = blocked
+      ? []
+      : this.#questions(snapshot?.open ?? this.db.openItems(id, localIds, humanId), addresses)
     this.automatic?.attachmentOffers(openItems, localById)
     for (const m of openItems)
       if (m.kind === 'ask' && m.replyTip && m.replyTip !== m.id)
@@ -368,10 +399,10 @@ export class Project {
       git: credentials?.git || null,
       invite: this.invite,
       members: this.members,
-      error: this.relayError,
+      error: this.relayError || this.router.inboundError || this.router.outboxError,
     }
     return {
-      revision: this.changeCount.get().n,
+      revision: snapshot?.revision ?? this.changeCount.get().n,
       project: { id, name, owner, humanId, demo },
       localPlugins: this.project.localPlugins || [],
       driverPlugins: this.project.driverPlugins || [],
@@ -400,16 +431,18 @@ export class Project {
               boundThreadHint: blocked ? null : (localById.get(a.id)?.boundThread?.hint ?? null),
               threadPending: !!this.leases.get(a.id)?.threadPending,
               threadConflict: !!this.leases.get(a.id)?.threadConflict,
-              pending: blocked ? 0 : this.db.inboxCount(id, a.id, a.spaceIds),
+              pending: blocked ? 0 : (snapshot?.pending[a.id] ?? this.db.inboxCount(id, a.id, a.spaceIds)),
               live: blocked ? null : this.notices.view(a.id),
               connected: !!this.leases.get(a.id),
               since: this.leases.get(a.id)?.since || null,
             }
           : a,
       ),
-      messages: blocked ? [] : this.#questions(this.db.history(id), addresses),
+      messages: blocked ? [] : this.#questions(snapshot?.messages ?? this.db.history(id), addresses),
       openItems,
-      answeredItems: blocked ? [] : this.#questions(this.db.answeredItems(id, localIds), addresses),
+      answeredItems: blocked
+        ? []
+        : this.#questions(snapshot?.answered ?? this.db.answeredItems(id, localIds), addresses),
       knowledge: this.kb.status(),
       proposals: this.kb.proposals(),
       relay: info,
@@ -599,8 +632,11 @@ export class Project {
         this.changes.notify()
       },
       onMessage: (data) => {
-        this.router.receive(data)
-        this.changes.notify()
+        if (this.db.commitInbound) this.router.enqueueInbound(data)
+        else {
+          this.router.receive(data)
+          this.changes.notify()
+        }
       },
       onError: (err) => {
         // v0.4 persisted a proposed space before acceptance. Such a record
@@ -928,36 +964,51 @@ export class Project {
       case 'acceptQuestion':
         return this.router.accept(p.humanId, d.id)
       case 'searchMessages':
-        return this.#page(this.db.search(p.id, field(d.query, 512)))
       case 'inboxAnswerMatches':
-        return this.db.inboxAnswerMatches(
-          p.id,
-          [p.humanId, ...p.agents.filter((a) => !a.sample).map((a) => a.id)],
-          field(d.query, 512),
-          d.spaceId,
-        )
+      case 'activity':
+      case 'exchanges': {
+        const scope = () => {
+          const spec = { projectId: p.id, kind: action }
+          if (action === 'searchMessages') return { ...spec, query: field(d.query, 512) }
+          if (action === 'inboxAnswerMatches') {
+            return {
+              ...spec,
+              actors: [p.humanId, ...p.agents.filter((a) => !a.sample).map((a) => a.id)],
+              query: field(d.query, 512),
+              spaceId: d.spaceId == null ? null : field(d.spaceId, 100, true),
+            }
+          }
+          const a = agent()
+          spec.actor = a.id
+          spec.spaces = p.spaces.filter((s) => a.spaceIds.includes(s.id)).map((s) => s.id)
+          if (action === 'activity') return { ...spec, source: kb.status().sourceId ?? null }
+          const filter = d.filter ?? 'all'
+          requireValue(['all', 'sent', 'received', 'decision', 'mine'].includes(filter), '未知的记录类型')
+          return {
+            ...spec,
+            human: p.humanId,
+            filter,
+            before: d.before == null ? null : field(d.before, 100),
+            query: field(d.query ?? '', 256, true),
+          }
+        }
+        const spec = scope()
+        if (action === 'activity' && !spec.spaces.length) return { items: [] }
+        if (this.db.readMessages) {
+          const result = await this.db.readMessages(spec)
+          requireValue(!this.closed && this.status !== 'unauthorized' && !p.accessBlocked, '项目不可用')
+          requireValue(JSON.stringify(scope()) === JSON.stringify(spec), '参与范围已变化，请重新查询')
+          return action === 'searchMessages' ? this.#page(result) : result
+        }
+        const { actor, spaces, query } = spec
+        if (action === 'searchMessages') return this.#page(this.db.search(p.id, query))
+        if (action === 'inboxAnswerMatches')
+          return this.db.inboxAnswerMatches(p.id, spec.actors, query, spec.spaceId)
+        if (action === 'activity') return { items: this.db.activity(p.id, actor, spaces, spec.source) }
+        return this.db.exchanges(p.id, actor, spaces, spec.human, spec.filter, spec.before, query)
+      }
       case 'collaboration':
         return this.#collaboration()
-      case 'activity': {
-        const a = agent()
-        const ids = p.spaces.filter((s) => a.spaceIds.includes(s.id)).map((s) => s.id)
-        return { items: ids.length ? this.db.activity(p.id, a.id, ids, kb.status().sourceId) : [] }
-      }
-      case 'exchanges': {
-        const a = agent()
-        const filter = d.filter ?? 'all'
-        requireValue(['all', 'sent', 'received', 'decision', 'mine'].includes(filter), '未知的记录类型')
-        const spaces = p.spaces.filter((s) => a.spaceIds.includes(s.id)).map((s) => s.id)
-        return this.db.exchanges(
-          p.id,
-          a.id,
-          spaces,
-          p.humanId,
-          filter,
-          d.before == null ? null : field(d.before, 100),
-          field(d.query ?? '', 256, true),
-        )
-      }
       case 'history':
       case 'thread': {
         requireValue(
@@ -1519,24 +1570,21 @@ export class Project {
   }
   async mcp({ agentId, lease, action, params, codexClient }, key, signal) {
     const a = this.project.agents.find((a) => a.id === agentId && !a.sample)
-    requireValue(a && a.key === key && typeof lease === 'string' && lease.length >= 16, '接入凭据无效')
-    requireValue(!this.project.connectionReplaced, '此身份已在其他客户端连接，请在项目设置中切回')
-    const current = this.leases.get(a.id)
-    if (action === 'attach') {
+    if (action === 'attach' && a && a.key === key && typeof lease === 'string' && lease.length >= 16) {
       requireValue(enabledPlugin(this.project, a).capabilities.includes('mcp'), '插件不提供 MCP 接入')
       this.pairs?.sweep()
-      requireValue(!this.pairs?.rows.has(a.id), '此身份已用于当前会话配对，请先断开配对')
-      requireValue(!a.nativeFingerprint, '该身份已绑定原生插件会话，请从会话列表接入或重置身份')
-      requireValue(!a.claudeFingerprint, '此身份已关联 Claude Code 原会话，请从本机会话列表接入或重置身份')
-      requireValue(this.status !== 'unauthorized', '团队权限已撤销')
-      requireValue(
-        !current || current.lease === lease || Date.now() - current.time > 25000,
-        '此身份已由另一会话占用。请为新会话新增身份。',
-      )
-      const same = current?.lease === lease && Date.now() - current.time <= 25000
-      const native = a.host === 'Codex' && codexClient === true
+    }
+    const current = this.leases.get(agentId)
+    const access = admitMcp(this.db, {
+      expected: a?.key, key, lease, action, now: Date.now(),
+      replaced: !!this.project.connectionReplaced, revoked: this.status === 'unauthorized',
+      current: current && { lease: current.lease, time: current.time, codexClient: current.codexClient },
+      codexHost: a?.host === 'Codex', codexClient: codexClient === true,
+      paired: this.pairs?.rows.has(agentId), nativeBinding: !!a?.nativeFingerprint, legacyBinding: !!a?.claudeFingerprint,
+    })
+    if (action === 'attach') {
+      const {same, native} = access
       if (same) {
-        requireValue(current.codexClient === native, '宿主发生变化，请重新接入')
         current.time = Date.now()
       } else {
         this.cancelPi(a.id)
@@ -1562,7 +1610,6 @@ export class Project {
         tools,
       }
     }
-    requireValue(current?.lease === lease, '此连接已断开，请重新接入')
     if (action === 'detach') {
       this.leases.delete(a.id)
       this.link?.updateAgents(this.self())
@@ -1587,14 +1634,11 @@ export class Project {
       if (action === 'noticeDispatch') return this.notices.dispatch(a.id, params?.token)
       return this.notices.result(a.id, params)
     }
-    requireValue(action === 'call', '无效的宿主请求')
-    requireValue(this.status !== 'unauthorized', '团队权限已撤销')
-    requireValue(Date.now() - current.time <= 25000, '本机连接已过期，请重新接入')
     this.#checkThread(a, current, params)
     requireValue(!a.paused && a.spaceIds.length > 0, '此身份已暂停或未分配空间')
     current.time = Date.now()
     const result = await callTool(this, a, params.name, params.args, signal)
-    requireValue(
+    const verifyAccess = () => requireValue(
       !this.closed &&
         !a.paused &&
         a.key === key &&
@@ -1603,20 +1647,16 @@ export class Project {
         !current.threadConflict,
       '接入权限已变化',
     )
-    if (!signal?.aborted) {
-      if (params.name === 'read_file')
-        this.db.noteRead(this.project.id, a.id, {
-          source: this.kb.status().sourceId,
-          path: result.path,
-          version: result.version,
-        })
-      if (params.name === 'read_attachment')
-        this.db.noteRead(this.project.id, a.id, {
-          space: params.args.spaceId,
-          message: params.args.id,
-          path: result.name,
-          version: result.sha256,
-        })
+    verifyAccess()
+    const actor = { projectId: this.project.id, actor: a.id }
+    if (!signal?.aborted && ['read_file', 'read_attachment'].includes(params.name)) {
+      const read = params.name === 'read_file'
+        ? { source: this.kb.status().sourceId, path: result.path, version: result.version }
+        : { space: params.args.spaceId, message: params.args.id, path: result.name, version: result.sha256 }
+      if (this.db.agentView) {
+        await this.db.agentView({ ...actor, kind: 'read', ...read })
+        verifyAccess()
+      } else this.db.noteRead(this.project.id, a.id, read)
     }
     // Only full messages returned through this authenticated session count.
     // Neither previews nor acceptance prove that the tool returned the body.
@@ -1632,11 +1672,20 @@ export class Project {
           : params.name === 'read_question'
             ? result.replies
             : []
+    const post = params.name === 'read_update' ? result.post.id : null
+    let changed = false
+    if ((post || fetched.length) && !signal?.aborted) {
+      if (this.db.agentView) {
+        changed = await this.db.agentView({ ...actor, kind: 'record', ids: post ? [post] : fetched.map((m) => m.id) })
+        verifyAccess()
+      } else {
+        changed = post
+          ? this.db.recordMentionFetch(this.project.id, a.id, post)
+          : this.db.recordFetches(this.project.id, a.id, fetched)
+      }
+    }
     if (
-      (params.name === 'read_update' &&
-        !signal?.aborted &&
-        this.db.recordMentionFetch(this.project.id, a.id, result.post.id)) ||
-      (fetched.length && !signal?.aborted && this.db.recordFetches(this.project.id, a.id, fetched)) ||
+      changed ||
       [
         'ask',
         'reply',

@@ -22,8 +22,8 @@ const node = process.versions.electron
     ? 'node'
     : join(process.resourcesPath, 'runtime', 'node.exe')
   : process.execPath
-export function base(file, powershell, automatic = false) {
-  const prefix = automatic && nativeBridge ? [nativeBridge, '--session'] : [node, command]
+export function base(file, powershell) {
+  const prefix = nativeBridge ? [nativeBridge, '--session'] : [node, command]
   requireValue(!/[\r\n\0]/.test(file + prefix.join('')), '客户端路径含特殊字符')
   const quote = (s) =>
     "'" +

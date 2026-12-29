@@ -154,7 +154,7 @@ test('两位同名成员从欢迎页加入项目，选择需求范围，收取�
   assert.equal(await back.locator('article').getByText(pending).count(), 1)
   // No coding sessions are connected. A targeted question still reaches
   // the other member's inbox, not the whole space or that member's sessions.
-  await btn(back, '选择成员或 Agent 定向提问').click()
+  await back.locator('.composeBar .dest').click()
   const recipients = back.getByRole('group', { name: '选择收件范围' })
   await recipients.getByRole('textbox').fill(ownerSuffix)
   await recipients.getByText('成员编号尾号 ' + ownerSuffix).waitFor()

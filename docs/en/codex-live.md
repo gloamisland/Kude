@@ -2,7 +2,7 @@
 
 ## Receive messages through the Kude plugin
 
-Add `resources/extensions/codex` from the desktop bundle as a local marketplace in Codex. Install and enable Kude. The plugin needs Node.js 22.12 or later on PATH. Select your thread in Kude. If tools are missing, reopen the conversation and refresh discovery.
+Choose **Agent plugins → Codex → Install**. Windows includes a native MCP server in version 0.2.0. For manual setup, choose **Open plugin folder**, add the folder as a local marketplace in Codex and enable Kude. Select your thread in Kude. If tools are missing, reopen the conversation and refresh discovery.
 
 On first contact Kude may queue a short reminder before verifying the thread ID supplied by Codex on tool calls. Messages stay local until that check succeeds. A terminal delivery label means Kude has only detected command-based delivery. Codex and organization permission rules still apply.
 

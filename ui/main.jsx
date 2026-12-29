@@ -1,11 +1,22 @@
 import { catalog } from '../gateway/plugins.mjs'
-import { PluginDirectory } from './PluginDirectory'
+import { PluginDirectory, ProjectConnections } from './PluginDirectory'
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
-import { CheckCircle2, CircleAlert, LockKeyhole, X, FolderPlus, Hash, UserPlus } from 'lucide-react'
+import {
+  Laptop,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  CircleAlert,
+  LockKeyhole,
+  X,
+  FolderPlus,
+  Hash,
+  UserPlus,
+} from 'lucide-react'
 import './style.css'
 import { api, subscribe, showWelcome } from './api.js'
-import { Brand, Busy, Field, Footer, IconButton, Modal, Store, useApp } from './kit'
+import { Brand, Busy, Field, Footer, IconButton, Modal, Store, useApp, useActionHints } from './kit'
 import { replyDraftKey, indexActors } from './QuestionState'
 import { Overview, HandoffGuide, ProjectActivity } from './Overview'
 import { Agents, AgentDialogs, SettingsPage, TeamAddress, teamAddress } from './Agents'
@@ -23,6 +34,7 @@ import { UpdateNotice } from './UpdateNotice'
 import { updateWorkspace, beginUpdateTask } from './updateGuard.mjs'
 
 function App() {
+  useActionHints()
   const [data, set] = useState(null),
     [err, error] = useState('')
   // Keep drafts for each project in this window only, even when switching projects.
@@ -155,7 +167,7 @@ function App() {
   if (!data.project || home)
     return (
       <>
-        <Welcome data={data} enter={enter} offline={err} Create={Create} />
+        <Welcome data={data} refresh={refresh} enter={enter} offline={err} Create={Create} />
         <UpdateNotice floating />
       </>
     )
@@ -300,16 +312,27 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
   const lastAnswers = useRef(null)
   const [burst, setBurst] = useState(null)
   useEffect(() => {
-    const ids = new Set(messages.filter(m => m.kind === 'reply' && m.to !== '*' &&
-      m.from !== project.humanId && actor[m.to]?.local && m.status !== 'cancelled').map(m => m.id))
+    const ids = new Set(
+      messages
+        .filter(
+          (m) =>
+            m.kind === 'reply' &&
+            m.to !== '*' &&
+            m.from !== project.humanId &&
+            actor[m.to]?.local &&
+            m.status !== 'cancelled',
+        )
+        .map((m) => m.id),
+    )
     const last = lastAnswers.current
     lastAnswers.current = { projectId: project.id, ids }
     if (!last || last.projectId !== project.id || offline || project.demo) {
       setBurst(null)
       return
     }
-    const added = [...ids].filter(id => !last.ids.has(id)).length
-    if (added) setBurst(old => ({ projectId: project.id, count: Math.min(1000, (old?.count || 0) + added) }))
+    const added = [...ids].filter((id) => !last.ids.has(id)).length
+    if (added)
+      setBurst((old) => ({ projectId: project.id, count: Math.min(1000, (old?.count || 0) + added) }))
   }, [messages, project.id, offline, project.demo, actor, project.humanId])
   useEffect(() => {
     if (!burst) return
@@ -318,8 +341,13 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
   }, [burst])
   const signal = project.demo
     ? ''
-    : compactHint(agents, pending, queued, offline || data.relay.status === 'unauthorized',
-        burst?.projectId === project.id ? burst.count : 0)
+    : compactHint(
+        agents,
+        pending,
+        queued,
+        offline || data.relay.status === 'unauthorized',
+        burst?.projectId === project.id ? burst.count : 0,
+      )
   const counts = categories.map(([, items]) => items.length)
   const attention = counts.reduce((sum, n) => sum + n, 0)
   const breakdown = project.demo || offline ? '' : counts.map((n) => Math.min(n, 1000)).join(',')
@@ -355,6 +383,10 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
       delete document.documentElement.dataset.attention
     }
   }, [project.id, project.demo, offline, attention, breakdown, signal])
+  function dismissNotice() {
+    clearTimeout(timer.current)
+    setToast(null)
+  }
   function toast(text, bad = false) {
     clearTimeout(timer.current)
     setToast({ text, bad })
@@ -367,6 +399,7 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     }
   }
   function open(type, payload = {}) {
+    dismissNotice()
     setMobile(false)
     setError(null)
     show({ type, ...(type === 'addAgent' && space ? { spaceId: space.id } : {}), ...payload })
@@ -406,6 +439,7 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     }
   }
   function visit({ page, id, msgId }, restore = false) {
+    dismissNotice()
     close()
     setMobile(false)
     session.page = page
@@ -563,20 +597,38 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
       } else if (e.key === 'Escape' && !modal) setMobile(false)
     }
     window.addEventListener('keydown', key)
+    const connect = ({ detail }) => {
+      if (detail !== project.id || data.relay.status === 'unauthorized' || project.demo) return
+      if (!modal && !busy && !lock.current) open('addAgent')
+    }
+    const settings = () => {
+      if (!modal && !busy && !lock.current) open('appearance')
+    }
+    const tray = document.documentElement.dataset
+    tray.trayWorkspace = 'true'
+    tray.traySettings = String(!modal && !busy)
+    window.addEventListener('workspace:connect-session', connect)
+    window.addEventListener('workspace:settings', settings)
     window.addEventListener('workspace:inbox', inbox)
     window.addEventListener('workspace:activity', activity)
     return () => {
       window.removeEventListener('keydown', key)
+      delete tray.trayWorkspace
+      delete tray.traySettings
+      window.removeEventListener('workspace:connect-session', connect)
+      window.removeEventListener('workspace:settings', settings)
       window.removeEventListener('workspace:inbox', inbox)
       window.removeEventListener('workspace:activity', activity)
     }
-  }, [modal, busy, appearance.compactNav, cursor, spaces, attention, project.id, data.relay.status])
+  }, [modal, busy, appearance.compactNav, cursor, space?.id, spaces, attention, project.id, data.relay.status])
   const allPlugins = useMemo(
     () =>
       catalog(data.localPlugins, data.driverPlugins).filter(
-        (p) => !p.legacy || data.agents.some((a) => a.local && a.pluginId === p.id),
+        (p) =>
+          !data.unloadedAdapters?.includes(p.id) &&
+          (!p.legacy || data.agents.some((a) => a.local && a.pluginId === p.id)),
       ),
-    [data.localPlugins, data.driverPlugins, data.agents],
+    [data.localPlugins, data.driverPlugins, data.agents, data.unloadedAdapters],
   )
   const activePlugins = useMemo(
     () => allPlugins.filter((p) => !data.disabledPlugins?.includes(p.id)),
@@ -604,6 +656,7 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     busy,
     err,
     toast,
+    dismissNotice,
     jump,
     inboxTarget,
     setOverviewSpace,
@@ -669,7 +722,10 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
         </main>
         {modal && <Dialogs key={modal.type + (modal.id || '')} />}
         {flash && (
-          <div role="status" className={'toast ' + (flash.bad ? 'bad' : '')}>
+          <div
+            role={flash.bad ? 'alert' : 'status'}
+            className={'toast ' + (flash.bad ? 'bad' : '') + (page === 'room' ? ' roomToast' : '')}
+          >
             {flash.bad ? <CircleAlert size={16} /> : <CheckCircle2 size={16} />}
             <span>{flash.text}</span>
             <IconButton title="关闭" onClick={() => setToast(null)}>
@@ -687,6 +743,7 @@ function Dialogs() {
   const type = modal.type
   if (type === 'messageDrafts') return <MessageDrafts />
   if (type === 'handoffGuide') return <HandoffGuide />
+  if (type === 'projectConnections') return <ProjectConnections />
   if (type === 'plugins') return <PluginDirectory />
   if (type === 'profile') return <MemberProfile />
   if (type === 'appearance') return <Appearance />
@@ -775,6 +832,11 @@ function Create({ kind }) {
   const restrictedList = others.filter((m) =>
     [m.owner, m.id.slice(-8)].some((s) => s.toLowerCase().includes(filter.trim().toLowerCase())),
   )
+  const steps = [
+    ['discover', Laptop, '接入本机会话', '查找已有会话或新建会话，勾选确认后才会接入。'],
+    ...(!join ? [['invite', UserPlus, '邀请同事', '先创建本机项目，再连接团队服务生成邀请码。']] : []),
+    ['later', ArrowRight, '直接进入项目', '暂不查找会话。稍后可以从侧栏接入。'],
+  ]
   const nameTaken = room && spaces.some((s) => s.name === name.trim())
   return (
     <Modal
@@ -874,10 +936,10 @@ function Create({ kind }) {
         {room ? (
           <Field label="协作目标（可选）">
             <textarea
-              rows={4}
+              rows={2}
               maxLength={480}
               value={desc}
-              placeholder="简单描述要解决的问题、范围和期望结果"
+              placeholder="这个空间用来讨论什么？"
               onChange={(e) => D(e.target.value)}
             />
           </Field>
@@ -900,29 +962,30 @@ function Create({ kind }) {
         {!room && (
           <fieldset className="startChoice" disabled={busy}>
             <legend>{join ? '加入后' : '创建后'}先做什么？</legend>
-            {[
-              ['discover', '接入本机会话', '查找正在使用的会话，也可以新建。确认后才接入。'],
-              ...(!join ? [['invite', '邀请同事', '需要团队服务地址。核对共享范围后再生成邀请码。']] : []),
-              ['later', '直接进入项目', '暂不查找会话。稍后可从侧栏接入。'],
-            ].map(([key, label, hint]) => (
-              <label key={key}>
-                <input
-                  type="radio"
-                  name="firstStep"
-                  aria-label={label}
-                  checked={firstStep === key}
-                  onChange={() => setFirstStep(key)}
-                />
-                <span>
+            <div className="startPaths">
+              {steps.map(([key, Icon, label]) => (
+                <label key={key}>
+                  <input
+                    type="radio"
+                    aria-describedby="next-step-description"
+                    name="firstStep"
+                    aria-label={label}
+                    checked={firstStep === key}
+                    onChange={() => setFirstStep(key)}
+                  />
+                  <Icon size={18} aria-hidden />
                   {label}
-                  <small>{hint}</small>
-                </span>
-              </label>
-            ))}
+                  {firstStep === key && <Check className="choiceCheck" size={13} aria-hidden />}
+                </label>
+              ))}
+            </div>
+            <small role="status" id="next-step-description">
+              {steps.find(([key]) => key === firstStep)?.[3]}
+            </small>
           </fieldset>
         )}
         {room && hosted && (
-          <div className="field">
+          <div className="field spaceScope">
             <label className="check">
               <input type="checkbox" checked={restricted} onChange={(e) => limit(e.target.checked)} />
               <LockKeyhole size={14} />
@@ -932,7 +995,7 @@ function Create({ kind }) {
               <small>所有项目成员都能进入。新成员不会自动收到过去的消息。</small>
             ) : (
               <>
-                <small>已选 {memberIds.length} 人。仅限制讨论范围，Git 文件仍遵循仓库权限。</small>
+                <small>已选 {memberIds.length} 人 · 只有所选成员可参加讨论。Git 文件仍按仓库权限访问。</small>
                 {(others.length > 5 || filter) && (
                   <input
                     type="search"
@@ -946,10 +1009,10 @@ function Create({ kind }) {
                   />
                 )}
                 <div className="spaceMembers">
-                  <label className="check">
-                    <input type="checkbox" checked disabled />
+                  <div className="spaceSelf">
+                    <Check size={14} />
                     {project.owner}（我）
-                  </label>
+                  </div>
                   {restrictedList.map((m) => (
                     <label className="check" key={m.id}>
                       <input
@@ -966,7 +1029,19 @@ function Create({ kind }) {
                     </label>
                   ))}
                 </div>
-                {filter && !restrictedList.length && <small>没有匹配的成员。</small>}
+                {filter && (
+                  <div className="row wrap">
+                    <small>
+                      {!restrictedList.length ? '没有匹配的成员' : '匹配 ' + restrictedList.length + ' 人'}
+                      {members.some((id) => !restrictedList.some((m) => m.id === id))
+                        ? ' · 另有已选成员未显示'
+                        : ''}
+                    </small>
+                    <button type="button" className="link" onClick={() => search('')}>
+                      清除筛选
+                    </button>
+                  </div>
+                )}
                 {!removed && memberIds.length === 1 && (
                   <small>当前只有你可以进入此空间。其他成员无法查看或加入。</small>
                 )}
@@ -985,7 +1060,7 @@ function Create({ kind }) {
         {room && hosted && relay.status !== 'online' && (
           <p className="alert">等待协作服务恢复连接后才能创建空间。</p>
         )}
-        {room && <p className="hint">创建后可从项目添加会话，也可以接入本机会话。</p>}
+        {room && !hosted && <p className="hint">创建后，你可以选择哪些会话加入。</p>}
       </div>
       <Footer
         label={room ? '创建空间' : join ? '加入项目' : '创建项目'}

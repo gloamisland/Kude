@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { BookPlus, FilePenLine, FileX2 } from 'lucide-react'
-import { CopyButton, Field, Footer, Modal, pretty, short, Store, useApp, useQuery } from './kit'
+import React, { useEffect, useState } from 'react'
+import { BookPlus, FilePenLine } from 'lucide-react'
+import { CopyButton, Field, Footer, DraftModal, pretty, short, useApp, useQuery } from './kit'
 import { questionName } from './QuestionState'
 
 // Only the local human's decision note can prefill a file. Answers require an explicit selection.
@@ -233,56 +233,6 @@ function DecisionRecovery({ target, unlinked, base, head, resume, Patch }) {
           {data.diff && <Patch diff={data.diff} />}
         </div>
       )}
-    </>
-  )
-}
-
-// Route the modal and footer's shared close action through this editor only.
-function DraftModal({ dirty, back, ...props }) {
-  const app = useApp()
-  const leave = back || app.close
-  const prompt = useRef(null)
-  function requestClose() {
-    if (app.busy) return
-    if (!dirty) return leave()
-    prompt.current.showModal()
-  }
-  return (
-    <>
-      <Store.Provider value={{ ...app, close: requestClose }}>
-        <Modal {...props} />
-      </Store.Provider>
-      <dialog
-        ref={prompt}
-        aria-labelledby="discard-title"
-        aria-describedby="discard-detail"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) prompt.current.close()
-        }}
-      >
-        <div className="modalHead">
-          <h2 id="discard-title" className="row">
-            <span className="dialogIcon" aria-hidden="true">
-              <FileX2 size={16} />
-            </span>
-            放弃这份草稿？
-          </h2>
-        </div>
-        <div className="modalBody" id="discard-detail">
-          {back
-            ? '关闭后将丢失本次修订，原提议不受影响。'
-            : '尚未生成本地提议。关闭后将丢失本次编辑，原讨论不受影响。'}
-        </div>
-        <div className="footer">
-          <span className="grow" />
-          <button type="button" className="btn" onClick={() => prompt.current.close()}>
-            继续编辑
-          </button>
-          <button type="button" className="btn danger" onClick={leave}>
-            放弃草稿
-          </button>
-        </div>
-      </dialog>
     </>
   )
 }

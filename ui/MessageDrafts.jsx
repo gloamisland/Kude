@@ -52,6 +52,7 @@ function DraftRow({ item, confirming, confirm, discard }) {
         </b>
         <small>{scope}</small>
       </div>
+      {item.context && <small className="draftContext">{item.context}</small>}
       {text && <p dir="auto">{text}</p>}
       {file && (
         <details>
@@ -144,14 +145,21 @@ export function MessageDrafts() {
       const local = !direct && !root && saved === ''
       const humanRecipient = saved?.host === 'Human' || contact?.host === 'Human'
       const displayId = humanRecipient ? contact?.memberId : to
-      const title = [
-        room?.name || '原空间',
-        direct && recipient,
-        direct && (humanRecipient ? '成员' : '会话'),
-        direct && displayId?.slice(-8),
-      ]
-        .filter(Boolean)
-        .join(' · ')
+      const duplicate =
+        direct &&
+        Object.values(actor).some(
+          (a) => a.id !== to && a.name === recipient && a.spaceIds?.includes(spaceId) && !a.removed,
+        )
+      const title = direct ? recipient : room?.name || '原空间'
+      const context = direct
+        ? [
+            '# ' + (room?.name || '原空间'),
+            humanRecipient ? '成员' : '会话',
+            (duplicate || unavailable) && displayId?.slice(-8),
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : ''
       const scope = root
         ? direct
           ? '定向回复'
@@ -159,17 +167,29 @@ export function MessageDrafts() {
         : direct
           ? '定向提问'
           : local
-            ? '本机记录'
+            ? '笔记'
             : '空间消息'
       const mentions = session.mentions
         .get(key)
         ?.map((m) => '@' + m.name)
         .join('、')
-      const index = [title, scope, text, file?.fileName, saved?.owner, mentions].join(' ').toLowerCase()
+      const index = [
+        title,
+        context,
+        displayId?.slice(-8),
+        scope,
+        text,
+        file?.fileName,
+        saved?.owner,
+        mentions,
+      ]
+        .join(' ')
+        .toLowerCase()
       return {
         key,
         room,
         title,
+        context,
         text,
         file,
         scope,

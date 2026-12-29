@@ -405,3 +405,45 @@
 .firstRun .sessionAdd + .sessionExtras {
   margin-top: 0;
 }
+.firstRun .sessionChoices {
+  display: grid;
+  gap: 7px;
+  margin-top: 16px;
+}
+.firstRun .sessionChoices .btn {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 54px;
+  padding: 10px 14px;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.45;
+}
+.sessionChoices b,
+.sessionChoices small {
+  display: block;
+}
+.sessionChoices b {
+  font-weight: 550;
+}
+.firstRun .sessionChoices small {
+  color: inherit;
+  font-size: 12px;
+  opacity: 0.85;
+  font-weight: 400;
+  margin-top: 2px;
+}
+@media (max-height: 610px) {
+  .firstRun .sessionChoices .btn {
+    min-height: 38px;
+    padding-block: 7px;
+  }
+  .firstRun .sessionChoices small {
+    display: none;
+  }
+}

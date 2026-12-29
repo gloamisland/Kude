@@ -1,3 +1,4 @@
+import { hostLabel } from './hostConfigs.mjs'
 import { Attachment, useMessageDraft } from './Attachment'
 import { Citation } from './Citation'
 import { proposalChanges } from './Inspector'
@@ -472,7 +473,7 @@ function EarlierAnswers({ row, actor, me, terms, alreadyShown }) {
 }
 
 function AnswerScope({ row, draft, shared, offer, onSelect, changed }) {
-  const { actor, me, spaces } = useApp()
+  const { actor, me, spaces, allPlugins } = useApp()
   const files = [row, ...(row.questionUpdates?.items || [])]
     .map((m, i) => ({ file: m.attachment?.name, index: i }))
     .filter((f) => f.file)
@@ -485,7 +486,11 @@ function AnswerScope({ row, draft, shared, offer, onSelect, changed }) {
         {id !== me.id && (
           <small>
             <bdi>
-              {[a.owner !== a.name && a.owner, a.host === 'Human' ? '项目成员' : a.host, id.slice(-8)]
+              {[
+                a.owner !== a.name && a.owner,
+                a.host === 'Human' ? '项目成员' : hostLabel(a, allPlugins),
+                id.slice(-8),
+              ]
                 .filter(Boolean)
                 .join(' · ')}
             </bdi>
@@ -636,7 +641,10 @@ function AuthorizeAnswer({ row }) {
         </strong>
         <AnswerScope row={row} draft={grant.draftOnly} shared={grant.attachmentConclusion === true} />
         {grant.automatic && <small>由限时授权触发。取消本题不会取消后续授权，可在「管理收信」中结束。</small>}
-        <GrantCountdown expiresAt={grant.expiresAt} />
+        <GrantCountdown
+          expiresAt={grant.expiresAt}
+          label={grant.draftOnly ? '等待草稿，还剩' : '等待答复，还剩'}
+        />
         <small>需要批准工具调用时，请查看原窗口。离开此页不会取消授权。</small>
         <button
           className="btn sm"
@@ -712,7 +720,7 @@ function AuthorizeAnswer({ row }) {
 }
 
 function InboxPreview({ row, tab, index, count, navigate, action, back, accepted, firstHit, terms, engage }) {
-  const { actor, spaces, open, messages, me, unsent } = useApp()
+  const { actor, spaces, open, messages, me, unsent, allPlugins } = useApp()
   const {
     file,
     delivery,
@@ -766,6 +774,7 @@ function InboxPreview({ row, tab, index, count, navigate, action, back, accepted
       <div className="inboxPreviewHeader">
         <IconButton className="backToInbox" title="返回事项列表" onClick={back}>
           <ChevronLeft size={15} />
+          列表
         </IconButton>
         <span className={'inboxState ' + tone}>
           {!heading && <Icon size={15} aria-hidden />}
@@ -810,7 +819,7 @@ function InboxPreview({ row, tab, index, count, navigate, action, back, accepted
             </b>
             {source && source.host !== 'Human' && (
               <span className="ell" title={source.owner}>
-                {[source.host, source.owner].filter(Boolean).join(' · ')}
+                {[hostLabel(source, allPlugins), source.owner].filter(Boolean).join(' · ')}
               </span>
             )}
             {!file && row.to !== '*' && (
@@ -1038,6 +1047,7 @@ function InboxContents() {
     inboxTarget,
     modal,
     toast,
+    dismissNotice,
   } = useApp()
   const pending = openItems.filter(isPendingAsk)
   const mine = pending.filter((m) => assignedTo(m, me.id))
@@ -1170,6 +1180,7 @@ function InboxContents() {
     collapse({})
   }
   function switchTab(next) {
+    dismissNotice()
     setTab(next)
     reset('')
   }
@@ -1276,6 +1287,7 @@ function InboxContents() {
   const activate = (row, event) => {
     const panel = event.currentTarget.closest('.inboxBody').querySelector('.inboxPreview')
     if (panel?.offsetWidth) return action(row)
+    dismissNotice()
     choose(rowKey(row))
     showDetail(rowKey(row))
     requestAnimationFrame(() => panel?.querySelector('.backToInbox')?.focus())
@@ -1289,6 +1301,7 @@ function InboxContents() {
   const navigate = (i, focus = false) => {
     if (!visible[i]) return
     const key = rowKey(visible[i])
+    dismissNotice()
     choose(key)
     showDetail(focus ? null : key)
     const button = list.current?.querySelectorAll('button.task')[i]
@@ -1496,11 +1509,19 @@ function InboxContents() {
                     </button>
                   ) : (
                     tab === 'todo' &&
-                    follow.length > 0 && (
+                    (queued.length ? (
+                      <button className="btn" onClick={() => switchTab('outbox')}>
+                        查看 {queued.length} 条待投递消息
+                      </button>
+                    ) : follow.length > 0 ? (
                       <button className="btn" onClick={() => switchTab('follow')}>
                         查看跟进中的 {follow.length} 个问题
                       </button>
-                    )
+                    ) : history.length || answeredItems.length ? (
+                      <button className="btn" onClick={() => switchTab('history')}>
+                        查看处理记录
+                      </button>
+                    ) : null)
                   )}
                 </Empty>
               )}
@@ -1551,6 +1572,7 @@ function InboxContents() {
                           className="task"
                           aria-pressed={!!selected}
                           onClick={() => {
+                            dismissNotice()
                             choose(rowKey(row))
                             showDetail(rowKey(row))
                           }}
@@ -1631,7 +1653,20 @@ function InboxContents() {
 }
 
 export function DeliveryDialog() {
-  const { modal, messages, openById, run, busy, go, actor, me, open, queued, answeredItems = [] } = useApp()
+  const {
+    modal,
+    messages,
+    openById,
+    run,
+    busy,
+    go,
+    actor,
+    me,
+    open,
+    queued,
+    allPlugins,
+    answeredItems = [],
+  } = useApp()
   const [reload, setReload] = useState(0)
   const [cancel, setCancel] = useState(null)
   const [notice, note] = useState('')
@@ -1710,6 +1745,9 @@ export function DeliveryDialog() {
             <RefreshCw size={15} />
           </IconButton>
         </div>
+        {message?.to === '*' && message.kind === 'post' && (
+          <p className="hint">这是空间消息。@ 只提醒会话查收，想收到答复请用「定向消息」提问。</p>
+        )}
         {message?.kind === 'ask' && data && data.status !== 'cancelled' && (
           <small>问题进度 · {questionOwner({ ...data, to: message.to }, actor, me)}</small>
         )}
@@ -1733,7 +1771,9 @@ export function DeliveryDialog() {
                   />
                   <b className="ell">{r.name || '已离开项目'}</b>
                   <small className="ell">
-                    {[r.host === 'Human' ? '项目成员' : r.host, r.owner].filter(Boolean).join(' · ')}
+                    {[r.host === 'Human' ? '项目成员' : hostLabel(actor[r.target] || r, allPlugins), r.owner]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </small>
                   <span className={'inboxState ' + r.state}>
                     {r.blocked ? '原消息已停投' : states[r.state] || r.state}
@@ -1815,7 +1855,7 @@ export function DeliveryDialog() {
               </div>
             ))
         )}
-        <p className="hint">送达表示对方网关已接收。重试不会唤醒离线会话。</p>
+        <p className="hint">已送达设备后，仍需会话查收。重试不会唤醒离线会话。</p>
       </div>
     </Modal>
   )

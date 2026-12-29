@@ -1,19 +1,27 @@
 [package]
 license = "MIT"
 name = "kude"
-version = "0.78.0"
+version = "0.79.0"
 edition = "2021"
 rust-version = "1.90"
 publish = false
+default-run = "kude"
+
+[[bin]]
+name = "kude-host"
+path = "src/host.rs"
 
 [dependencies]
+icu_normalizer = { version="2", default-features=false, features=["compiled_data"] }
+url = "2"
+regex = "1"
 getrandom = "0.4"
 hmac = "0.12"
 sha2 = "0.10"
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.37", features = ["bundled","functions"] }
 reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
 tokio-tungstenite = { version = "0.28", features = ["native-tls"] }
 futures-util = { version = "0.3", features = ["sink"] }
@@ -28,7 +36,7 @@ base64 = "0.22"
 dirs = "6"
 winreg = "0.56"
 webview2-com = "0.39"
-windows = {version="0.62", features=["Win32_UI_Input_KeyboardAndMouse","Win32_Foundation","Win32_UI_WindowsAndMessaging","Win32_UI_Shell","Win32_UI_Shell_Common","Win32_System_Com","Win32_System_SystemServices","Win32_System_Threading","Win32_System_JobObjects","Win32_Graphics_Gdi","Win32_Graphics_Dwm","Win32_Security","Win32_System_Memory"]}
+windows = {version="0.62", features=["Win32_UI_Input_KeyboardAndMouse","Win32_Foundation","Win32_UI_WindowsAndMessaging","Win32_UI_Shell","Win32_UI_Shell_Common","Win32_System_Com","Win32_System_SystemServices","Win32_System_Threading","Win32_System_Diagnostics_ToolHelp","Win32_System_JobObjects","Win32_Graphics_Gdi","Win32_Graphics_Dwm","Win32_Security","Win32_Storage_FileSystem","Win32_System_Memory"]}
 [dev-dependencies]
 tauri = { version = "=2.12.4", features = ["test"] }
 

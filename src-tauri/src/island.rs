@@ -269,7 +269,7 @@ impl State {
     }
 
     fn summary(&self) -> Value {
-        json!({"count":self.count, "values":self.values, "activityRows":self.activity_rows,
+        json!({"hasProject":!self.project.is_empty(),"count":self.count, "values":self.values, "activityRows":self.activity_rows,
             "compactWidth": self.indicator.frame().width, "compactLabel":self.indicator.title(), "compactTone":self.indicator.tone})
     }
 
@@ -857,6 +857,8 @@ pub enum IslandEvent {
         review: bool,
         #[serde(default)]
         rows: u8,
+        #[serde(default)]
+        answers: u8,
         start: Option<Frame>,
         expanded: bool,
         animate: bool,
@@ -867,6 +869,7 @@ pub enum IslandEvent {
         frame: Frame,
         done: bool,
     },
+    Connect,
     Open {
         category: Option<usize>,
         decision: Option<String>,
@@ -986,6 +989,7 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
         IslandEvent::Layout {
             review,
             rows,
+            answers,
             start: client_start,
             expanded,
             animate,
@@ -1004,7 +1008,14 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
                 } else {
                     s.values
                 };
-                let target = area.target(expanded, values);
+                let mut target = area.target(expanded, values);
+                // Each visible answer adds a second line. Bound the region by the fixed
+                // surface and work area. No resizing of the native window is required.
+                if expanded && !review && rows > 0 {
+                    target.height = (target.height + 16 * u32::from(answers.min(rows)))
+                        .min(320)
+                        .min(area.height);
+                }
                 let start = if animate {
                     client_start
                         .filter(|f| {
@@ -1110,6 +1121,12 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
                 );
             }
         }
+        IslandEvent::Connect => {
+            if let Some(project) = active_project(&window, false) {
+                crate::window::show(app);
+                crate::window::dispatch(app, "connect-session", json!(project));
+            }
+        }
         IslandEvent::Open { category, decision } => {
             if with(app, |s| {
                 s.ready && category.is_none_or(|i| s.values.get(i).is_some_and(|v| *v > 0))
@@ -1117,6 +1134,8 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
                 if let Some(id) = decision.filter(|id| category == Some(0) && valid_id(id)) {
                     crate::window::show(app);
                     crate::window::dispatch(app, "inbox", json!({"decision":id}));
+                } else if with(app, |s| s.project.is_empty()) {
+                    crate::window::show(app);
                 } else {
                     crate::open_inbox(app, category);
                 }

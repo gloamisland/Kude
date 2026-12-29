@@ -230,7 +230,8 @@ local.on('line', (line) => {
   if (!item) return
   pending.delete(id)
   clearTimeout(item.timer)
-  if (data.error != null) item.reject(Error('桌面拒绝本次操作'))
+  if (data.error === 'CREDENTIAL_UNAVAILABLE') item.reject(failedVault())
+  else if (data.error != null) item.reject(Error('桌面拒绝本次操作'))
   else item.resolve(data.result)
 })
 try {

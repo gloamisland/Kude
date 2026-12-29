@@ -1,17 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
-  ArrowRight,
+  CheckCircle2,
+  SlidersHorizontal,
   ChevronRight,
   FileJson,
   FileUp,
-  Plug,
   Puzzle,
-  ShieldCheck,
   Trash2,
 } from 'lucide-react'
-import { connectionOptions, pluginForAgent, validateManifest } from '../gateway/plugins.mjs'
-import { Field, Modal, useApp } from './kit'
+import { packagedDrivers } from '../plugins/catalog.mjs'
+import { pluginForAgent, validateManifest } from '../gateway/plugins.mjs'
+import { Field, HostGlyph, Modal, useApp } from './kit'
 import { useDesktop } from './DesktopControls'
 import './plugins.css'
 
@@ -84,7 +84,7 @@ function ImportPlugin({ back, added }) {
   }
   return (
     <Modal
-      title="导入配置插件"
+      title="导入 MCP 模板"
       icon={FileJson}
       className="pluginImport"
       onSubmit={() => {
@@ -92,10 +92,7 @@ function ImportPlugin({ back, added }) {
       }}
     >
       <div className="modalBody">
-        <p>
-          为常用客户端添加一个本机 MCP
-          配置入口。只保存名称、标识、格式和说明。请勿粘贴实际接入配置、密钥或命令。
-        </p>
+        <p>在此项目中为其他工具生成 MCP 配置。请勿粘贴实际接入配置、密钥或命令。</p>
         <div className="row wrap">
           <button className="btn sm" type="button" disabled={busy} onClick={() => file.current.click()}>
             <FileUp size={14} />
@@ -143,16 +140,411 @@ function ImportPlugin({ back, added }) {
         </button>
         <span className="grow" />
         <button type="submit" className="btn primary" disabled={busy || !!offline || !manifest}>
-          导入并启用
+          添加到项目
         </button>
       </div>
     </Modal>
   )
 }
 
+function HostExtension({ id, label, desktop, extension, busy }) {
+  const { hint, how, before, confirm: confirmation, permission } = extension
+  const [state, set] = useState({})
+  const [expanded, expand] = useState(false)
+  const [confirm, ask] = useState(false)
+  const region = useRef(null)
+  const retry = useRef(null)
+  useEffect(() => {
+    if (!desktop) return
+    function result({ detail }) {
+      if (detail?.pluginId !== id) return
+      const { pending, action, error } = detail
+      if (pending || error || detail.state === 'folder') {
+        set((prev) => ({ ...prev, pending: !!pending, action, error }))
+      } else set(detail)
+      if (!pending) {
+        ask(false)
+        if (error || action === 'extension-install' || action === 'extension-folder') expand(true)
+      }
+    }
+    window.addEventListener('workspace:extension', result)
+    window.dispatchEvent(new CustomEvent('workspace:extension-query', { detail: id }))
+    return () => window.removeEventListener('workspace:extension', result)
+  }, [desktop, id])
+  useEffect(() => {
+    if (!expanded && !confirm) return
+    const frame = requestAnimationFrame(() => {
+      if (confirm || !state.error) region.current?.scrollIntoView({ block: 'nearest' })
+      if (confirm) retry.current?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [confirm, expanded, state.error])
+  const action = (name) => ({
+    'data-plugin-id': id,
+    'data-desktop-action': 'extension-' + name,
+    disabled: !!state.pending,
+  })
+  const { state: status, version, available, error, pending } = state
+  const update = status === 'update'
+  const installing = state.action === 'extension-install'
+  const folder = state.action === 'extension-folder'
+  const verb = update ? '更新' : status === 'repair' ? '修复' : '安装'
+  const title = !desktop
+    ? '在 Kude 桌面端安装'
+    : pending
+      ? installing
+        ? '正在' + verb + '…'
+        : folder
+          ? '正在打开…'
+          : '正在检查…'
+      : error
+        ? (installing ? verb : folder ? '打开文件夹' : '检查') + '失败'
+        : {
+            installed: '已安装 · v' + version,
+            disabled: '已安装，已停用',
+            absent: '未安装',
+            update: 'v' + version + ' → v' + available,
+            manual: '需要手动安装',
+            init: '需先启动一次 ' + label,
+            repair: '插件文件不完整',
+          }[status] || '正在检查…'
+  const installable = !error && (status === 'absent' || status === 'repair' || update)
+  const helper = !desktop
+    ? '打开 Kude 桌面端的「Agent 插件」，选择 ' + label + '。'
+    : folder && !pending && !error
+      ? how
+      : status === 'manual'
+        ? '未找到 ' + label + ' 的插件管理命令。' + how
+        : status === 'init'
+          ? '先打开一次 ' + label + '，完全退出后再检查。'
+          : status === 'disabled'
+            ? '在 ' + label + ' 的插件列表中启用 Kude。'
+            : status === 'installed'
+              ? hint
+              : before || '安装到当前用户的 ' + label + '，供所有工作区使用。'
+  return (
+    <section className="hostExtension" id={'plugin-' + id} ref={region}>
+      <div className="extensionLine">
+        <button
+          type="button"
+          className="pluginName"
+          aria-label={label}
+          aria-describedby={'plugin-status-' + id}
+          aria-expanded={expanded || confirm}
+          aria-controls={'extension-' + id}
+          disabled={confirm}
+          onClick={() => expand(!expanded)}
+        >
+          <span className="hostBadge">
+            <HostGlyph id={id} size={25} />
+          </span>
+          <span className="extensionTitle">
+            <b>{label}</b>
+            <span id={'plugin-status-' + id} role="status" className={error ? 'hostIssue' : ''}>
+              {status === 'installed' && !pending && !error && <CheckCircle2 size={12} />}
+              {title}
+            </span>
+          </span>
+        </button>
+        {!confirm && installable && (
+          <button type="button" className="btn sm" disabled={pending} onClick={() => ask(true)}>
+            {verb}
+          </button>
+        )}
+        {!confirm && desktop && (error || status === 'init') && (
+          <button type="button" className="btn sm" {...action('check')}>
+            重新检查
+          </button>
+        )}
+        {!confirm && !error && status === 'manual' && (
+          <button type="button" className="btn sm" {...action('folder')}>
+            打开插件文件夹
+          </button>
+        )}
+        {!confirm && (
+          <button
+            type="button"
+            tabIndex={-1}
+            className="moreExtension"
+            aria-label={(expanded ? '收起' : '展开') + label + ' 详情'}
+            aria-expanded={expanded}
+            aria-controls={'extension-' + id}
+            onClick={() => expand(!expanded)}
+          >
+            <ChevronRight size={16} />
+          </button>
+        )}
+      </div>
+      <div id={'extension-' + id} className="extensionBody" hidden={!expanded && !confirm}>
+        {confirm ? (
+          <>
+            <p>
+              {confirmation ||
+                '将向 ' +
+                  label +
+                  ' 添加本地插件源 kude-local。' +
+                  verb +
+                  '后，当前用户的所有工作区都能使用 Kude。'}
+            </p>
+            {permission && <p>{permission}</p>}
+            <div className="row">
+              <button
+                ref={retry}
+                type="button"
+                className="btn sm"
+                disabled={pending}
+                onClick={() => ask(false)}
+              >
+                取消
+              </button>
+              <button type="button" className="btn sm primary" {...action('install')}>
+                确认{verb}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            {error ? (
+              <p role="alert" className="pluginError" aria-label={label + ' 插件'}>
+                {error.startsWith(label) ? error : label + ' · ' + error}
+              </p>
+            ) : (
+              <p>{helper}</p>
+            )}
+            {desktop && (
+              <div className="row wrap">
+                {!error && status !== 'init' && (
+                  <button type="button" className="link" {...action('check')}>
+                    重新检查
+                  </button>
+                )}
+                {status !== 'manual' && (
+                  <button type="button" className="link" {...action('folder')}>
+                    打开插件文件夹
+                  </button>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function ProcessExtension({ plugin }) {
+  const { run, busy, offline } = useApp()
+  const [status, setStatus] = useState(null)
+  const [pending, setPending] = useState('')
+  async function call(name) {
+    setPending(name)
+    try {
+      await run(
+        'manageExtension',
+        { pluginId: plugin.id, method: 'extension-' + name },
+        (result) => {
+          if (!result.cancelled) setStatus(result.state)
+        },
+        true,
+      )
+    } finally {
+      setPending('')
+    }
+  }
+  const title = {
+    missing: '未安装',
+    absent: '未安装',
+    repair: '需要修复',
+    manual: '请在编程工具中手动安装',
+    disabled: '请在编程工具中启用扩展',
+    init: '请先打开 ' + plugin.label,
+    installed: '已安装',
+    update: '有可用更新',
+    restart: '请重启 ' + plugin.label,
+    unavailable: '请先安装 ' + plugin.label,
+  }
+  const active = status === 'installed' || status === 'update'
+  const disabled = !!(pending || busy || offline)
+  return (
+    <section className="hostExtension">
+      <div className="extensionLine">
+        <div className="pluginName">
+          <span className="hostBadge">
+            <HostGlyph id={plugin.id} size={25} />
+          </span>
+          <span className="extensionTitle">
+            <bdi>{plugin.label}</bdi>
+            <span role="status">
+              {pending
+                ? { check: '正在检查…', install: '正在安装…', uninstall: '正在卸载…' }[pending]
+                : title[status] || '自定义插件'}
+            </span>
+          </span>
+        </div>
+        {active && plugin.extension === 'manage' && (
+          <button type="button" className="link" disabled={disabled} onClick={() => call('uninstall')}>
+            卸载扩展
+          </button>
+        )}
+        {['missing', 'absent', 'update', 'repair'].includes(status) && (
+          <button type="button" className="btn sm" disabled={disabled} onClick={() => call('install')}>
+            {active ? '更新' : status === 'repair' ? '修复' : '安装'}
+          </button>
+        )}
+        <button type="button" className="btn sm" disabled={disabled} onClick={() => call('check')}>
+          {status ? '重新检查' : '检查安装'}
+        </button>
+      </div>
+    </section>
+  )
+}
+
+function PackageManager({ removed }) {
+  const { driverPackages, run, busy, offline, toast, err } = useApp()
+  const [message, setMessage] = useState('')
+  const change = (method, plugin) => {
+    setMessage('')
+    return run('driverPackage', { method, pluginId: plugin?.id }, (result) => {
+      if (result.cancelled) return
+      const label = result.label || plugin?.label || result.id
+      const text = result.cleanupPending
+        ? '旧文件仍在使用，已停止加载。'
+        : result.unchanged
+          ? '已是这个版本'
+          : method === 'remove'
+            ? '已卸载 ' + label + ' 的本机驱动'
+            : method === 'import'
+              ? '已安装 ' + label + '。在项目设置中启用后即可接入会话。'
+              : method === 'restore'
+                ? '已恢复 ' + label
+                : '已更新 ' + label
+      setMessage(text)
+      if (!result.loaded) toast?.(text)
+    })
+  }
+  const disabled = busy || offline
+  const choices = driverPackages.slice().sort((a, b) => a.label.localeCompare(b.label))
+  return (
+    <details className="packageManager" open={choices.length === 0 || undefined}>
+      <summary>
+        <ChevronRight size={15} />
+        管理本机驱动<span>{choices.length} 个已安装</span>
+      </summary>
+      <p>驱动让 Kude 连接编程工具。安装和卸载对本机所有项目生效，工具中的扩展和对话会保留。</p>
+      {choices.map((p) => (
+        <div className="packageLine" key={p.id}>
+          <div>
+            <HostGlyph id={p.id} size={16} />
+            <bdi>{p.label}</bdi>
+            <small>
+              v{p.version}
+              {p.availableVersion && ' → ' + p.availableVersion}
+            </small>
+          </div>
+          {p.availableVersion && (
+            <button type="button" className="btn sm" disabled={disabled} onClick={() => change('upgrade', p)}>
+              更新驱动
+            </button>
+          )}
+          <button
+            type="button"
+            className="link"
+            aria-label={'从文件更新 ' + p.label}
+            disabled={disabled}
+            onClick={() => change('update', p)}
+          >
+            从文件更新
+          </button>
+          <button
+            type="button"
+            className="link"
+            aria-label={'卸载 ' + p.label + ' 驱动'}
+            disabled={disabled}
+            onClick={() => change('remove', p)}
+          >
+            卸载
+          </button>
+        </div>
+      ))}
+      {packagedDrivers
+        .filter((p) => removed.includes(p.id))
+        .map((p) => (
+          <div className="packageLine" key={p.id}>
+            <div>
+              <HostGlyph id={p.id} size={16} />
+              <bdi>{p.label}</bdi>
+              <small>未安装</small>
+            </div>
+            <button
+              className="btn sm"
+              type="button"
+              aria-label={'恢复 ' + p.label + ' 驱动'}
+              disabled={disabled}
+              onClick={() => change('restore', p)}
+            >
+              恢复
+            </button>
+          </div>
+        ))}
+      <button type="button" className="btn sm" disabled={disabled} onClick={() => change('import')}>
+        <FileUp size={14} />
+        从文件安装驱动
+      </button>
+      {message && !err && <p role="status">{message}</p>}
+    </details>
+  )
+}
+
+export function PluginDirectory({ onClose }) {
+  const { version } = useDesktop()
+  const ctx = useApp()
+  const removed = ctx?.unloadedAdapters || []
+  const custom = [
+    ...new Map(
+      [...(ctx?.plugins || []), ...(ctx?.driverPackages || [])]
+        .filter(
+          (p) =>
+            p.transport === 'process' && p.extension && !packagedDrivers.some((seed) => seed.id === p.id),
+        )
+        .map((p) => [p.id, p]),
+    ).values(),
+  ]
+  const managed = !!(version && ctx?.canInstallDrivers && Array.isArray(ctx.driverPackages))
+  return (
+    <Modal title="Agent 插件" icon={Puzzle} className="pluginDirectory" onClose={onClose}>
+      <div className="modalBody">
+        <p className="pluginIntro">
+          {version
+            ? '将 Kude 扩展安装到编程工具，再到项目中选择要接入的会话。'
+            : '请打开 Kude 桌面端，在「Agent 插件」中安装或更新。'}
+        </p>
+        <div className="extensionList">
+          {packagedDrivers
+            .filter((p) => p.presentation?.extension && !removed.includes(p.id))
+            .map((p) => (
+              <HostExtension
+                key={p.id + ':' + ctx?.driverPackages?.find((entry) => entry.id === p.id)?.version}
+                id={p.id}
+                label={p.client || p.label}
+                desktop={!!version}
+                extension={p.presentation.extension}
+                busy={ctx?.busy || ctx?.offline}
+              />
+            ))}
+          {!!version &&
+            custom.map((plugin) => (
+              <ProcessExtension key={plugin.id + ':' + plugin.version} plugin={plugin} />
+            ))}
+        </div>
+        {managed && <PackageManager removed={removed} />}
+      </div>
+    </Modal>
+  )
+}
+
 function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
-  const { busy, offline, open, run, toast, canLaunch, canInstallDrivers, go } = useApp()
-  const { desktopPlugins } = useDesktop()
+  const { busy, offline, open, run, toast, go } = useApp()
+
   const [confirm, setConfirm] = useState(false)
   const row = useRef(null)
   useEffect(() => {
@@ -164,17 +556,10 @@ function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
   const { id, hint, builtin, capabilities } = plugin
   const label = plugin.client || plugin.label
   const has = (flag) => capabilities.includes(flag)
-  const fixed = id === 'config'
-  const reason = fixed ? '通用 MCP 配置始终可用' : linked ? '已有关联的本机身份，请先在项目 Agent 中核对' : ''
+  const installed = useApp().driverPackages?.some((p) => p.id === plugin.id)
+  const reason = linked ? '有 ' + linked + ' 个会话正在使用。请先在「项目 Agent」移除这些会话。' : ''
   const locked = busy || !!offline
-  const { desktop, terminal, discover, notify, extension } = connectionOptions(plugin, {
-    desktopPlugins,
-    canLaunch,
-    canInstallDrivers,
-  })
   const registered = plugin.transport === 'registered'
-  const localDriver = !builtin && plugin.driver
-  const mode = discover ? '勾选会话' : extension ? '会话扩展' : 'MCP 配置'
   return (
     <section ref={row} className="pluginItem" data-enabled={enabled}>
       <div className="pluginGrid">
@@ -189,46 +574,33 @@ function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
           }}
         >
           <ChevronRight size={14} />
+          <HostGlyph id={id} size={18} />
           <span>
             <bdi>{label}</bdi>
-            {!builtin && <small>{registered ? '会话登记' : plugin.driver ? '本机驱动' : '本人添加'}</small>}
-            {!!linked && <small>{linked} 个身份使用中</small>}
+            {!builtin && <small>{registered ? '会话登记' : plugin.driver ? '自定义驱动' : 'MCP 模板'}</small>}
+            {!!linked && <small>{linked} 个会话使用中</small>}
           </span>
         </button>
-        <span data-col="已有会话">{mode}</span>
-        <span data-col="新建入口">
-          {desktop && terminal ? '桌面端 / 终端' : desktop ? '桌面端' : terminal ? '终端' : '在原应用新建'}
-        </span>
-        <span data-col="消息">{notify ? '可自动收信' : '按需查收'}</span>
         <div className="pluginToggle">
-          {fixed ? (
-            <small title={reason}>常开</small>
-          ) : (
-            <button
-              type="button"
-              role="switch"
-              aria-label={label}
-              aria-checked={enabled}
-              disabled={locked || (!!linked && enabled)}
-              title={reason || (enabled ? '在本项目停用' : '在本项目启用')}
-              onClick={() =>
-                run('setPlugin', { pluginId: id, enabled: !enabled }, () =>
-                  toast((enabled ? '已停用 ' : '已启用 ') + label),
-                )
-              }
-            />
-          )}
+          <button
+            type="button"
+            role="switch"
+            aria-label={label}
+            aria-checked={enabled}
+            disabled={locked || (!!linked && enabled)}
+            title={reason || (enabled ? '在本项目停用' : '在本项目启用')}
+            onClick={() =>
+              run('setPlugin', { pluginId: id, enabled: !enabled }, () =>
+                toast((enabled ? '已停用 ' : '已启用 ') + label),
+              )
+            }
+          />
         </div>
       </div>
       {expanded && (
         <div className="pluginDetail" id={'plugin-' + id}>
-          <p>
-            {registered
-              ? '在原应用中打开会话。登记后即可勾选接入，关闭会话后停止收信。'
-              : localDriver
-                ? '请在原应用里打开会话，再从这里查找并勾选。确认接入后，驱动才能向该会话投递协作提醒。'
-                : hint}
-          </p>
+          {!enabled && <p>在此项目中已停用。其他项目不受影响。</p>}
+          {!builtin && !plugin.driver && <p>{hint}</p>}
           {!builtin && (
             <small>
               标识 {id} · {plugin.driver ? '本机驱动 v' + plugin.version : formats[plugin.format]} ·
@@ -251,12 +623,14 @@ function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
               <p>
                 版本 {plugin.version} · {plugin.shell} · {plugin.sessionEnv}
               </p>
-              <p>{registered ? '插件声明' : 'driver.mjs'} · SHA-256</p>
+              <p>
+                {registered ? '插件声明' : plugin.transport === 'process' ? 'driver.exe' : 'driver.mjs'} ·
+                SHA-256
+              </p>
               <code>{plugin.sha256}</code>
             </details>
           )}
           {reason && <small>{reason}</small>}
-          {!enabled && <small>已在本项目停用。启用后即可从接入面板选择。</small>}
           {confirm ? (
             <div className="row wrap">
               <strong className="grow">
@@ -281,7 +655,7 @@ function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
                   发现本机会话
                 </button>
               )}
-              {enabled && has('pair') && (
+              {!builtin && enabled && has('pair') && (
                 <button
                   type="button"
                   className="btn sm"
@@ -290,7 +664,7 @@ function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
                   手动配对
                 </button>
               )}
-              {enabled && has('mcp') && (
+              {!builtin && enabled && has('mcp') && (
                 <button
                   type="button"
                   className="btn sm"
@@ -299,7 +673,7 @@ function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
                   {has('session') ? '配置会话扩展' : '配置 MCP'}
                 </button>
               )}
-              {!builtin && (
+              {!builtin && !installed && (
                 <button
                   type="button"
                   className="btn sm"
@@ -318,7 +692,7 @@ function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
   )
 }
 
-export function PluginDirectory() {
+export function ProjectConnections() {
   const {
     canInstallDrivers,
     reusableDrivers = [],
@@ -326,7 +700,6 @@ export function PluginDirectory() {
     plugins = [],
     agents,
     project,
-    open,
     busy,
     offline,
     clearError,
@@ -334,6 +707,7 @@ export function PluginDirectory() {
     toast,
   } = useApp()
   const [importing, setImporting] = useState(false)
+  const [advanced, setAdvanced] = useState(false)
   const [current, setCurrent] = useState(null)
   const enabled = new Set(plugins.map((p) => p.id))
   const change = (value) => {
@@ -346,6 +720,7 @@ export function PluginDirectory() {
         back={() => change(false)}
         added={(item) => {
           change(false)
+          setAdvanced(true)
           setCurrent(item.id)
           toast('已添加 ' + item.label)
         }}
@@ -357,117 +732,107 @@ export function PluginDirectory() {
     const plugin = pluginForAgent(a, allPlugins)
     if (plugin) usage.set(plugin.id, (usage.get(plugin.id) || 0) + 1)
   }
+  const tools = allPlugins.filter((p) => p.id !== 'config' && (p.builtin || p.driver))
+  const templates = allPlugins.filter((p) => !p.builtin && !p.driver)
+  const renderRow = (plugin) => (
+    <PluginRow
+      key={plugin.id}
+      plugin={plugin}
+      linked={usage.get(plugin.id)}
+      enabled={enabled.has(plugin.id)}
+      expanded={current === plugin.id}
+      expand={() => {
+        clearError()
+        setCurrent(current === plugin.id ? null : plugin.id)
+      }}
+      remove={() =>
+        run('removePlugin', { pluginId: plugin.id }, () => {
+          setCurrent(null)
+          toast('已从项目移除 ' + plugin.label)
+        })
+      }
+    />
+  )
   return (
-    <Modal title="Agent 插件" icon={Puzzle} wide className="pluginDirectory">
+    <Modal title="项目接入管理" icon={SlidersHorizontal} className="projectConnections">
       <div className="modalBody">
-        <div className="pluginSummary row">
-          <span>当前项目</span>
-          <b className="ell" title={project.name}>
-            {project.name}
-          </b>
-          <small>
-            已启用 {enabled.size} / {allPlugins.length}
-          </small>
-        </div>
-        <p className="scopeHint">在本机为此项目启用插件，再选择要接入的会话。</p>
-        {canInstallDrivers && reusableDrivers.length > 0 && (
-          <section className="reuseLocal">
-            <h3>本机已安装，尚未加入此项目</h3>
-            {reusableDrivers.map((item) => (
-              <div className="row gap6" key={item.key}>
-                <bdi className="ell grow" title={item.id}>
-                  {item.label}
-                </bdi>
-                <small>v{item.version}</small>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy || !!offline}
-                  onClick={() =>
-                    run('installDriver', { reuseKey: item.key }, (result) => {
-                      if (!result.cancelled) {
-                        setCurrent(result.id)
-                        toast('已为当前项目启用 ' + result.label)
-                      }
-                    })
-                  }
-                >
-                  在此项目启用
-                </button>
-              </div>
-            ))}
-          </section>
+        <p className="pluginIntro">选择「{project.name}」在这台电脑上可以接入的工具。停用不会卸载插件。</p>
+        {tools.length ? (
+          <div className="pluginMatrix">{tools.map(renderRow)}</div>
+        ) : (
+          <p className="pluginIntro">还没有可用的工具。在「Agent 插件」中恢复，或在下方添加自定义驱动。</p>
         )}
-        <div className="pluginMatrix">
-          <div className="pluginGrid pluginHead" aria-hidden="true">
-            <span>客户端</span>
-            <span>已有会话</span>
-            <span>新建入口</span>
-            <span>消息</span>
-            <span>启用</span>
-          </div>
-          {allPlugins.map((plugin) => (
-            <PluginRow
-              key={plugin.id}
-              plugin={plugin}
-              linked={usage.get(plugin.id)}
-              enabled={enabled.has(plugin.id)}
-              expanded={current === plugin.id}
-              expand={() => {
-                clearError()
-                setCurrent(current === plugin.id ? null : plugin.id)
-              }}
-              remove={() =>
-                run('removePlugin', { pluginId: plugin.id }, () => {
-                  setCurrent(null)
-                  toast('已移除 ' + plugin.label)
-                })
-              }
-            />
-          ))}
-        </div>
-        <div className="pluginNote">
-          <ShieldCheck size={15} />
-          <p>
-            配置插件只生成连接参数。
-            {canInstallDrivers &&
-              '安装时选择 plugin.json。已登记的会话使用内置连接器。自定义驱动会以你的系统账号运行，请先核实 driver.mjs。'}
-          </p>
-        </div>
-      </div>
-      <div className="footer">
-        <button type="button" className="btn" disabled={busy || !!offline} onClick={() => change(true)}>
-          <FileUp size={14} />
-          导入配置插件
-        </button>
-        {canInstallDrivers && (
-          <button
-            type="button"
-            className="btn"
-            disabled={busy || !!offline}
-            onClick={() =>
-              run('installDriver', {}, (result) => {
-                if (!result.cancelled) {
-                  setCurrent(result.id)
-                  toast('已安装 ' + result.label + '，可查找会话')
-                } else toast('已取消安装，未添加驱动')
-              })
-            }
-          >
-            <Plug size={14} />
-            安装本机驱动
-          </button>
-        )}
-        <span className="grow" />
-        <button
-          type="button"
-          className="btn primary"
-          disabled={busy || !!offline}
-          onClick={() => open('addAgent')}
+        <details
+          className="advancedConnections"
+          open={advanced}
+          onToggle={(e) => setAdvanced(e.currentTarget.open)}
         >
-          接入会话
-          <ArrowRight size={14} />
-        </button>
+          <summary>自定义接入{templates.length ? ' · ' + templates.length + ' 个模板' : ''}</summary>
+          {!!templates.length && <div className="pluginMatrix">{templates.map(renderRow)}</div>}
+          <div className="connectionOption">
+            <div>
+              <strong>MCP 模板</strong>
+              <p>为其他工具生成连接配置。模板不运行代码。</p>
+            </div>
+            <button type="button" className="btn sm" disabled={busy || offline} onClick={() => change(true)}>
+              导入 MCP 模板
+            </button>
+          </div>
+          {canInstallDrivers && (
+            <div className="connectionOption">
+              <div>
+                <strong>自定义驱动</strong>
+                <p>选择可信的 plugin.json。安装本机驱动后，可在上方为此项目启用。</p>
+              </div>
+              <button
+                type="button"
+                className="btn sm"
+                disabled={busy || offline}
+                onClick={() =>
+                  run('installDriver', {}, (result) => {
+                    if (result.cancelled) return toast('已取消安装，未添加驱动')
+                    setCurrent(result.id)
+                    toast(
+                      result.loaded
+                        ? '已安装驱动，请打开右侧开关在本项目启用。'
+                        : '已为此项目添加 ' + result.label,
+                    )
+                  })
+                }
+              >
+                添加驱动
+              </button>
+            </div>
+          )}
+          {canInstallDrivers && reusableDrivers.length > 0 && (
+            <section className="reuseLocal">
+              <h3>本机已安装，尚未加入此项目</h3>
+              {reusableDrivers.map((item) => (
+                <div className="row gap6" key={item.key}>
+                  <bdi className="ell grow" title={item.id}>
+                    {item.label}
+                  </bdi>
+                  <small>v{item.version}</small>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy || !!offline}
+                    onClick={() =>
+                      run('installDriver', { reuseKey: item.key }, (result) => {
+                        if (!result.cancelled) {
+                          setCurrent(result.id)
+                          toast('已为当前项目启用 ' + result.label)
+                        }
+                      })
+                    }
+                  >
+                    在此项目启用
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
+        </details>
       </div>
     </Modal>
   )

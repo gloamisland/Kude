@@ -1,11 +1,17 @@
 export declare const apiVersion: 1
+export type DriverIcon = ReadonlyArray<{ path: string; fill?: string | readonly string[]; evenodd?: boolean }>
+export declare function validDriverIcon(value: unknown): value is DriverIcon
 export interface DriverManifest {
+  icon?: DriverIcon
   schemaVersion: 1
   id: string
   label: string
   version: string
-  transport?: 'registered'
+  transport?: 'registered' | 'process'
+  extension?: 'install' | 'manage'
   openSession?: boolean
+  resumeSession?: boolean
+  lifecycle?: boolean
   sessionEnv?: string
   shell: 'bash' | 'powershell' | 'tools'
   format?: 'config' | 'deepseek' | 'hermes'
@@ -14,6 +20,8 @@ export interface DriverManifest {
 export interface Session {
   id: string
   available: boolean
+  /** Local picker metadata only. Cannot be selected or used for delivery. */
+  history?: boolean
   title?: string
   notificationMode?: 'silentHandshake' | 'channel'
   cwd?: string

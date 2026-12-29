@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = ["host", "codex", "claude", "deepseek-harness"]
+
+[workspace.dependencies]
+getrandom = "0.4"
+hmac = "0.12"
+sha2 = "0.10"
+rusqlite = { version = "0.37", features = ["bundled","functions"] }
+tokio-tungstenite = { version = "0.28", features = ["native-tls"] }
+futures-util = { version = "0.3", features = ["sink"] }
+tokio = { version = "1", features = ["rt", "macros", "sync", "time", "net", "fs", "io-util", "process"] }
+uuid = { version = "1", features = ["v4"] }
+serde_json = "1"
+serde = {version="1",features=["derive"]}
+base64 = "0.22"
+dirs = "6"
+winreg = "0.56"
+windows = {version="0.62", features=["Win32_Foundation","Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_System_Threading","Win32_Storage_FileSystem","Win32_System_IO","Win32_Security"]}
+
+[profile.release]
+strip = true
+opt-level = "s"
+codegen-units = 16

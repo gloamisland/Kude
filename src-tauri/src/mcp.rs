@@ -118,7 +118,7 @@ async fn tool(session: Arc<Session>, id: Value, params: Value) {
     let (error, text) = match result {
         Ok(Ok(_)) if session.host.conflict.load(Ordering::SeqCst) => (
             true,
-            "Codex 线程无法核对，请退出当前连接后重新接入原线程".into(),
+            "会话身份无法核对，请退出当前连接后重新接入原线程".into(),
         ),
         Ok(Ok(v)) => {
             session.start_notifications(false);
@@ -191,10 +191,16 @@ async fn serve(session: Arc<Session>) {
             "ping" => Ok(json!({})),
             "initialize" if heartbeat.is_some() => Err((-32000, "已初始化，请重新建立连接".into())),
             "initialize" => {
-                session.host.codex.store(
-                    params["clientInfo"]["name"] == "codex-mcp-client",
-                    Ordering::SeqCst,
-                );
+                let client_name = params["clientInfo"]["name"].as_str().unwrap_or("");
+                let thread_policy = crate::catalog::packaged().iter().find(|policy| {
+                    policy["identity"] == "thread"
+                        && !client_name.is_empty()
+                        && policy["mcpNotice"]["client"] == client_name
+                });
+                session
+                    .host
+                    .codex
+                    .store(thread_policy.is_some(), Ordering::SeqCst);
                 match session.attach(false).await {
                     Err(e) => Err((-32000, e)),
                     Ok(info) => {
@@ -205,16 +211,19 @@ async fn serve(session: Arc<Session>) {
                                 let _ = s.attach(true).await;
                             }
                         }));
-                        session.host.is_thread.store(
-                            session.host.codex.load(Ordering::SeqCst)
-                                && info["noticeHost"] == "Codex",
-                            Ordering::SeqCst,
-                        );
-                        channel_enabled =
-                            session.host.channel && info["noticeHost"] == "Claude Code";
+                        let adapter = info["noticeHost"].as_str().and_then(crate::catalog::manual);
+                        let thread = adapter.is_some() && thread_policy == adapter;
+                        session.host.is_thread.store(thread, Ordering::SeqCst);
+                        let channel = adapter
+                            .and_then(|p| p["mcpNotice"]["channel"].as_str())
+                            .filter(|_| session.host.channel);
+                        channel_enabled = channel.is_some();
+                        if let Some(policy) = adapter {
+                            let _ = session.host.policy.set(policy);
+                        }
                         let mut caps = json!({"tools":{}});
-                        if channel_enabled {
-                            caps["experimental"] = json!({"claude/channel":{}})
+                        if let Some(capability) = channel {
+                            caps["experimental"] = json!({(capability):{}})
                         }
                         tools = info["tools"].clone();
                         let version = params["protocolVersion"]

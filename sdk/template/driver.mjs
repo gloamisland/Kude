@@ -9,18 +9,18 @@ const filename = (id) => createHash('sha256').update(id).digest('hex') + '.json'
 
 // Authenticate this exact session on a single loopback socket before any
 // notice leaves the driver. Neither the credential nor the port is public.
-function exchange(pluginId, record, text, signal) {
+function exchange(pluginId, record, text, signal, catalog = false) {
   signal?.throwIfAborted()
   return new Promise((resolve, reject) => {
     const peer = randomBytes(32).toString('base64url')
     const socket = connect({ host: '127.0.0.1', port: record.port })
     let finished = false
-    function finish(accepted) {
+    function finish(accepted, result) {
       if (finished) return
       finished = true
       signal?.removeEventListener('abort', fail)
       socket.destroy()
-      if (accepted) resolve()
+      if (accepted) resolve(result)
       else reject(Error('未能确认原会话'))
     }
     const fail = () => finish(false)
@@ -34,8 +34,16 @@ function exchange(pluginId, record, text, signal) {
       buffer = ''
     socket.on('data', (chunk) => {
       buffer += chunk
-      if (buffer.length > 128 || signal?.aborted) return fail()
+      if (buffer.length > (catalog && sent ? 4 * 1024 * 1024 + 1 : 128) || signal?.aborted) return fail()
       if (!buffer.includes('\n')) return
+      if (sent && catalog) {
+        try {
+          const rows = JSON.parse(buffer)
+          return finish(Array.isArray(rows) && rows.length <= 4096, rows)
+        } catch {
+          return fail()
+        }
+      }
       if (sent) return finish(buffer === 'ok\n')
       const match = /^([\w-]{43}) ([\w-]{43})\n$/.exec(buffer)
       if (!match) return fail()
@@ -56,8 +64,8 @@ export default function activate({ plugin, defineDriver, registry = root }) {
   if (!/^[a-z][a-z0-9-]{1,39}$/.test(plugin.id)) throw Error('无效的插件标识')
   const dir = join(registry, plugin.id)
   const records = new WeakMap()
-  async function read(name) {
-    const path = join(dir, name)
+  async function read(name, folder = dir) {
+    const path = join(folder, name)
     const stat = await lstat(path)
     if (!stat.isFile() || stat.size > 16384) throw Error('无效的登记')
     const row = JSON.parse(await readFile(path, 'utf8'))
@@ -78,7 +86,7 @@ export default function activate({ plugin, defineDriver, registry = root }) {
     return row
   }
   return defineDriver({
-    async discover({ ids, signal } = {}) {
+    async discover({ ids, signal, includeCatalog = false } = {}) {
       signal?.throwIfAborted()
       let names
       try {
@@ -100,7 +108,8 @@ export default function activate({ plugin, defineDriver, registry = root }) {
               await exchange(plugin.id, row, undefined, signal)
               const { id, title, cwd, updatedAt } = row
               const entry = { id, title, cwd, updatedAt, available: true }
-              if (['silentHandshake','channel'].includes(row.notificationMode)) entry.notificationMode = row.notificationMode
+              if (['silentHandshake', 'channel'].includes(row.notificationMode))
+                entry.notificationMode = row.notificationMode
               records.set(entry, row)
               entries.push(entry)
             } catch {
@@ -108,6 +117,71 @@ export default function activate({ plugin, defineDriver, registry = root }) {
             }
           }),
         )
+      }
+      if (!ids || includeCatalog) {
+        const catalogDir = join(dir, '.catalog')
+        let catalogs = []
+        try {
+          if ((await lstat(catalogDir)).isDirectory())
+            catalogs = (await readdir(catalogDir)).filter((name) => /^[a-f0-9]{64}\.json$/.test(name))
+        } catch {
+          /* Older extensions only expose running sessions. */
+        }
+        const byId = new Map(entries.map((e) => [e.id, e]))
+        const sources = []
+        for (const file of catalogs) {
+          signal?.throwIfAborted()
+          try {
+            sources.push(await read(file, catalogDir))
+          } catch {
+            continue
+          }
+          if (sources.length >= 16) break
+        }
+        const pending = await Promise.all(
+          sources.map(async (source) => {
+            try {
+              const rows = await exchange(
+                plugin.id,
+                source,
+                'catalog-v1',
+                AbortSignal.any([AbortSignal.timeout(3000), ...(signal ? [signal] : [])]),
+                true,
+              )
+              return { source, rows }
+            } catch {
+              signal?.throwIfAborted()
+            }
+          }),
+        )
+        for (const catalog of pending) {
+          if (!catalog) continue
+          for (const item of catalog.rows) {
+            if (typeof item?.id !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(item.id)) continue
+            const live = byId.get(item.id)
+            if (live?.available && records.get(live)?.pid !== catalog.source.pid) continue
+            const title = typeof item.title === 'string' ? item.title.slice(0, 180) : ''
+            const updatedAt = Number.isSafeInteger(item.updatedAt) ? item.updatedAt : 0
+            if (live) {
+              if (live.available || updatedAt >= live.updatedAt) {
+                if (title) live.title = title
+                if (updatedAt) live.updatedAt = updatedAt
+              }
+            } else if (byId.size < 4608) {
+              const entry = {
+                id: item.id,
+                title,
+                cwd: typeof item.cwd === 'string' ? item.cwd.slice(0, 1024) : '',
+                updatedAt,
+                available: false,
+                history: true,
+                detail: '在 ' + plugin.label + ' 打开此会话，切回 Kude 后即可选择。',
+              }
+              byId.set(item.id, entry)
+              entries.push(entry)
+            }
+          }
+        }
       }
       return entries
     },

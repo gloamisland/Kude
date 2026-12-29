@@ -412,10 +412,10 @@ try {
   await island.getByText('当前项目还没有接入会话').waitFor()
   assert.equal(await island.evaluate(() => document.getAnimations().length), 0)
   await capture(island, 'empty')
-  await island.getByRole('button', { name: '打开收件箱' }).click()
-  await main.waitForFunction(
-    () => window.__testCategories.length > 1 && window.__testCategories.at(-1) == null,
-  )
+  await island.getByRole('button', { name: '接入会话' }).click()
+  await main.getByRole('dialog').waitFor()
+  await main.keyboard.press('Escape')
+  await main.getByRole('dialog').waitFor({ state: 'detached' })
   await checkSize(30)
   stage = '本机决策卡片和原会话回执'
   const action = (action, data = {}) =>
@@ -491,7 +491,19 @@ try {
   await island.locator('section.inline').waitFor()
   await feed.getByText(filename).waitFor()
   assert.equal(await row.evaluate((el) => getComputedStyle(el).opacity), '1')
+  await island.locator('footer .project-name').filter({ hasText: '顶部提醒测试' }).waitFor()
   await capture(island, 'activity')
+  await island.getByRole('button', { name: '显示问答预览' }).click()
+  await feed.locator('.question').filter({ hasText: '重试后如何处理' }).waitFor()
+  await feed.locator('.answer').filter({ hasText: '原邀请已生效' }).waitFor()
+  assert.ok(!(await feed.innerText()).includes(privateText))
+  await checkSize(280)
+  assert.ok(await feed.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
+  await capture(island, 'preview')
+  await island.getByRole('button', { name: '隐藏问答预览' }).click()
+  await feed.locator('.answer').waitFor({ state: 'detached' })
+  await checkSize(264)
+  await island.getByRole('button', { name: '打开收件箱' }).waitFor()
   const iconEffects = () =>
     feed.evaluate((list) =>
       ['decision', 'attachment', 'fetched'].map((kind) => {

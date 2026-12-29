@@ -11,6 +11,7 @@ import activate from '../plugins/kude/codex/driver.mjs'
 import registryDriver from '../sdk/template/driver.mjs'
 import { isolatedProfile } from './host-fixture.mjs'
 
+const native = process.env.KUDE_TEST_NATIVE_HOST
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'))
 
 async function bounded(promise, timeout, label) {
@@ -38,15 +39,18 @@ function fixture(t) {
     }
   })
   const out = join(root, 'local marketplace')
-  execFileSync(process.execPath, ['scripts/package-codex.mjs', out], { windowsHide: true, timeout: 20000 })
+  execFileSync(process.execPath, ['scripts/package-codex.mjs', out, ...(native ? [native] : [])], {
+    windowsHide: true,
+    timeout: 20000,
+  })
   const market = json(join(out, '.agents/plugins/marketplace.json'))
   const folder = join(out, market.plugins[0].source.path)
   const manifest = json(join(folder, '.codex-plugin/plugin.json'))
   const config = json(join(folder, manifest.mcpServers)).mcpServers.inbox
-  assert.equal(config.command, 'node')
+  assert.equal(config.command, native ? './kude-host.exe' : 'node')
   assert.deepEqual(config.env_vars, ['CODEX_HOME'])
   assert.equal(config.cwd, '.')
-  const child = spawn(process.execPath, config.args, {
+  const child = spawn(native ? join(folder, config.command) : process.execPath, config.args, {
     env,
     cwd: join(folder, config.cwd),
     stdio: ['pipe', 'pipe', 'inherit'],
@@ -144,7 +148,7 @@ test('Codex 插件只发布进程状态，列工具不接入，拒绝伪造或�
   assert.ok(!existsSync(f.registry))
 })
 
-test('Codex 已安装但尚未接入时说明下一步，不把等待配对报作权限错误', { timeout: 30000 }, async t => {
+test('Codex 已安装但尚未接入时说明下一步，不把等待配对报作权限错误', { timeout: 30000 }, async (t) => {
   const f = fixture(t)
   await f.initialize()
   const thread = randomUUID()

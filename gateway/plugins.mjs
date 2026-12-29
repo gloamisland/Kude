@@ -40,7 +40,7 @@ const builtins = [
   {
     id: 'config',
     label: 'JSON',
-    client: '其他 MCP',
+    client: '通用 JSON',
     host: 'Other',
     capabilities: ['mcp'],
     format: 'config',

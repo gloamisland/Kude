@@ -1,14 +1,27 @@
 {
+  "order": 2,
+  "manualEnvironment": ["CLAUDE_CODE_MESSAGING_SOCKET","CLAUDE_CODE_MESSAGING_TOKEN"],
+  "environment": ["CLAUDE_CONFIG_DIR"],
   "host": "Claude Code",
   "identity": "peer",
   "companion": true,
   "pushModes": ["pipe"],
   "noticeMode": "claude",
+  "mcpNotice": { "channel": "claude/channel" },
   "capabilities": ["discover", "notify", "pair", "terminal", "mcp"],
   "terminal": {
     "programs": ["claude.exe", "claude.cmd"],
     "args": "claudeArgs",
     "resume": "--resume",
     "resumeFirst": true
+  },
+  "installer": "claude-marketplace",
+  "presentation": {
+    "discovery": "在会话输入 /status。若看不到 Peer address，请检查 Claude Code 是否允许跨会话收信。",
+    "extension": {
+      "hint": "在 Claude Code 中输入 /reload-plugins，或重新打开会话。",
+      "how": "在 Claude Code 中将这个文件夹添加为本地插件源，然后安装 Kude。",
+      "permission": "Claude Code 默认允许 Kude 读取项目资料、提问和回复。你设置的权限限制仍然生效。"
+    }
   }
 }

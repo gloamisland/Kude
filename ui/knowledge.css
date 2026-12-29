@@ -685,7 +685,16 @@
 .kb-references > .kb-section-title:is(:hover, :focus-visible) {
   color: var(--action);
 }
-.kb-references > .hint {
+.kb-references .refFilter {
+  color: var(--muted);
+  font-size: 13px;
+}
+.kb-references .refFilter [aria-pressed='true'] {
+  background: var(--selection);
+  color: var(--ink);
+  border-color: var(--secondary);
+}
+.kb-references > .refFilter {
   margin: 1px 0 9px;
 }
 .kb-reference {

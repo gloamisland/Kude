@@ -24,6 +24,17 @@ pub fn error(message: &str) {
         );
     }
 }
+pub fn confirm_exit(state: &str) -> bool {
+    let warning = match state {
+        "draft" => "还有未发送的内容或未完成的编辑。退出后，未保存的内容会丢失。",
+        "busy" => "有操作尚未完成，退出可能会中断操作。",
+        _ => "暂时无法确认是否有未保存的内容。",
+    };
+    let prompt = format!("{warning}\n\n退出后，这台电脑上的会话将停止收发协作消息。仍要退出 Kude 吗？");
+    unsafe {
+        MessageBoxW(None, &HSTRING::from(prompt), w!("退出 Kude"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES
+    }
+}
 pub fn retry_legacy() -> bool {
     unsafe {
         MessageBoxW(
@@ -114,9 +125,18 @@ pub fn handle(app: &AppHandle, method: &str, p: &Value) -> Reply {
         "confirmLaunch"=>{
             ("打开工作会话",format!("在终端打开 {}？\n\n{} · {}\n{}\n{}\n\n仅加载此身份的 MCP 工具。请核对工作目录和程序。",v("host"),v("projectName"),v("name"),v("directory"),v("program")))
         },
-        "confirmOpen"=>("新建会话",format!("让已安装的驱动打开 {}？\n\n在原应用里开始工作后，回到这里选择要接入的会话。",v("label"))),
+        "confirmOpen"=>("新建会话",format!("打开 {}？\n\n新建对话后，回到 Kude 选择要接入的会话。",v("label"))),
+        "confirmResume"=>("打开历史会话",format!("在 {} 中打开「{}」？\n\n这一步只打开会话，回到 Kude 后仍需勾选并确认接入。",v("label"),v("title"))),
+        "confirmPackage"=>{
+            let op=match v("method") {"remove"=>"卸载","restore"=>"安装","update"|"upgrade"=>"更新",_ if p["oldVersion"].is_string()=>"更新",_=>"安装"};
+            let note=if op=="卸载"{"删除本机驱动，所有项目都将停止使用。保留编程工具中的扩展和会话记录。".to_owned()}
+            else if p["path"].is_string(){format!("来源 · {}\nSHA-256 · {}\n\n插件会以你的系统账号运行，可访问本机文件和网络。只有信任该来源时才继续。该操作对本机所有项目生效。",v("path"),v("sha256"))}
+            else{"从 Kude 安装包中恢复本机驱动。编程工具中的扩展可单独管理。".into()};
+            ("管理本机驱动",format!("{}「{}」{}？\n\n{}",op,v("label"),v("version"),note))
+          },
+        "confirmExtension"=>("管理 Agent 插件",format!("允许「{}」{}？\n\n该操作会修改本机编程工具的配置，影响使用这个工具的所有项目。\n\n驱动 SHA-256 · {}",v("label"),if v("method")=="extension-uninstall"{"卸载扩展"}else{"安装或更新扩展"},v("sha256"))),
         "confirmDriver" if v("transport")=="registered"=>("连接已登记的会话",format!("允许 {} {} 在项目「{}」中显示本机登记的会话？\n\n来源 · {}\n\n仅使用 Kude 内置连接器，不运行插件目录中的代码。选择并确认会话后才能投递提醒。",v("label"),v("version"),v("projectName"),v("path"))),
-        "confirmDriver"=>("安装本机 Agent 驱动",format!("信任并安装 {} {}？\n\n当前项目 · {}\n来源 · {}\n代码 · 同目录的 driver.mjs\nSHA-256 · {}\n\n该驱动能发现会话和投递提醒，以当前系统账号运行，可读写文件、访问网络。独立进程不限制这些权限。仅安装你已检查且信任的代码。",v("label"),v("version"),v("projectName"),v("path"),v("sha256"))),
+        "confirmDriver"=>("安装本机 Agent 驱动",format!("信任并安装 {} {}？\n\n当前项目 · {}\n来源 · {}\n代码 · 同目录的 {}\nSHA-256 · {}\n\n该驱动能发现会话和投递提醒，以当前系统账号运行，可读写文件、访问网络。独立进程不限制这些权限。仅安装你已检查且信任的代码。",v("label"),v("version"),v("projectName"),v("path"),if v("transport")=="process"{"driver.exe"}else{"driver.mjs"},v("sha256"))),
         "openProtocol"=>{
             let state=app.state::<crate::Desktop>();
             return Ok(Value::Bool(state.protocols.get(v("pluginId")).is_some_and(|url|open(url))))

@@ -322,3 +322,47 @@ test('两个独立 Codex CLI 会话在同一回合里经 Kude 完成问答', opt
   assert.equal(messages.length, 2)
   assert.ok(!JSON.stringify(messages).includes('PRIVATE_'))
 })
+
+test(
+  'Codex loads the packaged Windows plugin in an isolated user profile',
+  {
+    ...opts,
+    skip: opts.skip || !process.env.KUDE_TEST_NATIVE_HOST,
+  },
+  async (t) => {
+    const profile = isolatedProfile(t)
+    const { cwd, env, root, cleanup } = profile
+    t.after(cleanup)
+    const { readdirSync } = await import('node:fs')
+    const out = join(root, 'plugin source')
+    const args = { cwd, env, windowsHide: true, timeout: 15000 }
+    if (process.env.KUDE_TEST_EXTENSION_DIR)
+      await (
+        await import('node:fs/promises')
+      ).cp(join(process.env.KUDE_TEST_EXTENSION_DIR, 'codex'), out, { recursive: true })
+    else
+      await run(process.execPath, ['scripts/package-codex.mjs', out, process.env.KUDE_TEST_NATIVE_HOST], {
+        windowsHide: true,
+      })
+    await run('codex', ['plugin', 'marketplace', 'add', out], args)
+    await run('codex', ['plugin', 'add', 'kude@kude-local'], args)
+    let active = false
+    const provider = createServer(async (req, res) => {
+      await readRequest(req)
+      try {
+        active = readdirSync(join(env.USERPROFILE, '.kude', 'codex-active')).some((s) => s.endsWith('.json'))
+      } catch {}
+      replyStream(res, 0, {
+        type: 'message',
+        id: 'msg_plugin',
+        role: 'assistant',
+        status: 'completed',
+        content: [{ type: 'output_text', text: 'ok', annotations: [] }],
+      })
+    })
+    t.after(() => provider.close())
+    await new Promise((resolve) => provider.listen(0, '127.0.0.1', resolve))
+    const cli = await startCodex(profile, 'http://127.0.0.1:' + provider.address().port + '/v1', null, [])
+    assert.ok(active, cli.stderr)
+  },
+)

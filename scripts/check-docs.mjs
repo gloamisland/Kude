@@ -157,7 +157,13 @@ for (const path of sources) {
       }
     }
     if (path.endsWith('pages.yml')) {
-      assert.deepEqual(Object.keys(doc.on), ['workflow_dispatch'])
+      assert.deepEqual(Object.keys(doc.on), ['workflow_dispatch', 'workflow_run'])
+      assert.deepEqual(doc.on.workflow_run, { workflows: ['Verify Kude', 'Release Kude'], types: ['completed'] })
+      assert.ok(doc.jobs.build.if.includes("workflow_run.conclusion == 'success'"))
+      assert.ok(doc.jobs.build.if.includes("workflow_run.event == 'push'"))
+      assert.ok(doc.jobs.build.if.includes('workflow_run.head_repository.full_name == github.repository'))
+      assert.ok(doc.jobs.build.steps.some(step => step.id === 'ready' && step.run.includes('WORKSPACE_RELEASE')))
+      assert.equal(doc.jobs.deploy.if, "needs.build.outputs.publish == 'true'")
       assert.equal(doc.jobs.build.permissions.pages, 'read')
       assert.equal(doc.jobs.deploy.permissions.pages, 'write')
       assert.equal(doc.jobs.deploy.needs, 'build')

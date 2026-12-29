@@ -37,6 +37,8 @@ import {
   CodeXml,
   CornerDownRight,
   Files,
+  NotebookPen,
+  MessageCircleQuestion,
   Hash,
   Link2,
   LockKeyhole,
@@ -253,12 +255,20 @@ function RoomContent() {
     useApp()
   const { appearance, personalize, session, answeredItems = [], go } = useApp()
   const [viewInfo, setView] = useState('files')
+  const bots = agents.filter((a) => a.spaceIds?.includes(space.id) && !human(a))
+  const emptyDirect = !agents.some(
+    (a) => a.id !== me.id && !a.sample && !a.removed && a.spaceIds?.includes(space.id),
+  )
+  // A preference set by the user takes precedence over the empty room default.
+  const showDetails =
+    appearance.inspector ??
+    !!(bots.length || space.refs?.length || space.memberIds?.length || space.description?.trim())
   function inspector(next) {
     details(next)
     if (window.innerWidth >= 1080) personalize('inspector', next)
   }
   const [tab, filter] = useState(() => session.tabs.get(space.id) || 'all'),
-    [context, details] = useState(() => window.innerWidth >= 1080 && appearance.inspector !== false)
+    [context, details] = useState(() => window.innerWidth >= 1080 && showDetails)
   const [thread, selectThread] = useState(null)
   const [target, setTarget] = useState(() => session.recipients.get(space.id) || '*')
   function chooseRecipient(id) {
@@ -270,15 +280,14 @@ function RoomContent() {
     end = useRef(true),
     highlight = useRef(null),
     restore = useRef(null)
-  const bots = agents.filter((a) => a.spaceIds?.includes(space.id) && !human(a))
   const drawer = useRef(null)
   const toggleDetails = useRef(null)
   useEffect(() => {
     const wide = window.matchMedia('(min-width:1080px)')
-    const resize = () => details(wide.matches && appearance.inspector !== false)
+    const resize = () => details(wide.matches && showDetails)
     wide.addEventListener('change', resize)
     return () => wide.removeEventListener('change', resize)
-  }, [appearance.inspector])
+  }, [showDetails])
   const closeInfo = () => {
     inspector(false)
     requestAnimationFrame(() => toggleDetails.current?.focus())
@@ -582,8 +591,8 @@ function RoomContent() {
                     </span>
                   </h1>
                   <span className="threadScope ell">
-                    {localNote ? '本机记录' : thread.to === '*' ? '仅原参与者' : '定向消息'} ·{' '}
-                    {children.length} 条回复
+                    {localNote ? '笔记' : thread.to === '*' ? '仅原参与者' : '定向消息'} · {children.length}{' '}
+                    条回复
                   </span>
                 </>
               ) : (
@@ -698,7 +707,9 @@ function RoomContent() {
                     thread
                       ? historic.error || '返回空间后查看近期消息。'
                       : tab === 'dm'
-                        ? '在输入框旁选择收件人，向成员或会话提问。'
+                        ? emptyDirect
+                          ? '先在讨论中接入会话或邀请同事，再来这里提问。'
+                          : '选择收件人，向成员或会话单独提问。'
                         : tab === 'decision'
                           ? '会话提交的决策请求会显示在这里。'
                           : '发送一条空间消息，或选择成员或会话定向提问。'
@@ -745,12 +756,18 @@ function RoomContent() {
                   : sampleThread
                     ? '此讨论包含演示会话，仅供查看。'
                     : localNote
-                      ? '这条消息发出时没有其他收件人。接入 Agent 后，请在空间中发起新讨论。'
+                      ? '笔记只保存在这台电脑上。要分享内容，请复制到新的空间消息中。'
                       : '当前无法回复这条讨论。'}
               </p>
+            ) : tab === 'dm' && emptyDirect && !thread && target === '*' ? (
+              <div className="composePad notePrompt">
+                <button type="button" className="btn" onClick={() => change('all')}>
+                  回到讨论
+                </button>
+              </div>
             ) : tab === 'decision' && !thread ? null : (
               <Compose
-                key={thread?.id || 'main'}
+                key={space.id + ':' + (thread?.id || 'main')}
                 target={target}
                 to={chooseRecipient}
                 share={() => {
@@ -872,7 +889,7 @@ function deliveryLabel(m, recipient) {
   }
   if (read === total) return total + ' 个收件人已读取'
   return [
-    delivered + read + '/' + total + ' 已送达',
+    delivered + read + '/' + total + ' 已送达设备',
     read > 0 && read + ' 已读取',
     queued > blocked && queued - blocked + ' 等待投递',
     blocked > 0 && blocked + ' 项已暂停',
@@ -990,7 +1007,11 @@ function messageIdentity(a, plugins, fallback) {
     title: [label, host && !name.includes(host) && host, a?.role].filter(Boolean).join(' · '),
     content: (
       <>
-        {owner && <span className="messageOwner"><bdi className="ell">{owner}</bdi>的 </span>}
+        {owner && (
+          <span className="messageOwner">
+            <bdi className="ell">{owner}</bdi>的{' '}
+          </span>
+        )}
         <bdi className="ell">{name}</bdi>
       </>
     ),
@@ -1051,8 +1072,8 @@ function Message({ m, thread, parent, replies, showThread, contiguous, askAgent 
           )}
           <time title={pretty(m.createdAt)}>{clock(m.createdAt)}</time>
           {localNote && (
-            <span className="mine localNote" title="当时没有其他收件人，消息仅保存在本机">
-              仅本机
+            <span className="mine localNote" title="这条笔记没有发给其他成员或会话">
+              笔记 · 仅此设备
             </span>
           )}
         </div>
@@ -1184,7 +1205,8 @@ function Message({ m, thread, parent, replies, showThread, contiguous, askAgent 
             {!decision && canTrack ? (
               <button
                 className="delivery clickable"
-                title="查看投递详情"
+                title={direct ? '查看投递详情' : '空间消息仅同步信息。点击查看投递详情'}
+                aria-label={'查看投递详情 · ' + deliveryLabel(m, to)}
                 onClick={() => open('delivery', { id: m.id, original: m })}
               >
                 {m.delivery.queued ? <Clock size={12} /> : <CheckCheck size={13} />}
@@ -1244,7 +1266,8 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
   const teammates = agents.filter(
     (a) => a.id !== me.id && human(a) && !a.sample && !a.removed && a.spaceIds.includes(space.id),
   )
-  const contacts = picker === 'agents' ? [...people, ...teammates] : people
+  const choosingQuestion = picker === 'question'
+  const contacts = picker === 'agents' || choosingQuestion ? [...people, ...teammates] : people
   const suffix = (a) => ((human(a) && a.memberId) || a.id).slice(-8)
   const choices = !query.trim()
     ? contacts
@@ -1270,7 +1293,8 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
     shared = recipient === '*'
   const restricted = !!space.memberIds?.length
   const preview = useAudience(space.id, shared && reply ? reply.id : null)
-  const localOnly = !agents.some((a) => a.id !== me.id && !a.sample && a.spaceIds.includes(space.id))
+  const localOnly = !preview.ids.length
+  const [editingNote, editNote] = useState(false)
   const note = shared && !reply && localOnly
   const departed = !!recipient && !shared && (!agent?.spaceIds?.includes(space.id) || agent.removed)
   const sameName = (a) => !!actor[a?.id]?.tag
@@ -1295,7 +1319,7 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
   const hasDraft = (id) => session.drafts.has(replyDraftKey(space.id, id))
   const mentions = shared && !reply ? session.mentions.get(draftId) || [] : []
   const outdated = (m) =>
-    !people.some(
+    ![...people, ...teammates].some(
       (a) => a.id === m.id && !a.paused && JSON.stringify(recipientSnapshot(a)) === JSON.stringify(m),
     )
   function mention(a) {
@@ -1327,16 +1351,28 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
   const inspect = () => open('audience', { spaceId: space.id, rootId: reply?.id, draftId })
   const original = session.audiences.get(draftId)
   const dirty = !!draft || !!file || !!mentions.length
+  const compactNote = note && !editingNote && !dirty && !loading && !submitting && !previewBlocked
   const previousAttempt = !busy && session.sendAttempts.get(draftId)
   const singleMention = mentions.length === 1 && !outdated(mentions[0]) ? mentions[0] : null
-  function askInstead() {
-    if (!singleMention || changed || loading || busy || previousAttempt) return
-    const id = singleMention.id
+  function askInstead(target) {
+    if (
+      !target ||
+      outdated(target) ||
+      !shared ||
+      reply ||
+      changed ||
+      previewBlocked ||
+      loading ||
+      busy ||
+      previousAttempt
+    )
+      return
+    const id = target.id
     if (hasDraft(id)) {
       pick(id)
       return
     }
-    if (composer.moveToQuestion(replyDraftKey(space.id, id), singleMention)) pick(id)
+    if (composer.moveToQuestion(replyDraftKey(space.id, id), target)) pick(id)
   }
   const retry =
     previousAttempt &&
@@ -1350,6 +1386,16 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
   const awaitingAudience = shared && !!reply && !dirty && previewBlocked
   const canAttach = !!recipient && !departed && !awaitingAudience
   const changed = dirty && audience !== null && original !== undefined && original !== audience
+  const offerQuestion =
+    shared &&
+    !note &&
+    !reply &&
+    !mentions.length &&
+    !previousAttempt &&
+    !changed &&
+    !previewBlocked &&
+    (people.length > 0 || teammates.length > 0) &&
+    /[?？]$/u.test(text.trim())
   const identityChanged = dirty && direct && original && JSON.stringify(original) !== JSON.stringify(direct)
   const disabled =
     loading ||
@@ -1379,9 +1425,10 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
             : '向 ' + recipientName + ' 提问'
   useLayoutEffect(() => {
     const el = input.current
+    if (!el) return
     el.style.height = 'auto'
     el.style.height = Math.min(154, Math.max(46, el.scrollHeight)) + 'px'
-  }, [draft, draftId])
+  }, [draft, draftId, compactNote])
   // Restore the caret at commit, before the user can type or select
   // another draft. A late frame callback can replace a newer selection.
   const caret = useRef(null)
@@ -1397,14 +1444,22 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
     if (!el || !recipient || awaitingAudience) return
     const start = el.selectionStart,
       end = el.selectionEnd
+    const unwrap =
+      after &&
+      start >= before.length &&
+      text.slice(start - before.length, start) === before &&
+      text.startsWith(after, end)
     const content = after === undefined ? '' : text.slice(start, end)
-    const next = text.slice(0, start) + before + content + (after || '') + text.slice(end)
+    const next = unwrap
+      ? text.slice(0, start - before.length) + content + text.slice(end + after.length)
+      : text.slice(0, start) + before + content + (after || '') + text.slice(end)
+    const offset = unwrap ? start - before.length : start + before.length
     if (lead.length + next.length > 8000) return toast('插入后会超过 8000 字，请先缩短消息。', true)
     caret.current = {
       draftId,
       text: next,
-      start: start + before.length,
-      end: start + before.length + content.length,
+      start: offset,
+      end: offset + content.length,
     }
     set(lead + next)
     toggle(null)
@@ -1453,6 +1508,10 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
         e.currentTarget.querySelector('button[aria-pressed]:not(:disabled)')?.click()
         return
       }
+      if (choosingQuestion) {
+        e.currentTarget.querySelector('button[data-recipient]:not(:disabled)')?.click()
+        return
+      }
       keys[1]?.click()
     } else if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
       e.preventDefault()
@@ -1483,6 +1542,7 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
       () => {
         session.mentions.delete(draftId)
         composer.sent(body)
+        if (note) editNote(false)
         sent(recipient)
         toggle(null)
       },
@@ -1494,6 +1554,54 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
     toggle(null)
     requestAnimationFrame(() => input.current?.focus())
   }
+  if (compactNote)
+    return (
+      <div className="composePad notePrompt">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            editNote(true)
+            requestAnimationFrame(() => input.current?.focus())
+          }}
+        >
+          <NotebookPen size={16} />
+          写笔记
+        </button>
+        <span>空间里还只有你。笔记只保存在这台电脑上。</span>
+      </div>
+    )
+  const sendLabel = note ? '保存笔记' : reply ? '回复' : shared ? '发送' : '提问'
+  const targetLabel = shared
+    ? (restricted ? '仅限本空间' : '发到空间') + '，切换收件人'
+    : recipient
+      ? '问 ' + recipientName + '，切换收件人'
+      : '选择收件人'
+  const sendHint = submitting
+    ? note
+      ? '正在保存…'
+      : '正在发送…'
+    : !recipient
+      ? '请先选择收件人'
+      : offline
+        ? '请先恢复连接'
+        : busy || loading
+          ? '请等待当前操作完成'
+          : departed
+            ? '对方已离开，请换一个收件人'
+            : changed || identityChanged || mentions.some(outdated)
+              ? '收件人有变化，请先确认'
+              : previewBlocked || review.warning
+                ? '请先确认回复范围'
+                : !text.trim()
+                  ? note
+                    ? '先写下笔记内容'
+                    : file
+                      ? '请为附件添加说明'
+                      : shared || reply
+                        ? '先输入消息内容'
+                        : '先写下你的问题'
+                  : sendTitle
   return (
     <div className="composePad">
       {review.warning}
@@ -1526,7 +1634,7 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
             {original === null
               ? '开始写草稿时尚未取得名单。'
               : !original
-                ? '这份草稿原本没有其他收件人。'
+                ? '这份草稿原来是私人笔记。请先确认要分享给谁。'
                 : '写草稿后，收件范围有变化。'}
           </span>
           <button type="button" className="link" onClick={inspect}>
@@ -1554,7 +1662,7 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
           {offline || relay.status !== 'online'
             ? '团队连接中断，暂时无法确认对方状态。'
             : !agent.gatewayOnline
-              ? '对方设备离线。发送后保存在本机，等双方网关同时在线再投递。'
+              ? '对方设备离线。消息会先保存在本机，双方的 Kude 同时在线后自动投递。'
               : human(agent)
                 ? '对方设备可以收件。只有这位成员会收到，不会通知其会话。'
                 : agent.paused
@@ -1575,7 +1683,7 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
                 : agent.automatic?.status === 'offline'
                   ? '原会话离线，重新打开后可继续收信。发送消息不会唤醒它。'
                   : agent.automatic?.checking
-                    ? '正在检查连接。可以先提问，请在原应用中确认工具权限。'
+                    ? '正在检查连接。可以先提问，如有授权提示，请在相应会话中确认。'
                     : '该会话离线，重新接入后可查收。发送消息不会唤醒它。'}
             {canReconnect(agent) && !offline && relay.status !== 'unauthorized' && (
               <button className="link" type="button" onClick={() => open('reconnect', { ids: [agent.id] })}>
@@ -1630,6 +1738,22 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
         className={'compose ' + (shared ? '' : 'privateCompose')}
         ref={box}
       >
+        {offerQuestion && (
+          <div className="mentionDraft">
+            <div className="row wrap mentionRoute">
+              <span>空间消息不会指定谁来回答。</span>
+              <button
+                type="button"
+                className="link"
+                disabled={busy || loading}
+                aria-expanded={choosingQuestion}
+                onClick={() => popup('question')}
+              >
+                选择收件人提问
+              </button>
+            </div>
+          </div>
+        )}
         {!!mentions.length && (
           <div className="mentionDraft">
             <div className="row wrap mentionRoute">
@@ -1644,7 +1768,7 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
                       ? '保留空间草稿，打开已有的定向草稿'
                       : '把正文和附件移到定向草稿，确认后再发送。答复只回给你。'
                   }
-                  onClick={askInstead}
+                  onClick={() => askInstead(singleMention)}
                 >
                   {hasDraft(singleMention.id) ? '查看定向草稿' : '改为定向提问'}
                 </button>
@@ -1669,7 +1793,7 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
         {composer.preview(
           shared
             ? note
-              ? '仅本机'
+              ? '只保存在这台电脑上'
               : reply
                 ? '原讨论参与者可见'
                 : '整个空间可见'
@@ -1677,12 +1801,30 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
           dismiss,
           canAttach,
         )}
+        {note && (
+          <div className="row noteContext">
+            <NotebookPen size={15} />
+            <b>笔记</b>
+            <span className="grow">只保存在这台电脑上，不会发给后来加入的人或会话。</span>
+            {!dirty && !loading && (
+              <IconButton
+                title="收起笔记"
+                onClick={() => {
+                  toggle(null)
+                  editNote(false)
+                }}
+              >
+                <X size={15} />
+              </IconButton>
+            )}
+          </div>
+        )}
         <textarea
           id="compose"
           maxLength={8000 - lead.length}
           ref={input}
           rows={2}
-          aria-label="撰写消息"
+          aria-label={note ? '笔记内容' : '撰写消息'}
           aria-busy={shared && preview.loading}
           placeholder={
             awaitingAudience
@@ -1690,7 +1832,9 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
                 ? '正在核对原讨论的收件人…'
                 : '收件名单不可用，暂时无法回复'
               : file
-                ? '请补充问题或说明，再发送附件…'
+                ? note
+                  ? '写下附件说明…'
+                  : '请补充问题或说明，再发送附件…'
                 : reply
                   ? shared
                     ? '仅回复本讨论的原参与者…'
@@ -1702,12 +1846,12 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
                       '…'
                   : shared
                     ? note
-                      ? '写一条本机记录…'
+                      ? '写下想法或待办…'
                       : !people.length
                         ? restricted
                           ? '发给本空间的指定成员…'
                           : '发给这个空间的成员…'
-                        : '发到整个空间，输入 @ 提醒会话'
+                        : '发到空间，输入 @ 提醒会话…'
                     : !recipient
                       ? teammates.length
                         ? '点击下方选择成员或会话'
@@ -1738,7 +1882,7 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
               if (!recipient) popup('agents')
               else submit()
             }
-            if (e.key === '@' && !reply && people.length && (shared || !recipient)) {
+            if (e.key === '@' && !note && !reply && people.length && (shared || !recipient)) {
               const { selectionStart: start, selectionEnd: end } = e.currentTarget
               // Keep addresses and inline tokens literal, e.g. name@example.
               if (start !== end || (start && /[A-Za-z0-9._%+@-]/.test(text[start - 1]))) return
@@ -1749,125 +1893,138 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
           onChange={(e) => set(lead + e.target.value)}
         />
         <div className="row composeBar">
-          <button
-            className={'dest ' + (!shared ? 'direct' : '')}
-            disabled={!!reply && !shared}
-            title={
-              shared
-                ? reply
-                  ? '仅发送给原讨论参与者'
-                  : note
-                    ? '当前没有其他收件人，将存为本机记录'
-                    : '发送到整个空间'
-                : recipient
-                  ? '仅发给 ' + (agent ? address(agent) : '已离开的会话')
-                  : teammates.length
-                    ? '选择定向提问的成员或会话'
-                    : '选择定向提问的 Agent'
-            }
-            aria-expanded={!!reply ? undefined : picker === 'agents'}
-            onClick={() => (reply && shared ? inspect() : popup('agents'))}
-          >
-            {shared && !restricted && !note ? <Hash size={14} /> : <LockKeyhole size={13} />}
-            <span className="ell">
-              {shared
-                ? reply
-                  ? '原参与者'
-                  : note
-                    ? '仅本机'
-                    : restricted
-                      ? '仅限本空间'
-                      : '整个空间'
-                : recipient
-                  ? recipientName
-                  : teammates.length
-                    ? '选择收件人'
-                    : '选择 Agent'}
-            </span>
-            {!reply && <ChevronDown size={12} />}
-          </button>
-          {shared && !note && (
-            <button
-              type="button"
-              className="audienceCount"
-              aria-label="查看收件名单"
-              title="查看收件名单"
-              onClick={inspect}
-            >
-              <Users size={13} />
-              {preview.key === null ? '…' : preview.ids.length}
-            </button>
+          {!note && (
+            <div className="row composeDestination">
+              <button
+                type="button"
+                className={'dest ' + (!shared ? 'direct' : '')}
+                disabled={!!reply && !shared}
+                aria-label={reply ? (shared ? '查看收件名单' : undefined) : targetLabel}
+                data-tip={
+                  reply
+                    ? shared
+                      ? '查看原讨论的收件人'
+                      : '只回复 ' + recipientName
+                    : shared
+                      ? '发到空间，或选择一个人或会话单独提问'
+                      : recipient
+                        ? '只问 ' + (agent ? address(agent) : '已离开的会话') + '，点击更换'
+                        : '选择要提问的对象'
+                }
+                aria-expanded={reply ? undefined : picker === 'agents'}
+                onClick={() => (reply ? inspect() : popup('agents'))}
+              >
+                {shared ? (
+                  restricted ? (
+                    <LockKeyhole size={14} />
+                  ) : (
+                    <Hash size={15} />
+                  )
+                ) : (
+                  <MessageCircleQuestion size={15} />
+                )}
+                <span className="ell">
+                  {shared
+                    ? reply
+                      ? '原参与者'
+                      : restricted
+                        ? '仅限本空间'
+                        : '发到空间'
+                    : recipient
+                      ? (reply ? '回复 ' : '问 ') + recipientName
+                      : '选择收件人'}
+                </span>
+                {!reply && <ChevronDown size={13} />}
+              </button>
+              {shared && !reply && (
+                <button
+                  type="button"
+                  className="audienceCount"
+                  aria-label="查看收件名单"
+                  data-tip="查看谁会收到这条消息"
+                  onClick={inspect}
+                >
+                  <Users size={14} />
+                  {preview.key === null ? '…' : preview.ids.length}
+                </button>
+              )}
+            </div>
           )}
-          <i className="divider" />
-          {!reply && (
-            <IconButton
-              title={teammates.length ? '选择成员或 Agent 定向提问' : '选择 Agent 定向提问'}
-              aria-expanded={picker === 'agents'}
-              onClick={() => popup('agents')}
-            >
-              <LockKeyhole size={16} />
-            </IconButton>
+          {recipient && (
+            <>
+              {shared && !reply && !note && people.length > 0 && (
+                <IconButton
+                  title="在空间中提醒会话"
+                  data-tip="@ 只提醒对方查看，需要答复请单独提问"
+                  aria-expanded={picker === 'mentions'}
+                  onClick={() => popup('mentions')}
+                >
+                  <AtSign size={17} />
+                </IconButton>
+              )}
+              <IconButton
+                title={file ? '替换文本附件' : '添加文本附件'}
+                data-tip={(file ? '替换附件' : '添加附件') + ' · .md / .txt / .json，限 1 个，≤ 8 KiB'}
+                disabled={!canAttach || busy || loading}
+                onClick={() => {
+                  toggle(null)
+                  upload.current.click()
+                }}
+              >
+                <Paperclip size={16} />
+              </IconButton>
+              <IconButton
+                title="引用项目资料"
+                data-tip={
+                  knowledge.configured || space.refs?.length
+                    ? '引用文件路径或版本号，不附带文件内容'
+                    : '连接项目 Git 后可引用资料'
+                }
+                disabled={!recipient || awaitingAudience}
+                aria-expanded={picker === 'files'}
+                onClick={() => popup('files')}
+              >
+                <Files size={16} />
+              </IconButton>
+              <IconButton
+                className="format"
+                title="加粗"
+                aria-keyshortcuts="Control+B"
+                disabled={!recipient || awaitingAudience}
+                onClick={() => format('bold')}
+              >
+                <Bold size={16} />
+              </IconButton>
+              <IconButton
+                className="format"
+                title="代码"
+                data-tip="代码 · 选中多行可插入代码块"
+                aria-keyshortcuts="Control+E"
+                disabled={!recipient || awaitingAudience}
+                onClick={() => format('code')}
+              >
+                <CodeXml size={17} />
+              </IconButton>
+            </>
           )}
-          {shared && !reply && !note && people.length > 0 && (
-            <IconButton
-              title="在空间中提醒会话"
-              aria-expanded={picker === 'mentions'}
-              onClick={() => popup('mentions')}
-            >
-              <AtSign size={17} />
-            </IconButton>
-          )}
-          <IconButton
-            title={file ? '替换文本附件' : '添加文本附件'}
-            disabled={!canAttach || busy || loading}
-            onClick={() => {
-              toggle(null)
-              upload.current.click()
-            }}
-          >
-            <Paperclip size={16} />
-          </IconButton>
-          <IconButton
-            title="引用项目资料"
-            disabled={!recipient || awaitingAudience}
-            aria-expanded={picker === 'files'}
-            onClick={() => popup('files')}
-          >
-            <Files size={16} />
-          </IconButton>
-          <IconButton
-            className="format"
-            title="加粗（Ctrl+B）"
-            disabled={!recipient || awaitingAudience}
-            onClick={() => format('bold')}
-          >
-            <Bold size={16} />
-          </IconButton>
-          <IconButton
-            className="format"
-            title="行内代码（Ctrl+E）"
-            disabled={!recipient || awaitingAudience}
-            onClick={() => format('code')}
-          >
-            <CodeXml size={17} />
-          </IconButton>
           <div className="grow" />
           {appearance.ctrlEnterSends && draft.length <= 7400 && (
             <small className="composeShortcut">{sendKeys}</small>
           )}
           {draft.length > 7400 ? <small className="charCount">{draft.length}/8000</small> : null}
           <button
-            aria-label="发送消息"
+            aria-label={note ? '保存笔记' : '发送消息'}
             aria-busy={submitting}
             aria-keyshortcuts={appearance.ctrlEnterSends ? 'Control+Enter' : 'Enter'}
-            title={submitting ? (note ? '正在保存…' : '正在发送…') : sendTitle + ' (' + sendKeys + ')'}
+            data-tip={sendHint}
             disabled={disabled}
             className="send"
             onClick={submit}
           >
             <PendingMark active={submitting} size={18}>
-              <ArrowUp size={17} />
+              {note ? <Check size={16} /> : <ArrowUp size={16} />}
             </PendingMark>
+            <span>{sendLabel}</span>
           </button>
         </div>
         {picker && (
@@ -1875,7 +2032,13 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
             className="pop targets"
             role="group"
             aria-label={
-              picker === 'mentions' ? '提醒会话' : picker === 'agents' ? '选择收件范围' : '插入文件路径'
+              picker === 'mentions'
+                ? '提醒会话'
+                : choosingQuestion
+                  ? '选择提问对象'
+                  : picker === 'agents'
+                    ? '选择收件范围'
+                    : '插入文件路径'
             }
             onKeyDown={navigate}
           >
@@ -1917,24 +2080,26 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
                 {!choices.length && <p className="hint">没有匹配的会话</p>}
                 <button onClick={dismiss}>完成选择 · {mentions.length}/8</button>
               </>
-            ) : picker === 'agents' ? (
+            ) : picker === 'agents' || choosingQuestion ? (
               <>
                 <div className="tinyTitle" role="status">
-                  {!query.trim()
-                    ? teammates.length
-                      ? '定向提问只发给选中的成员或会话'
-                      : '收件范围'
-                    : choices.length > 1
-                      ? choices.some(human)
-                        ? `匹配 ${choices.length} 个收件人，请核对成员编号和职责`
-                        : `匹配 ${choices.length} 个会话，请核对职责后选择`
-                      : '收件范围'}
+                  {choosingQuestion
+                    ? '选择后移入定向草稿，确认后再发送。已有草稿时会保留两份。'
+                    : !query.trim()
+                      ? teammates.length
+                        ? '定向提问只发给选中的成员或会话'
+                        : '收件范围'
+                      : choices.length > 1
+                        ? choices.some(human)
+                          ? `匹配 ${choices.length} 个收件人，请核对成员编号和职责`
+                          : `匹配 ${choices.length} 个会话，请核对职责后选择`
+                        : '收件范围'}
                 </div>
-                {!directOnly && !query.trim() && (
+                {!directOnly && !choosingQuestion && !query.trim() && (
                   <button aria-current={shared} onClick={() => pick('*')}>
                     {restricted || localOnly ? <LockKeyhole size={16} /> : <Hash size={16} />}
                     <span className="grow">
-                      {localOnly ? '仅本机' : restricted ? '仅限本空间' : '整个空间'}
+                      {localOnly ? '只保存在这台电脑上' : restricted ? '仅限本空间' : '整个空间'}
                     </span>
                     {hasDraft('*') && <small className="scopeDraft">草稿</small>}
                     {shared && <Check size={14} />}
@@ -1947,7 +2112,8 @@ function Compose({ people, reply, destination, sent, directOnly, target, to, sha
                     )}
                     <button
                       title={address(a)}
-                      onClick={() => pick(a.id)}
+                      onClick={() => (choosingQuestion ? askInstead(recipientSnapshot(a)) : pick(a.id))}
+                      disabled={choosingQuestion && (!offerQuestion || a.paused || busy || loading)}
                       data-recipient={a.id}
                       aria-current={a.id === recipient}
                     >

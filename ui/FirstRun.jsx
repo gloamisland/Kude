@@ -12,7 +12,17 @@ import {
   Plus,
   UserRoundPlus,
 } from 'lucide-react'
-import { Avatar, CopyButton, Footer, Modal, ProfileAudience, human, status, useApp } from './kit'
+import {
+  Avatar,
+  CopyButton,
+  Footer,
+  Modal,
+  ProfileAudience,
+  human,
+  onlineSession,
+  status,
+  useApp,
+} from './kit'
 import { automaticLabel, automaticTone } from './NativeSessions'
 import './firstRun.css'
 
@@ -22,13 +32,7 @@ export const manualParticipants = (agents, id) =>
   participants(agents, id).filter((a) => !a.automatic && !a.autoLinked)
 // An identity survives a cancelled launch or a stopped gateway. Only advertise
 // live collaboration after its own host has actually checked in.
-export const readySession = (a) =>
-  !!a.online &&
-  !a.paused &&
-  !a.threadConflict &&
-  !a.threadPending &&
-  !a.automatic?.checking &&
-  !['failed', 'offline'].includes(a.automatic?.status)
+export const readySession = (a) => onlineSession(a) && !a.automatic?.checking
 export function sessionAction(a) {
   if (a.paused) return ['查看会话', 'agent']
   if (a.automatic) return ['查看收信状态', 'automatic']
@@ -47,7 +51,10 @@ function KnowledgeLink({ space }) {
       className="link"
       onClick={() => {
         if (current?.id !== space.id) go('room', space.id)
-        open(knowledge.configured ? 'refs' : 'configure')
+        open(knowledge.configured ? 'refs' : 'configure', {
+          spaceId: space.id,
+          returnToRefs: !knowledge.configured,
+        })
       }}
     >
       <GitBranch size={14} />
@@ -153,36 +160,39 @@ export function sessionOptions(agents, spaceId, canLaunch, open) {
   options.push({
     Icon: Laptop,
     label: '接入本机会话',
-    detail: '选择本机已打开的对话，原记录留在原应用里。',
+    detail: '沿用当前对话的任务和上下文。',
     action: () => open('addAgent', { spaceId }),
   })
   if (canLaunch)
     options.push({
       Icon: Plus,
       label: '新建会话',
-      detail: '在原应用或终端中开始新对话。',
+      detail: '在编程工具中开始一项新任务。',
       action: () => open('addAgent', { spaceId, createNew: true }),
     })
   return options
 }
 
-function welcome({ exchange, direct, recover, own, peers, available, canLaunch }) {
+function welcome({ exchange, direct, recover, own, peers, available, canLaunch, allPlugins }) {
   if (recover) {
+    const host = hostLabel(recover, allPlugins)
     if (recover.paused) return ['收信已暂停', '打开会话详情恢复收信，或接入其他会话。']
     if (!recover.automatic && !recover.autoLinked) {
       if (recover.threadConflict || recover.threadPending || recover.pairing || recover.nativeSession)
-        return ['核对原会话', '在原应用中确认工具权限，再核对会话身份。']
-      return ['等待会话连接', '在已打开的终端确认授权。还没启动？点「继续接入」沿用原身份。']
+        return ['核对原会话', '请在 ' + host + ' 中确认工具权限，再核对会话。']
+      return ['等待会话连接', '在 ' + host + ' 中加载 Kude 配置。已添加的会话可继续接入，无需重复创建。']
     }
     if (!recover.automatic) return ['恢复自动收信', '重新接入后，仍使用原身份和协作记录。']
+    if (recover.automatic.awaitingPermission)
+      return ['等待你确认权限', '请在 ' + host + ' 的原会话里查看权限请求。确认后会话才能继续收信。']
     if (recover.automatic.status === 'offline')
       return ['原会话已离线', '可以先提问。重新打开原会话后，它才能查收。']
     if (recover.automatic.status === 'failed')
-      return ['恢复自动收信', '在原应用中检查工具权限，再查看收信状态。']
-    return ['正在检查连接', '请在原应用中确认工具权限。']
+      return ['恢复自动收信', '请在 ' + host + ' 中检查 Kude 的工具权限，再重试。']
+    return ['正在检查连接', '如 ' + host + ' 提示确认工具权限，请在会话中处理。']
   }
   if (exchange || (direct?.automatic && peers.some((a) => !a.paused)))
-    return ['发起协作', '答复会回到提问的会话或本人。']
+    return ['发起协作', '自己提问，答复发给你。让会话提问，答复会回到那条会话。']
   if (direct && own.length > 1) {
     const other = own.find((a) => a.id !== direct.id && a.automatic?.awaitingPermission)
     return [
@@ -192,7 +202,7 @@ function welcome({ exchange, direct, recover, own, peers, available, canLaunch }
         : '可以先向已连接的会话提问。选择另一条会话查看连接状态。',
     ]
   }
-  if (direct) return ['向会话提问', '答复会发给你。再接入一条会话，就能让它们互相提问。']
+  if (direct) return ['向会话提问', '答复会发给你。也可以继续接入其他会话。']
   if (own.some(readySession)) return ['会话已连接', '可以核对收发状态，或在原会话中发起协作。']
   if (peers.length) return ['加入协作', '可以直接向同事的会话提问，也可以接入自己的会话。']
   return [
@@ -200,13 +210,13 @@ function welcome({ exchange, direct, recover, own, peers, available, canLaunch }
     available
       ? '项目中的会话可以同时参与多个空间。'
       : canLaunch
-        ? '选择参与这个空间的会话。'
-        : '在原应用中打开对话，再选择要接入的会话。',
+        ? '接入已有会话或新建会话，即可在这里提问。'
+        : '接入后，可以直接向会话提问，也可以让多个会话一起协作。',
   ]
 }
 
 export function FirstRun({ askAgent }) {
-  const { agents, space, open, relay, canLaunch, allPlugins } = useApp()
+  const { agents, space, open, relay, canLaunch, allPlugins, project, session } = useApp()
   const own = participants(agents, space.id)
   const options = sessionOptions(agents, space.id, canLaunch, open)
   const available = options[0].source === 'project'
@@ -229,7 +239,7 @@ export function FirstRun({ askAgent }) {
   const [expanded, showAll] = useState(false)
   const visible = expanded ? own : (exchange ? ready : own).slice(0, 2)
   if (target && !visible.includes(target)) visible[1] = target
-  const [title, guide] = welcome({ exchange, direct, recover, own, peers, available, canLaunch })
+  const [title, guide] = welcome({ exchange, direct, recover, own, peers, available, canLaunch, allPlugins })
   if (relay.status === 'unauthorized')
     return (
       <p className="hint">
@@ -340,8 +350,8 @@ export function FirstRun({ askAgent }) {
           )}
         </div>
       )}
-      <div className={pair || target ? 'sessionExtras sessionAdd' : 'row wrap'}>
-        {options.map(({ Icon, label, action }, i) => (
+      <div className={pair || target ? 'sessionExtras sessionAdd' : 'sessionChoices'}>
+        {options.map(({ Icon, label, action, detail }, i) => (
           <button
             key={label}
             type="button"
@@ -349,13 +359,38 @@ export function FirstRun({ askAgent }) {
             onClick={action}
           >
             <Icon size={15} aria-hidden />
-            {label}
+            {pair || target ? (
+              label
+            ) : (
+              <span>
+                <b>{label}</b>
+                <small aria-hidden="true">{detail}</small>
+              </span>
+            )}
+            {!pair && !target && <ChevronRight size={15} aria-hidden="true" />}
           </button>
         ))}
       </div>
       <div className="sessionExtras">
+        {!project.demo &&
+          !target &&
+          !pair &&
+          !peers.length &&
+          !space.memberIds?.length &&
+          !relay.pendingHost &&
+          (relay.status === 'local' || relay.admin) &&
+          !(session.guide && session.tourStep === 0) && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => open(relay.status === 'local' ? 'host' : 'invite')}
+            >
+              <UserRoundPlus size={14} />
+              邀请同事
+            </button>
+          )}
         <KnowledgeLink space={space} />
-        {!direct?.automatic && !recover && !pair && (
+        {!direct?.automatic && !pair && (
           <details key={space.id} className="manualEntry">
             <summary>
               其他接入方式 <ChevronDown size={13} aria-hidden />

@@ -3,6 +3,17 @@ import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
+const operatorSQL = Object.fromEntries(
+  readFileSync(new URL('./operator.sql', import.meta.url), 'utf8')
+    .split(/^-- @/m)
+    .slice(1)
+    .map((part) => {
+      const end = part.indexOf('\n')
+      return [part.slice(0, end).trim(), part.slice(end + 1).trim()]
+    }),
+)
+const pendingSQL = readFileSync(new URL('./pending.sql', import.meta.url), 'utf8')
+const receiptsSQL = readFileSync(new URL('./receipts.sql', import.meta.url), 'utf8')
 const messageRows = readFileSync(new URL('./message-rows.sql', import.meta.url), 'utf8')
 export function deliveryStatus(s) {
   if (s.queued) return 'queued'
@@ -123,6 +134,46 @@ export class Store {
       // Closing a connection rolls back any open schema transaction.
       db.close()
       throw error
+    }
+  }
+
+  // Local writes use this connection. Native inbound commits are serialized
+  // with outbound batches per project by Router. While Rust reads a WAL
+  // snapshot, invalidate only affected envelopes, not other busy projects.
+  // These temporary triggers never alter the shared on-disk schema.
+  useDesktopOutbox(prepare) {
+    const watching = new Map()
+    this.db.function('outbox_changed', (project, id) => {
+      for (const dirty of watching.get(project) || []) dirty.add(id)
+      return null
+    })
+    for (const table of [
+      'messages',
+      'message_files',
+      'audiences',
+      'deliveries',
+      'delivery_meta',
+      'receipt_queue',
+    ]) {
+      for (const action of ['INSERT', 'UPDATE', 'DELETE']) {
+        const row = action === 'DELETE' ? 'OLD' : 'NEW'
+        this.db.exec(`CREATE TEMP TRIGGER watch_${table}_${action} AFTER ${action} ON main.${table}
+          BEGIN SELECT outbox_changed(${row}.project, ${row}.id); END`)
+      }
+    }
+    this.prepareOutbox = prepare
+    this.watchOutbox = (project) => {
+      const dirty = new Set()
+      const active = watching.get(project) || new Set()
+      active.add(dirty)
+      watching.set(project, active)
+      return {
+        dirty,
+        close() {
+          if (!active.delete(dirty)) return
+          if (!active.size) watching.delete(project)
+        },
+      }
     }
   }
 
@@ -298,19 +349,9 @@ export class Store {
   }
   activity(pid, actor, spaces, source) {
     const scope = JSON.stringify(spaces)
-    const reads = this.db
-      .prepare(
-        `SELECT path,version,message,space,at FROM tool_reads WHERE project=? AND actor=? AND
-     ((message IS NULL AND source=?) OR (message IS NOT NULL AND space IN (SELECT value FROM json_each(?))))
-     ORDER BY at DESC,rowid DESC LIMIT 100`,
-      )
-      .all(pid, actor, source ?? null, scope)
+    const reads = this.db.prepare(operatorSQL.activityReads).all(pid, actor, source ?? null, scope)
     const sent = this.db
-      .prepare(
-        `SELECT data FROM messages WHERE project=? AND json_extract(data,'$.from')=? AND
-      json_extract(data,'$.spaceId') IN (SELECT value FROM json_each(?))
-      ORDER BY rowid DESC LIMIT 100`,
-      )
+      .prepare(operatorSQL.activitySent)
       .all(pid, actor, scope)
       .map(({ data }) => {
         const { id, kind, to, spaceId, createdAt, mentions, body } = JSON.parse(data)
@@ -458,39 +499,7 @@ export class Store {
     // A retry's backoff must never let a correction overtake an older answer.
     // Order private answers (including a human taking over) together. In a
     // public thread different speakers and different recipients are independent.
-    return this.db
-      .prepare(
-        `
-      WITH routes AS MATERIALIZED (
-        SELECT json_extract(r.value,'$[0]') AS endpoint,
-               json_extract(r.value,'$[1]') AS space,
-               json_extract(r.value,'$[2]') AS member
-        FROM json_each(?) r
-      )
-      SELECT d.id,d.target,m.data,coalesce(t.attempts,0) AS attempts
-      FROM deliveries d JOIN messages m USING(project,id)
-      LEFT JOIN delivery_meta t USING(project,id,target)
-      LEFT JOIN deliveries parent ON parent.project=d.project AND parent.target=d.target
-        AND parent.id=json_extract(m.data,'$.parentId')
-      JOIN routes peer ON d.target=peer.endpoint AND peer.space=json_extract(m.data,'$.spaceId')
-        AND peer.member IS NOT NULL
-      JOIN routes sender ON sender.endpoint=json_extract(m.data,'$.from') AND sender.space=peer.space
-        AND sender.member IS NULL
-      WHERE d.project=? AND d.state='queued'
-        AND (parent.state IS NULL OR parent.state IN ('delivered','read'))
-        AND (json_extract(m.data,'$.parentId') IS NULL OR (m.rowid,d.target) IN (
-          SELECT min(reply.rowid), q.target
-          FROM deliveries q INDEXED BY by_state JOIN messages reply USING(project,id)
-          WHERE q.project=? AND q.state='queued' AND json_extract(reply.data,'$.parentId') IS NOT NULL
-          GROUP BY q.target, json_extract(reply.data,'$.parentId'),
-            CASE WHEN json_extract(reply.data,'$.to')='*' THEN json_extract(reply.data,'$.from') END
-        ))
-        AND (json_extract(t.binding,'$.memberId') IS NULL OR peer.member=json_extract(t.binding,'$.memberId'))
-        AND (coalesce(t.nextAttemptAt,0)<=? OR t.nextAttemptAt>?)
-      ORDER BY CASE WHEN t.nextAttemptAt=-1 THEN 0 ELSE 1 END,
-        coalesce(nullif(t.lastAttemptAt,0),t.updatedAt,0),d.rowid LIMIT ?`,
-      )
-      .all(JSON.stringify(routes), pid, pid, now, now + 125000, limit)
+    return this.db.prepare(pendingSQL).all(JSON.stringify(routes), pid, pid, now, now + 125000, limit)
   }
   attempted(pid, id, target, attempts, now, due) {
     this.db
@@ -553,18 +562,7 @@ export class Store {
       .run(pid, id, from, to, spaceId, Number(read), Number(!!wantsConfirm))
   }
   receipts(pid, routes, now, limit) {
-    return this.db
-      .prepare(
-        `WITH routes AS MATERIALIZED (
-        SELECT json_extract(r.value,'$[0]') AS endpoint,json_extract(r.value,'$[1]') AS channel
-        FROM json_each(?) r)
-      SELECT q.*, json_extract(m.data,'$.acceptedBy') AS acceptedBy FROM receipt_queue q
-      JOIN messages m ON m.project=q.project AND m.id=q.id
-      JOIN routes recipient ON q.target=recipient.endpoint AND q.space=recipient.channel
-      JOIN routes sender ON q.source=sender.endpoint AND q.space=sender.channel
-      WHERE q.project=? AND (nextAt<=? OR nextAt>?) ORDER BY nextAt,q.rowid LIMIT ?`,
-      )
-      .all(JSON.stringify(routes), pid, now, now + 125000, limit)
+    return this.db.prepare(receiptsSQL).all(JSON.stringify(routes), pid, now, now + 125000, limit)
   }
   receiptAttempt(pid, id, from, attempts, next) {
     this.db
@@ -589,18 +587,7 @@ export class Store {
   }
   unread(pid, spaceIds, humanId, cursors = {}) {
     const positions = spaceIds.map((s) => [s, typeof cursors?.[s] === 'string' ? cursors[s] : null])
-    const rows = this.db
-      .prepare(
-        `WITH cursors AS (
-      SELECT json_extract(value,'$[0]') AS space,json_extract(value,'$[1]') AS last FROM json_each(?)
-    )
-    SELECT c.space,count(*) AS n FROM cursors c
-    LEFT JOIN messages seen ON seen.project=? AND seen.id=c.last AND json_extract(seen.data,'$.spaceId')=c.space
-    JOIN messages m ON m.project=? AND json_extract(m.data,'$.spaceId')=c.space
-      AND m.rowid>coalesce(seen.rowid,0)
-    WHERE json_extract(m.data,'$.from')!=? GROUP BY c.space`,
-      )
-      .all(JSON.stringify(positions), pid, pid, humanId)
+    const rows = this.db.prepare(operatorSQL.unread).all(JSON.stringify(positions), pid, pid, humanId)
     return Object.fromEntries(rows.map(({ space, n }) => [space, n]))
   }
   advance(pid, spaceId, lastId, nextId) {
@@ -612,11 +599,7 @@ export class Store {
   }
   inboxCount(pid, to, spaceIds) {
     return this.db
-      .prepare(
-        `SELECT count(*) AS n FROM deliveries JOIN messages USING(project,id)
-      WHERE project=? AND target=? AND state='delivered'
-      AND (? IS NULL OR json_extract(data,'$.spaceId') IN (SELECT value FROM json_each(?)))`,
-      )
+      .prepare(operatorSQL.inboxCount)
       .get(pid, to, spaceIds == null ? null : 1, JSON.stringify(spaceIds ?? [])).n
   }
   questionCounts(pid, self, spaceIds, peers) {
@@ -778,10 +761,16 @@ export class Store {
     }
   }
   latestDiscussion(pid, space, self, peers) {
-    return this.db.prepare(`SELECT m.id FROM messages m WHERE ${visibleUpdate('m')}
+    return (
+      this.db
+        .prepare(
+          `SELECT m.id FROM messages m WHERE ${visibleUpdate('m')}
       AND json_extract(m.data,'$.from')<>$self AND json_extract(m.data,'$.kind') IN ('post','reply')
       AND NOT EXISTS (SELECT 1 FROM json_each(m.data,'$.mentions') WHERE value=$self)
-      ORDER BY m.rowid DESC LIMIT 1`).get(updateScope(pid, space, self, peers))?.id ?? null
+      ORDER BY m.rowid DESC LIMIT 1`,
+        )
+        .get(updateScope(pid, space, self, peers))?.id ?? null
+    )
   }
   spaceUpdates(pid, space, self, peers, words, offset, limit) {
     const rows = this.db
@@ -915,13 +904,7 @@ export class Store {
     const last = before == null ? Number.MAX_SAFE_INTEGER : cursor(before)
     if (first == null || last == null || first >= last) return []
     return this.db
-      .prepare(
-        `SELECT data,state,${answerFields('messages')} FROM deliveries JOIN messages USING(project,id)
-      WHERE project=? AND target=? AND (state='delivered' OR (state='read' AND ?))
-        AND messages.rowid>? AND messages.rowid<?
-        AND (? IS NULL OR json_extract(data,'$.spaceId') IN (SELECT value FROM json_each(?)))
-      ORDER BY messages.rowid LIMIT ?`,
-      )
+      .prepare(operatorSQL.sessionInbox)
       .all(
         pid,
         to,
@@ -936,20 +919,12 @@ export class Store {
   }
   reply(pid, parent, to) {
     const row = this.db
-      .prepare(
-        `SELECT r.data FROM messages q JOIN messages r ON r.rowid=${answerSQL('q', true)}
-      WHERE q.project=? AND json_extract(q.data,'$.from')=? AND q.id=?`,
-      )
+      .prepare(operatorSQL.sessionReply)
       .get(pid, to, parent)
     return row && JSON.parse(row.data)
   }
   spaceCounts(pid) {
-    const rows = this.db
-      .prepare(
-        `SELECT json_extract(data,'$.spaceId') AS space,count(*) AS n
-      FROM messages WHERE project=? GROUP BY json_extract(data,'$.spaceId')`,
-      )
-      .all(pid)
+    const rows = this.db.prepare(operatorSQL.spaceCounts).all(pid)
     return Object.fromEntries(rows.map(({ space, n }) => [space, n]))
   }
   recordMentionFetch(pid, target, id) {
@@ -1038,27 +1013,7 @@ export class Store {
     const needle = query.toLowerCase()
     const rows = this.#rows(
       pid,
-      `AND m.rowid < COALESCE((SELECT rowid FROM messages WHERE project=? AND id=?),?)
-       AND json_extract(m.data,'$.spaceId') IN (SELECT value FROM json_each(?))
-       AND json_extract(m.data,'$.kind') IN ('ask','decision')
-       AND (json_extract(m.data,'$.from')=? OR json_extract(m.data,'$.to')=?)
-       AND (?='' OR ${messageHit('m')} OR
-         EXISTS (SELECT 1 FROM messages z WHERE z.rowid=${answerSQL('m', true)}
-           AND ${messageHit('z')}))
-       AND CASE ?
-         WHEN 'all' THEN 1
-         WHEN 'sent' THEN json_extract(m.data,'$.from')=? AND json_extract(m.data,'$.kind')='ask'
-         WHEN 'received' THEN json_extract(m.data,'$.to')=? AND json_extract(m.data,'$.kind')='ask'
-         WHEN 'decision' THEN json_extract(m.data,'$.kind')='decision'
-         WHEN 'mine' THEN
-           COALESCE(json_extract(m.data,'$.ownerHelp'),json_extract(m.data,'$.acceptedBy'),json_extract(m.data,'$.to'))=?
-           AND (CASE json_extract(m.data,'$.kind')
-             WHEN 'decision' THEN json_extract(m.data,'$.status')='pending'
-             ELSE json_extract(m.data,'$.status') IS NOT 'cancelled'
-               AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.project=m.project AND d.id=m.id AND d.state='cancelled')
-               AND ${answerSQL()} IS NULL END)
-       END
-       ORDER BY m.rowid DESC LIMIT ?`,
+      operatorSQL.exchanges,
       pid,
       before,
       before === null ? Number.MAX_SAFE_INTEGER : 0,
@@ -1079,10 +1034,7 @@ export class Store {
     const items = rows.slice(0, limit)
     const replies = this.#rows(
       pid,
-      `AND m.rowid IN (
-        SELECT rowid FROM messages WHERE project=? AND id IN (SELECT value FROM json_each(?))
-        UNION ALL SELECT ${answerSQL('q')} FROM messages q
-        WHERE q.project=? AND q.id IN (SELECT value FROM json_each(?)))`,
+      operatorSQL.answerPreviews,
       pid,
       JSON.stringify(items.flatMap((m) => [m.answerId, m.latestAnswerId].filter(Boolean))),
       pid,
@@ -1109,53 +1061,10 @@ export class Store {
     // Each independent queue has its own budget. Select only row IDs until the
     // final fetch so large bodies cannot spill into sorting or grouping.
     const local = JSON.stringify(localIds)
-    const asks = (field) => `
-        SELECT a.rowid AS seq FROM messages a
-        WHERE a.project=? AND json_extract(a.data,'$.kind')='ask'
-          AND json_extract(a.data,'$.${field}') IN (SELECT value FROM json_each(?))
-          AND json_extract(a.data,'$.status') IS NOT 'cancelled'
-          AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.project=a.project AND d.id=a.id AND d.state='cancelled')
-          AND ${answerSQL('a')} IS NULL
-        ORDER BY a.rowid DESC LIMIT 1000`
-    return this.#rows(
-      pid,
-      `AND m.rowid IN (
-      WITH incoming AS (${asks('to')}), outgoing AS (${asks('from')}), decisions AS (
-        SELECT rowid AS seq FROM messages WHERE project=? AND json_extract(data,'$.kind')='decision'
-          AND json_extract(data,'$.to')=? AND json_extract(data,'$.status')='pending'
-        ORDER BY rowid DESC LIMIT 1000
-      ), queued AS (
-        SELECT DISTINCT q.rowid AS seq FROM deliveries d JOIN messages q USING(project,id)
-        WHERE d.project=? AND d.state='queued' AND json_extract(q.data,'$.from') IN (SELECT value FROM json_each(?))
-        ORDER BY q.rowid DESC LIMIT 1000
-      )
-      SELECT seq FROM incoming UNION SELECT seq FROM outgoing UNION SELECT seq FROM decisions UNION SELECT seq FROM queued
-    ) ORDER BY m.rowid`,
-      pid,
-      local,
-      pid,
-      local,
-      pid,
-      humanId,
-      pid,
-      local,
-    )
+    return this.#rows(pid, operatorSQL.openItems, pid, local, pid, local, pid, humanId, pid, local)
   }
   answeredItems(pid, localIds) {
-    return this.#rows(
-      pid,
-      `AND m.rowid IN (
-      WITH actors AS MATERIALIZED (SELECT value FROM json_each(?)),
-      answered AS MATERIALIZED (
-        SELECT q.rowid AS seq, ${answerSQL('q', true)} AS reply FROM messages q
-        WHERE q.project=? AND json_extract(q.data,'$.kind')='ask'
-          AND (json_extract(q.data,'$.to') IN actors OR json_extract(q.data,'$.from') IN actors)
-      )
-      SELECT seq FROM answered WHERE reply IS NOT NULL ORDER BY reply DESC LIMIT 1000
-    ) ORDER BY m.rowid`,
-      JSON.stringify(localIds),
-      pid,
-    )
+    return this.#rows(pid, operatorSQL.answered, JSON.stringify(localIds), pid)
   }
   // Only search the canonical first and latest answers in the operator's
   // history. Never return message bodies or treat an asker's follow-up as an answer.
@@ -1166,11 +1075,7 @@ export class Store {
       .filter((q) => !spaceId || q.spaceId === spaceId)
       .flatMap((q) => [q.answerId, q.latestAnswerId].filter(Boolean))
     const matches = []
-    const stmt = this.db.prepare(`
-      SELECT id, json_extract(data,'$.body') AS body,
-        json_extract(data,'$.attachment.name') AS fileName FROM messages
-      WHERE project=? AND id IN (SELECT value FROM json_each(?))
-    `)
+    const stmt = this.db.prepare(operatorSQL.answerBodies)
     for (const { id, body, fileName } of stmt.iterate(pid, JSON.stringify(ids))) {
       const text = (fileName ? body + '\n' + fileName : body).toLowerCase()
       const indexes = terms.flatMap((term, i) => (text.includes(term) ? [i] : []))
@@ -1181,32 +1086,12 @@ export class Store {
   search(pid, query) {
     const needle = typeof query === 'string' ? query.trim().toLowerCase() : ''
     if (!needle) return { items: [], hasMore: false }
-    const rows = this.#rows(
-      pid,
-      `AND ${messageHit('m')}
-      ORDER BY rowid DESC LIMIT 81`,
-      needle,
-      needle,
-    )
+    const rows = this.#rows(pid, operatorSQL.search, needle, needle)
     const items = rows.slice(0, 80)
     // Operator search is project-wide. Keep the match as the navigation
     // target, but show a later follow-up even if its wording changed.
     if (items.length) {
-      const newer = this.db
-        .prepare(
-          `
-        SELECT m.id AS hit,r.id,json_extract(r.data,'$.from') AS "from",
-          substr(json_extract(r.data,'$.body'),1,180) AS excerpt
-        FROM messages m JOIN messages r ON r.rowid=(
-          SELECT n.rowid FROM messages n INDEXED BY message_thread WHERE n.project=m.project
-            AND json_extract(n.data,'$.parentId')=coalesce(json_extract(m.data,'$.parentId'),+m.id)
-            AND json_extract(n.data,'$.spaceId')=json_extract(m.data,'$.spaceId')
-            AND json_extract(n.data,'$.kind')='reply' AND json_extract(n.data,'$.status') IS NOT 'cancelled'
-            AND n.rowid>m.rowid ORDER BY n.rowid DESC LIMIT 1)
-        WHERE m.project=? AND m.id IN (SELECT value FROM json_each(?))
-      `,
-        )
-        .all(pid, JSON.stringify(items.map((m) => m.id)))
+      const newer = this.db.prepare(operatorSQL.laterReplies).all(pid, JSON.stringify(items.map((m) => m.id)))
       const byId = new Map(newer.map(({ hit, ...reply }) => [hit, reply]))
       for (const item of items) if (byId.has(item.id)) item.laterReply = byId.get(item.id)
     }

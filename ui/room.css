@@ -235,11 +235,12 @@
   color: var(--secondary);
   font-weight: 400;
   font-size: 12px;
-  flex: none;
-  max-width: 40%;
+  flex: 0 1 auto;
+  max-width: 11em;
   margin-right: 4px;
 }
 .msgMeta .messageOwner bdi {
+  min-width: 0;
   max-width: 10em;
 }
 .msgMeta .messageIdentity > bdi {
@@ -535,7 +536,31 @@
   z-index: 4;
   box-shadow: var(--shadow);
 }
+.notePrompt {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+.notePrompt .btn {
+  flex: none;
+  gap: 6px;
+}
+.noteContext {
+  margin: 8px 12px 0;
+  font-size: 12px;
+  color: var(--secondary);
+  gap: 6px;
+}
+.noteContext b {
+  color: var(--ink);
+  flex: none;
+}
 .composePad {
+  container-type: inline-size;
   position: relative;
   flex: none;
   width: min(818px, calc(100% - var(--gut) * 2));
@@ -614,27 +639,40 @@
   cursor: pointer;
 }
 .composeBar {
-  gap: 1px;
+  gap: 3px;
+  flex-wrap: wrap;
   padding: 0 10px 9px;
 }
 .composeBar .iconBtn {
-  height: 27px;
-  width: 28px;
+  height: 31px;
+  width: 31px;
+  flex: none;
+  color: var(--secondary);
+  border-radius: 7px;
 }
 .composeBar .iconBtn:hover,
 .composeBar .iconBtn[aria-expanded='true'] {
   background: var(--hover);
   color: var(--ink);
 }
-.composeBar .divider {
-  margin-inline: 6px;
+.composeDestination {
+  max-width: min(44%, calc(100% - 282px));
+  border-radius: 8px;
+  background: var(--hover);
+  gap: 0;
+  margin-right: 5px;
 }
 .composeBar .dest {
-  padding: 4px 6px;
-  max-width: 40%;
-  color: var(--secondary);
+  padding: 5px 7px;
+  height: 31px;
+  min-width: 0;
+  color: var(--ink);
   font-size: 12px;
+  font-weight: 500;
   gap: 5px;
+}
+.composeBar .dest > svg {
+  flex: none;
 }
 .composeBar .dest:hover,
 .composeBar .dest[aria-expanded='true'] {
@@ -644,6 +682,7 @@
   color: var(--action);
 }
 .audienceCount {
+  height: 31px;
   color: var(--secondary);
   font-size: 12px;
   padding: 4px 6px;
@@ -699,9 +738,12 @@
   border-top: 1px solid var(--line);
 }
 .composeBar .send {
-  width: 27px;
-  height: 27px;
-  border-radius: 50%;
+  height: 31px;
+  padding: 0 11px 0 8px;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 550;
+  border-radius: 8px;
 }
 .composeBar .send svg {
   stroke-width: 2.2;
@@ -719,8 +761,8 @@
 }
 .targets {
   width: min(358px, calc(100% - 14px));
-  bottom: 43px;
-  left: 7px;
+  bottom: calc(100% + 5px);
+  left: 0;
   max-height: 38vh;
 }
 .targets button[aria-current='true'] {
@@ -1128,9 +1170,6 @@
   .roomTabs button {
     padding: 0 7px;
   }
-  .room .composeBar .format {
-    display: none;
-  }
   .room .msg {
     padding-inline: 14px;
   }
@@ -1232,22 +1271,61 @@
 
 .messageFile {
   margin-top: 8px;
+  width: fit-content;
   max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+}
+.messageFile:has(pre) {
+  width: min(100%, 460px);
 }
 .messageFile .btn {
   max-width: 100%;
+  width: 100%;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  justify-content: flex-start;
+}
+.messageFile .btn:focus-visible {
+  outline-offset: -3px;
+}
+.messageFile .btn[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.messageFile .btn:hover {
+  background: var(--hover);
 }
 .messageFile small {
   flex-shrink: 0;
+  color: var(--muted);
+  margin-left: auto;
+}
+.fileActions {
+  padding: 4px 10px;
+  justify-content: space-between;
+}
+.fileActions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
 }
 .messageFile pre {
+  margin: 0;
+  border-block: 1px solid var(--line);
   max-height: 220px;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--hover);
   padding: 10px;
-  border-radius: 8px;
+  border-radius: 0;
 }
 
 .attachmentDraft {
@@ -1321,6 +1399,11 @@
   color: var(--muted);
 }
 .mentionRoute .link {
+  color: var(--ink);
+  background: var(--hover);
+  padding: 5px 9px;
+  border-radius: 7px;
+  font-weight: 550;
   font-size: inherit;
 }
 .mentionDraft .btn {
@@ -1351,4 +1434,39 @@
 }
 .mentionInfo .mentionFetched {
   color: var(--success);
+}
+
+@container (max-width: 550px) {
+  .composeBar .composeShortcut {
+    display: none;
+  }
+  .composeDestination {
+    max-width: 100%;
+    flex-basis: 100%;
+    background: none;
+    margin: 0;
+  }
+  .composeDestination .dest {
+    background: var(--hover);
+  }
+  .composeBar {
+    gap: 3px 1px;
+    padding-inline: 8px;
+  }
+  .composeBar .charCount {
+    font-size: 11px;
+    margin: 0 3px;
+  }
+}
+@container (max-width: 340px) {
+  .composeBar .iconBtn {
+    width: 28px;
+    height: 30px;
+  }
+  .composeBar .send {
+    padding-inline: 8px;
+  }
+  .composeBar .send > svg {
+    display: none;
+  }
 }

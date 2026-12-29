@@ -29,3 +29,5 @@ agent-collaboration-research.md
 
 /src-tauri/target/
 /src-tauri/gen/
+
+/plugins/kude/target/

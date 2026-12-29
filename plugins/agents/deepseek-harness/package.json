@@ -1,6 +1,6 @@
 {
   "name": "kude-deepseek-harness",
-  "version": "0.1.2",
+  "version": "0.1.4",
   "description": "在 DeepSeek Harness 中接入 Kude 项目",
   "type": "module",
   "main": "./index.mjs",

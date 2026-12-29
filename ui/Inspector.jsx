@@ -56,7 +56,7 @@ function Folder({ title, children, action, count }) {
 }
 
 function SessionActivity({ sessions }) {
-  const { open, actor, knowledge, relay, go, space } = useApp()
+  const { open, actor, knowledge, relay, go, space, allPlugins } = useApp()
   const [expanded, show] = useState(false)
   if (!sessions.length || relay.status === 'unauthorized') return null
   return (
@@ -79,7 +79,7 @@ function SessionActivity({ sessions }) {
         >
           <Avatar a={a} size={18} dot={false} />
           <span className="ell grow">{actor[a.id]?.displayName || a.name}</span>
-          <small className="ell">{a.host}</small>
+          <small className="ell">{hostLabel(a, allPlugins)}</small>
           <ChevronRight size={13} />
         </button>
       ))}

@@ -4,7 +4,8 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -14,6 +15,12 @@ let app
 
 try {
   const packaged = resolve(process.argv[2] || binary)
+  const withoutNode = process.argv.includes('--without-node')
+  if (withoutNode) {
+    const system = process.env.SystemRoot
+    process.env.PATH = [system, join(system,'System32'), join(system,'System32','Wbem')].join(';')
+    delete process.env.KUDE_DRIVER_RUNTIME
+  }
   const launch = () => launchTauri(profile, packaged)
   const errors = []
   app = await launch()
@@ -55,16 +62,46 @@ try {
   await page.locator('.nav').getByTitle('项目总览', { exact: true }).click()
   await page.getByRole('heading', { name: '项目总览', exact: true }).waitFor()
   await snap('project')
+  if (process.env.KUDE_TEST_EXTENSIONS === '1') {
+    // The desktop test mode confines all plugin CLIs to this temporary profile.
+    const dsh = join(profile, 'dsh', 'profiles', 'desktop')
+    await mkdir(dsh, { recursive: true })
+    await writeFile(join(dsh, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop', private: true, dsh: { profile: { bundles: [] } }, dependencies: {},
+    }))
+    for (const name of ['cordis.yml', 'cordis.patch.yml']) await writeFile(join(dsh, name), '[]\n')
+    await page.getByRole('button', { name: 'Agent 插件', exact: true }).click()
+    const directory = page.locator('.pluginDirectory')
+    try {
+      for (const [id,label] of [['deepseek','DeepSeek Harness'],['codex','Codex'],['claude','Claude Code']]) {
+        const row = directory.locator('.hostExtension#plugin-' + id)
+        await row.getByRole('button', { name: label, exact:true }).waitFor()
+        const install = row.getByRole('button', { name:'安装', exact:true })
+        await install.click({timeout:25000})
+        await row.getByRole('button',{name:'取消',exact:true}).click()
+        await install.click()
+        await row.getByRole('button',{name:'确认安装',exact:true}).click()
+        await row.getByText(/^已安装 · v/).waitFor({timeout:70000})
+        console.log(label + ' extension installed and verified through Kude')
+        await snap('extension-' + id)
+      }
+    } catch(error) {
+      console.error(await directory.locator('.hostExtension').allInnerTexts())
+      throw error
+    }
+    await page.keyboard.press('Escape')
+    await directory.waitFor({state:'detached'})
+  }
   await page.locator('.nav').getByText('综合讨论', { exact: true }).click()
   await page.locator('.firstRun .manualEntry summary').click()
   await page.locator('.firstRun').getByText('手动配置 MCP').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Codex', exact: true }).click()
   await page.getByPlaceholder('例如，邀请页面').fill('测试会话')
   await page.getByPlaceholder('例如，处理加入团队时的页面提示').fill('Kude 联调')
   await page.getByRole('button', { name: '生成 MCP 配置' }).click()
-  await page
-    .getByText(/codex -c/)
-    .first()
-    .waitFor()
+  await page.getByRole('group', { name: '配置格式' }).waitFor()
+  const command = await page.locator('dialog .codeBlock pre').first().innerText()
+  assert.match(command, /codex\b/i)
   await page.getByRole('button', { name: 'JSON', exact: true }).click()
   const binding = JSON.parse(await page.locator('dialog .codeBlock pre').first().innerText()).mcpServers.kude
   const wire = [
@@ -133,7 +170,33 @@ try {
   await snap('thread')
   assert.deepEqual(errors, [])
   await app.close()
+  // Seed two previously approved drivers only in this disposable profile. One
+  // exits during discovery. The other and the desktop must remain responsive.
+  const drivers = join(profile, 'drivers')
+  await mkdir(drivers, { recursive: true })
+  const records = []
+  for (const id of ['test-working', 'test-exit']) {
+    const source = "export default ({defineDriver}) => defineDriver({async deliver(){},async discover(){" +
+      (id === 'test-exit' ? "process.exit(1);return new Promise(()=>{})" :
+        "return [{id:'isolated',title:'SDK test',available:true,secret:'private-route'}]") + "}})"
+    const sha256 = createHash('sha256').update(source).digest('hex')
+    await writeFile(join(drivers, sha256 + '.mjs'), source)
+    records.push({ sha256, manifest: {
+      schemaVersion: 1, id, version:'1.0.0', label:id, shell:'bash',
+      sessionEnv: id === 'test-working' ? 'TEST_A_SESSION_ID' : 'TEST_B_SESSION_ID',
+    } })
+  }
+  const db = new DatabaseSync(join(profile, 'workspace.sqlite'))
+  try {
+    assert.equal(db.prepare("UPDATE projects SET data=json_set(data,'$.driverPlugins',json(?))")
+      .run(JSON.stringify(records)).changes, 1)
+  } finally {
+    db.close()
+  }
+  // Only the optional script-driver fixture uses a plugin runtime.
+  if (!withoutNode) process.env.KUDE_DRIVER_RUNTIME = process.execPath
   app = await launch()
+  delete process.env.KUDE_DRIVER_RUNTIME
   const second = app.page
   await second.getByText('Kude 验收', { exact: true }).first().waitFor()
   await second.getByText('测试会话', { exact: true }).first().waitFor()
@@ -159,6 +222,20 @@ try {
     const state = await call('state')
     const projectId = state.project.id
     const spaceId = state.spaces[0].id
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const scan = await call('discoverSessions', {projectId, spaceId})
+      const row = scan.sessions.find(s => s.pluginId === 'test-working')
+      if (withoutNode) {
+        assert.equal(row, undefined)
+        assert.ok(scan.warnings.some(s => s.includes('test-working') && s.includes('Node.js')))
+      } else {
+        assert.ok(row, 'Healthy SDK driver must survive a peer exiting')
+        assert.doesNotMatch(JSON.stringify(row), /private-route/)
+      }
+      assert.equal((await call('state')).project.id, projectId)
+    }
+    for (const { manifest } of records) await call('removePlugin', { projectId, pluginId: manifest.id })
+    console.log(withoutNode ? 'Optional script drivers reported missing Node.js without stopping native discovery' : 'Desktop and healthy SDK driver survived a sibling driver exit and rediscovery OK')
     const { id } = await call('addAgent', {
       projectId,
       spaceIds: [spaceId],
@@ -166,15 +243,13 @@ try {
       name: '原线程验收',
     })
     const { code, prompt } = await call('createPairing', { projectId, id })
-    const root = resolve(packaged, '..', 'resources')
-    const node = packaged.includes('-win-x64-lite') ? process.execPath : join(root, 'runtime', 'node.exe')
-    const helper = join(root, 'app', 'gateway', 'session.mjs')
     const file = join(profile, 'pairings', code + '.json')
-    for (const path of [node, helper, file]) assert.ok(prompt.includes(path))
+    for (const path of [packaged, '--session', file]) assert.ok(prompt.includes(path))
+    assert.doesNotMatch(prompt, /session\.mjs|node\.exe/i)
     const thread = randomUUID()
     const launchCommand = (...args) =>
       JSON.parse(
-        execFileSync(node, [helper, file, ...args], {
+        execFileSync(packaged, ['--session', file, ...args], {
           encoding: 'utf8',
           windowsHide: true,
           timeout: 8000,
@@ -245,11 +320,13 @@ try {
         assert.equal(auth.token, peerToken)
         const text = message.message.content
         assert.ok(!text.includes('次批验收') && !text.includes(peerToken) && !text.includes(sessionId))
-        for (const bin of [helper, node]) assert.ok(text.includes(bin.replaceAll('\\', '/')))
+        assert.ok(text.includes(packaged.replaceAll('\\', '/')))
+        assert.ok(text.includes("'--session'"))
+        assert.ok(!text.includes('session.mjs'))
         const proofFile = join(profile, 'pairings', text.match(/pairings\/([a-f0-9-]{36}\.json)/)[1])
         const batch = text.match(/receive --noticeId ([a-f0-9-]{36})$/)[1]
         return JSON.parse(
-          execFileSync(node, [helper, proofFile, 'receive', '--noticeId', batch], {
+          execFileSync(packaged, ['--session', proofFile, 'receive', '--noticeId', batch], {
             encoding: 'utf8',
             windowsHide: true,
             timeout: 8000,

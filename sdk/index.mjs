@@ -49,6 +49,35 @@ export function definePlugin(options) {
     throw Error('原生插件需要会话环境变量、命令环境以及发现和提醒能力')
   return { ...options, schemaVersion: apiVersion }
 }
+// Vector geometry in a fixed 24 x 24 viewBox. Never accept an SVG document or URL.
+export function validDriverIcon(icon) {
+  const color = (s) => typeof s === 'string' && /^#[a-f0-9]{6}$/i.test(s)
+  let length = 0
+  return (
+    Array.isArray(icon) &&
+    icon.length > 0 &&
+    icon.length <= 8 &&
+    icon.every((layer) => {
+      if (
+        !layer ||
+        typeof layer !== 'object' ||
+        Object.getPrototypeOf(layer) !== Object.prototype ||
+        Object.keys(layer).some((k) => !['path', 'fill', 'evenodd'].includes(k))
+      )
+        return false
+      const { path, fill, evenodd } = layer
+      return (
+        typeof path === 'string' &&
+        (length += path.length) <= 8192 &&
+        /^[Mm][MmLlHhVvCcSsQqTtAaZzEe0-9., +-]*$/.test(path) &&
+        (evenodd === undefined || typeof evenodd === 'boolean') &&
+        (fill === undefined ||
+          color(fill) ||
+          (Array.isArray(fill) && fill.length >= 2 && fill.length <= 4 && fill.every(color)))
+      )
+    })
+  )
+}
 export function validateDriverManifest(m) {
   if (
     !m ||
@@ -56,10 +85,12 @@ export function validateDriverManifest(m) {
     Array.isArray(m) ||
     Object.getPrototypeOf(m) !== Object.prototype ||
     m.schemaVersion !== apiVersion ||
+    (m.icon !== undefined && !validDriverIcon(m.icon)) ||
     Object.keys(m).some(
       (k) =>
         ![
           'schemaVersion',
+          'icon',
           'id',
           'label',
           'hint',
@@ -69,9 +100,18 @@ export function validateDriverManifest(m) {
           'format',
           'openSession',
           'transport',
+          'extension',
+          'resumeSession',
+          'lifecycle',
         ].includes(k),
     ) ||
+    ['resumeSession', 'lifecycle'].some(
+      (key) => m[key] !== undefined && (m.transport !== 'process' || typeof m[key] !== 'boolean'),
+    ) ||
+    (m.extension !== undefined &&
+      (m.transport !== 'process' || !['install', 'manage'].includes(m.extension))) ||
     (m.transport !== undefined &&
+      m.transport !== 'process' &&
       (m.transport !== 'registered' ||
         m.shell !== 'tools' ||
         m.openSession ||
@@ -99,10 +139,14 @@ export function validateDriverManifest(m) {
     schemaVersion: apiVersion,
     id: m.id,
     label: descriptor.label.trim(),
+    ...(m.icon && { icon: m.icon }),
     version: m.version,
     sessionEnv,
     shell: m.shell,
     ...(m.transport && { transport: m.transport }),
+    ...(m.extension && { extension: m.extension }),
+    ...(m.resumeSession && { resumeSession: true }),
+    ...(m.lifecycle && { lifecycle: true }),
     ...(m.openSession && { openSession: true }),
     format: m.format || 'config',
     ...(m.hint && { hint: m.hint.trim() }),

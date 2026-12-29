@@ -1,0 +1,22 @@
+[package]
+name = "kude-host"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.90"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "kude-host"
+path = "../../../src-tauri/src/host.rs"
+
+[dependencies]
+base64.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["io-std", "io-util"] }
+uuid.workspace = true
+windows = { workspace = true, features = ["Win32_System_Diagnostics_ToolHelp"] }
+reqwest = {version="0.13", default-features=false, features=["native-tls"]}
