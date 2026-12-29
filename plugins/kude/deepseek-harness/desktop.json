@@ -1,0 +1,16 @@
+{
+  "order": 3,
+  "environment": ["DSH_HOME"],
+  "host": "Other",
+  "sessionEnv": "DEEPSEEK_SESSION_ID",
+  "installer": "harness-desktop",
+  "presentation": {
+    "discovery": "在 DeepSeek Harness 安装或更新 Kude 插件并重启。打开要接入的历史会话，再切回 Kude。",
+    "extension": {
+      "hint": "重新打开 DeepSeek Harness，再打开要接入的对话。",
+      "how": "在 DeepSeek Harness 的插件页选择「从本地目录安装」，选择打开的文件夹。",
+      "before": "安装前请先退出 DeepSeek Harness，完成后再打开。",
+      "confirm": "请先退出 DeepSeek Harness。Kude 会将插件装入桌面配置，替换已有的同名链接。"
+    }
+  }
+}

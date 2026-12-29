@@ -472,7 +472,23 @@
   padding-top: 10px;
   gap: 4px;
 }
-.agentActions button:last-child {
+.sessionMaintenance {
+  width: 100%;
+  padding: 4px;
+}
+.sessionMaintenance summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.sessionMaintenance summary:hover {
+  color: var(--ink);
+}
+.sessionMaintenance[open] summary {
+  margin-bottom: 8px;
+}
+.sessionMaintenance button:last-child {
   margin-left: auto;
   color: var(--red);
 }
@@ -1197,4 +1213,14 @@ button.prefLine:hover,
   font-size: 11px;
   min-width: 0;
   color: var(--secondary);
+}
+.teamOption {
+  font-size: 13px;
+  color: var(--muted);
+}
+.teamOption summary {
+  cursor: pointer;
+}
+.teamOption > :not(:first-child) {
+  margin-top: 8px;
 }

@@ -1,8 +1,10 @@
-# Install or update Kude 0.78.0
+# Install or update Kude 0.79.0
+
+**Upgrading from 0.78.0 or earlier** requires one manual installation. Older updaters check for files removed in the Rust migration. Run the new installer in the original folder. Leave the existing data in place.
 
 ## Windows x64 preview
 
-Run `Kude-0.78.0-win-x64-setup.exe` directly. The full edition includes Node.js. To use Node.js 24+ on PATH, choose `Kude-0.78.0-win-x64-lite-setup.exe` instead. Lite checks for SQLite support at launch. Keep a compatible Node.js installation on PATH. Each edition downloads its own updates. Both require WebView2. Install Git separately for project knowledge.
+For a fresh install, run `Kude-0.79.0-win-x64-setup.exe`. To stay on the Lite channel, use `Kude-0.79.0-win-x64-lite-setup.exe`. Both channels use the same Rust gateway and require WebView2. Neither needs Node.js. Future updates follow your chosen channel. Install Git separately for project knowledge.
 
 The installer defaults to `%LOCALAPPDATA%\Programs\Kude` for your Windows account. Choose **Browse** or enter the full path to a writable folder on a fixed local drive. For a new installation, choose an empty folder or one containing only the standalone installer you are running. Kude leaves that installer in place. Updates reuse the installation folder. To move the app, back up your data, uninstall, then reinstall. Data stays at the previous location. Rerun the same build to restore missing program files. If the data folder is unavailable, reconnect the drive or locate the original folder containing `workspace.sqlite` in setup. The installer uses the Windows .NET Framework.
 
@@ -31,7 +33,7 @@ Save drafts and finish active operations before handoff. Installation directorie
 
 Installed builds with online updates enabled check GitHub Releases shortly after launch and every six hours. To check manually, choose **应用设置 → 版本与更新 → 检查更新**. Kude verifies the package signature and version before offering **重启更新**. Failed downloads or verification leave the current installation in place. Updates bypass the team relay.
 
-Install once if upgrading from 0.76.2 or earlier. Installed previews check after five seconds and every six hours. In 应用设置 → 版本与更新 you can also check immediately or switch to newer stable releases only.
+Installed previews check after five seconds and every six hours. In 应用设置 → 版本与更新 you can also check immediately or switch to newer stable releases only.
 
 Kude downloads the ZIP for your edition and verifies its signature and version. Choose 重启更新 to verify again, install in place and restart, or 暂不更新 to defer. Portable copies still require manual updates.
 

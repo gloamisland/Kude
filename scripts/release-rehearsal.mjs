@@ -73,7 +73,11 @@ try {
 } finally {
   rmSync(sandbox, { recursive: true, force: true, maxRetries: 3 })
 }
+run('scripts/desktop-check.mjs')
 npm('smoke')
+// Stock integrations must also work without a script-driver runtime.
+delete env.KUDE_TEST_EXTENSIONS
+run('scripts/smoke.mjs', join(work, 'release', zip.slice(0, -4), 'Kude.exe'), '--without-node')
 npm('smoke:handoff')
 console.log(
   'Rehearsal only · ephemeral key discarded · no GitHub publication or changes to the user installation',

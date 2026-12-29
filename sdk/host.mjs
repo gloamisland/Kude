@@ -42,19 +42,33 @@ async function publish(path, record) {
 
 // A host owns one registration for the lifetime of one live session. Only the
 // host decides how to present a notice. Never execute text received here.
-export async function exposeSession({
-  pluginId,
-  host = "Other",
-  sessionId,
-  sessionEnv = typeof pluginId === 'string'
-    ? pluginId.toUpperCase().replaceAll('-', '_') + '_SESSION_ID'
-    : '',
-  title = '',
-  notificationMode,
-  cwd = process.cwd(),
-  onNotice,
-  root = join(homedir(), '.kude', 'sessions'),
-}) {
+export function exposeSession(options) {
+  return expose(options)
+}
+
+// Separate discovery endpoint. Its descriptor contains no history, and cannot
+// be used as a live registration or receive notices. Only return display fields.
+export function exposeSessionCatalog({ pluginId, root, list }) {
+  if (typeof list !== 'function') throw Error('缺少会话列表')
+  return expose({ pluginId, root, sessionId: 'catalog-' + nonce(), cwd: '', onNotice: () => false }, list)
+}
+
+async function expose(
+  {
+    pluginId,
+    host = 'Other',
+    sessionId,
+    sessionEnv = typeof pluginId === 'string'
+      ? pluginId.toUpperCase().replaceAll('-', '_') + '_SESSION_ID'
+      : '',
+    title = '',
+    notificationMode,
+    cwd = process.cwd(),
+    onNotice,
+    root = join(homedir(), '.kude', 'sessions'),
+  },
+  list,
+) {
   if (
     typeof pluginId !== 'string' ||
     !/^[a-z][a-z0-9-]{1,39}$/.test(pluginId) ||
@@ -70,9 +84,14 @@ export async function exposeSession({
   // Scope identity to this session’s tool subprocess, never process.env.
   const toolEnv = Object.freeze({ [sessionEnv]: sessionId })
   const context = Object.freeze({ sessionId, toolEnv })
-  const dir = join(root, pluginId)
+  let dir = join(root, pluginId)
   await mkdir(dir, { recursive: true, mode: 0o700 })
   if (!(await lstat(dir)).isDirectory()) throw Error('无效的会话目录')
+  if (list) {
+    dir = join(dir, '.catalog')
+    await mkdir(dir, { recursive: true, mode: 0o700 })
+    if (!(await lstat(dir)).isDirectory()) throw Error('无效的会话目录')
+  }
   const path = join(dir, createHash('sha256').update(sessionId).digest('hex') + '.json')
   const token = nonce()
   const lifetime = new AbortController()
@@ -116,6 +135,31 @@ export async function exposeSession({
           !timingSafeEqual(Buffer.from(proof), Buffer.from(mac('notice', text)))
         )
           return socket.destroy()
+        if (list) {
+          if (text !== 'catalog-v1') return socket.destroy()
+          const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(2500)])
+          Promise.resolve(list(signal))
+            .then((rows) => {
+              const out = []
+              let bytes = 2
+              for (const { id, title, cwd, updatedAt } of rows) {
+                if (typeof id !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(id)) continue
+                const entry = JSON.stringify({
+                  id,
+                  title: safe(title, 180) ? title : '',
+                  cwd: safe(cwd, 1024) ? cwd : '',
+                  updatedAt: Number.isSafeInteger(updatedAt) && updatedAt > 0 ? updatedAt : 0,
+                })
+                bytes += Buffer.byteLength(entry) + 1
+                if (out.length >= 4096 || bytes > 4 * 1024 * 1024) break
+                out.push(entry)
+              }
+              if (!signal.aborted && !socket.destroyed) socket.end('[' + out.join(',') + ']\n')
+              else socket.destroy()
+            })
+            .catch(() => socket.destroy())
+          return
+        }
         let message = text,
           tools
         if (text.startsWith('workspace-tools:')) {
@@ -146,7 +190,7 @@ export async function exposeSession({
     await publish(path, {
       id: sessionId,
       title,
-      ...(['silentHandshake','channel'].includes(notificationMode) ? { notificationMode } : {}),
+      ...(['silentHandshake', 'channel'].includes(notificationMode) ? { notificationMode } : {}),
       cwd,
       pid: process.pid,
       port: server.address().port,

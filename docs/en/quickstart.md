@@ -14,7 +14,7 @@ For the first connection, [install the matching extension](hosts.md) in each hos
 
 ## Ask from the right identity
 
-In **项目 Agent → 管理收信** (Project agents → Manage delivery), choose the session that needs the answer and **让会话提问** (Ask from this session). Select the intended recipient and review the outgoing question. Alternatively, ask the original conversation directly.
+In **项目 Agent → 管理收信** (Project agents → Manage delivery), choose the session that needs the answer and **让会话提问** (Ask from this session). Select the recipient, write your question and choose **预览问题** (Preview question). Check both sessions and the text, then choose **确认发送** (Confirm and send). Alternatively, ask the original conversation directly.
 
 A question you send as yourself returns to you. Choose a session as the sender if you want it to receive the reply.
 

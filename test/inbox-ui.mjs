@@ -167,6 +167,7 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   assert.match(await tab('跟进').innerText(), /4/)
   assert.equal(await row('开发文档').count(), 0)
   await row('创建新密钥').click()
+  assert.equal(await page.locator('.toast').filter({ hasText: '已收到答复' }).count(), 0)
   await snap('follow')
   await page.keyboard.press('/')
   const search = page.getByLabel('搜索当前收件箱')
@@ -367,12 +368,33 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   await page.locator('.nav').getByTitle('API 密钥轮换', { exact: true }).click()
   await page.locator('.roomTabs').waitFor()
   const compose = page.locator('#compose')
+  const beforeQuestion = (await state()).messages.length
+  await compose.fill('今天的计划是什么？')
+  const tip = page.locator('.roomToast')
+  if (await tip.isVisible()) {
+    const bounds = await tip.boundingBox()
+    if (bounds) assert.ok(bounds.y + bounds.height < (await compose.boundingBox()).y)
+  }
+  assert.equal(await tip.filter({ hasText: '原问题已收到回复' }).count(), 0)
+  await snap('kude-question-route')
+  await btn('选择收件人提问').click()
+  const recipients = page.getByRole('group', { name: '选择提问对象' })
+  assert.equal(await recipients.getByText('整个空间').count(), 0)
+  await recipients.locator('input').fill('密钥服务')
+  await recipients.locator('input').press('Enter')
+  await page.getByText('你本人提问，答复只回给你').waitFor()
+  assert.equal(await compose.inputValue(), '今天的计划是什么？')
+  await compose.clear()
+  await btn('切回空间').click()
+  assert.equal(await compose.inputValue(), '')
+  assert.equal((await state()).messages.length, beforeQuestion)
   await compose.fill('发布说明已更新，请')
+  assert.equal(await btn('选择收件人提问').count(), 0)
   await compose.press('Shift+Digit2')
   const mentions = page.getByRole('group', { name: '提醒会话' })
   await mentions.locator('button').filter({ hasText: '密钥服务' }).click()
   await mentions.getByText(/完成选择/).click()
-  await btn('选择 Agent 定向提问').click()
+  await page.locator('.composeBar .dest').click()
   await page
     .getByRole('group', { name: '选择收件范围' })
     .locator('button')
@@ -488,8 +510,10 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   await page.locator('.shortcutAgent').filter({ hasText: '上线验证' }).click()
   for (const [trigger, action, role] of [
     ['重置凭据', '断开并重置', '验收进度'],
-    ['移除身份', '移除工作身份', '验收范围'],
+    ['从项目移除', '确认移除', '验收范围'],
   ]) {
+    assert.ok(await btn('保存修改').isDisabled())
+    await page.locator('.sessionMaintenance summary').click()
     await btn(trigger).click()
     await btn(action).waitFor()
     await act('setAgent', { id: offline, role })

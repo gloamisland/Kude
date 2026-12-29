@@ -1,31 +1,31 @@
 use crate::{island, native, open_inbox, window, Desktop};
 use serde_json::json;
-use std::sync::atomic::Ordering;
+use std::sync::{atomic::Ordering, Mutex};
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager,
 };
+use uuid::Uuid;
 
 pub struct Controls {
     inbox: MenuItem<tauri::Wry>,
-    check: CheckMenuItem<tauri::Wry>,
+    reminder: MenuItem<tauri::Wry>,
+    settings: MenuItem<tauri::Wry>,
+    pending_exit: Mutex<Option<Uuid>>,
 }
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "show", "打开 Kude", true, None::<&str>)?;
-    let inbox = MenuItem::with_id(app, "inbox", "收件箱", true, None::<&str>)?;
-    let check = CheckMenuItem::with_id(
+    let inbox = MenuItem::with_id(app, "inbox", "收件箱", false, None::<&str>)?;
+    let reminder = MenuItem::with_id(app, "reminder", reminder_label(false), true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "应用设置…", false, None::<&str>)?;
+    let tools = PredefinedMenuItem::separator(app)?;
+    let end = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, "quit", "退出 Kude", true, None::<&str>)?;
+    let menu = Menu::with_items(
         app,
-        "reminder",
-        "屏幕顶部协作提醒",
-        true,
-        false,
-        None::<&str>,
+        &[&open, &inbox, &tools, &reminder, &settings, &end, &quit],
     )?;
-    let help = MenuItem::with_id(app, "help", "离线使用手册", true, None::<&str>)?;
-    let separator = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "退出并停止本地网关", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &inbox, &check, &help, &separator, &quit])?;
     TrayIconBuilder::with_id("workspace")
         .icon(tauri::include_image!("../desktop/tray.png"))
         .tooltip("Kude · 项目协作")
@@ -49,27 +49,88 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             "reminder" => {
                 let a = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = toggle(&a, !island::enabled(&a), true);
+                    if let Err(error) = toggle(&a, !island::enabled(&a), true) {
+                        native::error(&error);
+                    }
                 });
             }
-            "help" => {
-                let path = app
-                    .state::<Desktop>()
-                    .gateway
-                    .paths
-                    .root
-                    .join("help/guide/index.html");
-                if !path.is_file() || !native::open(&path.to_string_lossy()) {
-                    native::error("请从应用目录打开 help/guide/index.html。")
-                }
+            "settings" => {
+                window::show(app);
+                window::dispatch(app, "settings", json!(null));
             }
-            "quit" => crate::quit(app, false),
+            "quit" => request_exit(app),
             _ => {}
         })
         .build(app)?;
-    app.manage(Controls { inbox, check });
+    app.manage(Controls {
+        inbox,
+        reminder,
+        settings,
+        pending_exit: Mutex::new(None),
+    });
     Ok(())
 }
+fn reminder_label(enabled: bool) -> &'static str {
+    if enabled {
+        "隐藏顶部提醒"
+    } else {
+        "显示顶部提醒"
+    }
+}
+fn inbox_label(count: u32) -> String {
+    match count {
+        0 => "收件箱".into(),
+        1000.. => "收件箱（999+ 项待办）".into(),
+        n => format!("收件箱（{n} 项待办）"),
+    }
+}
+
+// A single-use challenge links the renderer's draft verdict to a native tray click.
+// A crashed or unresponsive renderer must never silently discard unsent work.
+fn request_exit(app: &AppHandle) {
+    let nonce = Uuid::new_v4();
+    {
+        let controls = app.state::<Controls>();
+        let mut pending = controls
+            .pending_exit
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if pending.is_some() {
+            return;
+        }
+        *pending = Some(nonce);
+    }
+    window::dispatch(app, "check-exit", json!(nonce.to_string()));
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        finish_exit(&app, &nonce.to_string(), "unknown");
+    });
+}
+pub fn finish_exit(app: &AppHandle, id: &str, state: &str) {
+    let Ok(id) = Uuid::parse_str(id) else {
+        return;
+    };
+    let Some(controls) = app.try_state::<Controls>() else {
+        return;
+    };
+    {
+        let mut pending = controls
+            .pending_exit
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if *pending != Some(id) {
+            return;
+        }
+        *pending = None;
+    }
+    if state == "ready" || native::confirm_exit(state) {
+        crate::quit(app, false);
+    } else {
+        window::show(app);
+    }
+}
+
 pub fn toggle(app: &AppHandle, active: bool, persist: bool) -> Result<(), String> {
     island::set_enabled(app, active)?;
     if persist {
@@ -81,7 +142,7 @@ pub fn toggle(app: &AppHandle, active: bool, persist: bool) -> Result<(), String
         state.saved.store(saved, Ordering::Relaxed);
     }
     if let Some(items) = app.try_state::<Controls>() {
-        let _ = items.check.set_checked(active);
+        let _ = items.reminder.set_text(reminder_label(active));
     }
     if persist && active {
         island::reveal(app)
@@ -89,7 +150,14 @@ pub fn toggle(app: &AppHandle, active: bool, persist: bool) -> Result<(), String
     window::dispatch(app, "native", window::snapshot(app));
     Ok(())
 }
-pub fn attention(app: &AppHandle, count: u32, values: &[u32], signal: &str) {
+pub fn attention(
+    app: &AppHandle,
+    count: u32,
+    values: &[u32],
+    signal: &str,
+    project: bool,
+    settings: bool,
+) {
     let count = count.min(1000);
     island::update(app, count, values, signal);
     if let Some(tray) = app.tray_by_id("workspace") {
@@ -106,11 +174,18 @@ pub fn attention(app: &AppHandle, count: u32, values: &[u32], signal: &str) {
         };
         let _ = tray.set_icon(Some(icon));
         if let Some(items) = app.try_state::<Controls>() {
-            let _ = items.inbox.set_text(if count > 0 {
-                format!("收件箱 · {tooltip}")
-            } else {
-                "收件箱".into()
-            });
+            let _ = items.inbox.set_text(inbox_label(count));
+            let _ = items.inbox.set_enabled(project);
+            let _ = items.settings.set_enabled(settings);
         }
     }
+}
+
+#[test]
+fn menu_actions_reflect_current_state() {
+    assert_eq!(reminder_label(true), "隐藏顶部提醒");
+    assert_eq!(reminder_label(false), "显示顶部提醒");
+    assert_eq!(inbox_label(0), "收件箱");
+    assert_eq!(inbox_label(3), "收件箱（3 项待办）");
+    assert_eq!(inbox_label(1200), "收件箱（999+ 项待办）");
 }

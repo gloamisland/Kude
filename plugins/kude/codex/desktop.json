@@ -1,10 +1,19 @@
 {
+  "order": 1,
+  "manualEnvironment": ["CODEX_MCP_PARENT_PID"],
+  "environment": ["CODEX_HOME","CODEX_APP_RUNTIME_CLI_PATH","TANDEM_CODEX_APP_SERVER"],
   "host": "Codex",
   "identity": "thread",
   "companion": true,
   "nativeIndex": true,
   "pushModes": ["queue", "loaded"],
   "noticeMode": "codex",
+  "mcpNotice": {
+    "client": "codex-mcp-client",
+    "threadMetadata": "x-codex-turn-metadata",
+    "program": "codex.exe",
+    "args": ["queue", "--thread", "{thread}", "--message", "{message}"]
+  },
   "capabilities": ["discover", "notify", "pair", "desktop", "terminal", "mcp"],
   "desktopUrl": "codex://threads/new",
   "terminal": {
@@ -12,5 +21,13 @@
     "args": "codexArgs",
     "resume": "resume",
     "resumeFirst": false
+  },
+  "installer": "codex-marketplace",
+  "presentation": {
+    "discovery": "打开要接入的对话并保持窗口开启。仅列出活跃的主会话。",
+    "extension": {
+      "hint": "在 Codex 中重新打开要接入的对话。",
+      "how": "在 Codex 的插件管理中添加本地插件源，选择这个文件夹，然后安装 Kude。"
+    }
   }
 }

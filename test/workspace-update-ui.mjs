@@ -231,6 +231,7 @@ test('更新保护覆盖欢迎页、编辑框、跨项目草稿、附件、提�
     await button('切换项目 · ' + name).waitFor()
   }
   await switchTo('资料校对')
+  await button('写笔记').click()
   await status('draft')
   assert.equal(await compose.inputValue(), '')
   assert.match(await notice.innerText(), /团队项目/)

@@ -150,7 +150,8 @@ export class NativeDirectory {
         if (typeof entry?.id !== 'string' || !validId.test(entry.id)) continue
         const address = pluginId + ':' + entry.id
         if (rows.has(address)) duplicates.add(address)
-        rows.set(address, { pluginId, pluginLabel: label, host, address, entry, revision })
+        const metadata = entry.history === true ? { ...entry, available: false } : entry
+        rows.set(address, { pluginId, pluginLabel: label, host, address, entry: metadata, revision })
       }
       // Conflicting process records cannot establish a unique recipient.
       for (const address of duplicates) rows.delete(address)
@@ -211,7 +212,7 @@ function notice(powershell, purpose, file) {
     '仅用本会话的 ' +
     (powershell ? 'PowerShell' : 'Bash') +
     '，不读凭据、不代填身份。命令需连接本机网关，按宿主策略先申请所需的单次许可。拒绝或失败即停并告知本人。本次命令：' +
-    base(file, powershell, true)
+    base(file, powershell)
   )
 }
 
@@ -375,6 +376,7 @@ export class AutomaticInbox {
       pluginLabel,
       hint,
       title: clean(entry.title, 180),
+      ...(entry.history===true && !entry.available && {history:true}),
       cwd: clean(entry.cwd, 1024),
       updatedAt: Number.isSafeInteger(entry.updatedAt) ? entry.updatedAt : 0,
       available: entry.available === true && !reason,
@@ -395,7 +397,7 @@ export class AutomaticInbox {
     // Defaults are public. Never derive them from a native hint, label or path.
     const taken = new Set(this.r.roster().map((a) => a.name))
     for (const session of sessions) {
-      if (session.name) continue
+      if (session.name || session.history) continue
       let i = 1
       do {
         session.name = session.pluginLabel + ' ' + i++
@@ -519,7 +521,7 @@ export class AutomaticInbox {
           cwd: d?.cwd,
           key,
           detail: !route
-            ? '未找到原会话，请在原客户端打开后刷新'
+            ? '找不到这个会话。请重新打开对应的对话，再刷新列表。'
             : !available
               ? d.agentId === a.id
                 ? d.detail

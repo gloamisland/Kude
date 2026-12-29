@@ -459,9 +459,31 @@ test('Kude 导航与总览邀请，搜索在切换顶部提醒和侧栏后保持
   await feed.locator('[data-focused]').getByRole('button', { name: '查看经过' }).click()
   await feed.locator('.activityReceipt').getByText('已取回答复').waitFor()
   assert.equal(await chain.count(), 5)
+  const glyphs = await feed.locator('.activityGlyph > svg').evaluateAll((nodes) =>
+    nodes.map((svg) => {
+      const frame = svg.parentElement.getBoundingClientRect(),
+        icon = svg.getBoundingClientRect()
+      return {
+        size: icon.width,
+        inset: Math.min(
+          icon.left - frame.left,
+          icon.top - frame.top,
+          frame.right - icon.right,
+          frame.bottom - icon.bottom,
+        ),
+        fill: getComputedStyle(svg).fill,
+      }
+    }),
+  )
+  assert.equal(glyphs.length, 5)
+  assert.ok(
+    glyphs.every((g) => g.size === 16 && g.inset >= 6 && g.fill === 'none'),
+    JSON.stringify(glyphs),
+  )
   assert.match(await chain.nth(1).innerText(), /已取回问题/)
   assert.match(await chain.nth(2).innerText(), /同步策略.md/)
   assert.doesNotMatch(await feed.innerText(), /断网场景|文件正文仅在查阅时出现/)
+  assert.match(await page.locator('.activityTrail').innerText(), /提问方已查收答复/)
   await snap('chain')
   await page.setViewportSize({ width: 360, height: 740 })
   assert.equal(await feed.evaluate((el) => el.scrollWidth > el.clientWidth + 1), false)

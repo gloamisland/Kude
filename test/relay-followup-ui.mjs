@@ -183,6 +183,7 @@ test('启动时网关暂时不可用，频繁刷新不会让慢响应一直失�
   await page.evaluate(() => clearInterval(window.focusBurst))
   await page.locator('.roomLink').filter({ hasText: '综合讨论' }).click()
   const compose = page.locator('#compose')
+  await page.getByRole('button', { name: '写笔记', exact: true }).click()
   const draft = '这段草稿还没有发送。'
   await compose.fill(draft)
   interrupted = true

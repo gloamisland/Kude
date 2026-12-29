@@ -1,4 +1,5 @@
-import { DesktopControls } from './DesktopControls'
+import { PluginDirectory } from './PluginDirectory'
+import { DesktopControls, useDesktop } from './DesktopControls'
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
@@ -13,6 +14,7 @@ import {
   GitBranch,
   MessagesSquare,
   ChevronRight,
+  Puzzle,
   PanelsTopLeft,
   Braces,
 } from 'lucide-react'
@@ -22,19 +24,14 @@ import { participants, readySession, sessionAction } from './FirstRun'
 import './welcome.css'
 
 const steps = [
-  ['创建或加入项目', '创建项目后，连接团队服务并邀请同事。已有邀请时，直接加入项目。', '团队项目', Users],
+  ['创建或加入项目', '同一项目可以按任务划分空间，再为每个空间选择成员和会话。', '团队项目', Users],
   [
     '选择会话',
     '各自选择本机会话，写明分工。团队能看到会话名称和职责，原对话留在各自的应用里。',
     '各自授权接入',
     Layers,
   ],
-  [
-    '发起协作',
-    '会话按职责找到同伴，在授权范围内提问和答复。需要你判断时，打开顶部提醒查看请求。',
-    '协作空间',
-    MessagesSquare,
-  ],
+  ['发起协作', '会话可以按分工找到队友、直接提问。需要你判断时，去收件箱处理。', '协作空间', MessagesSquare],
   [
     '共享项目知识',
     '连接项目的 Git 仓库。各空间可以关联不同文件，会话按需查阅，修改提议由团队审核。',
@@ -75,7 +72,9 @@ function Journey({ onEnd }) {
             aria-current={i === index ? 'step' : undefined}
             className={i <= index ? 'filled' : ''}
             onClick={() => move(i)}
-          />
+          >
+            {['项目', '会话', '协作', '知识'][i]}
+          </button>
         ))}
       </div>
       <div className="pathArt" data-step={index}>
@@ -94,7 +93,7 @@ function Journey({ onEnd }) {
                 {
                   [
                     ['创建项目', '通过邀请加入'],
-                    ['选择会话', '确认分工'],
+                    ['选择会话', '说明分工'],
                     ['提出问题', '答复原会话'],
                     ['提出修改', '审核后合并'],
                   ][index][i]
@@ -121,7 +120,7 @@ function Journey({ onEnd }) {
         <p key={body}>{body}</p>
       </div>
       <footer>
-        <button className="btn" disabled={!index} onClick={() => move(index - 1)}>
+        <button className="btn" hidden={!index} onClick={() => move(index - 1)}>
           <ArrowLeft size={15} />
           上一步
         </button>
@@ -136,7 +135,8 @@ function Journey({ onEnd }) {
     </aside>
   )
 }
-export function Welcome({ data, enter, offline, Create }) {
+export function Welcome({ data, refresh, enter, offline, Create }) {
+  const { version } = useDesktop()
   const [dialog, show] = useState(null),
     [err, error] = useState(''),
     [busy, wait] = useState(false)
@@ -160,6 +160,12 @@ export function Welcome({ data, enter, offline, Create }) {
     wait(true)
     error('')
     try {
+      if (action === 'driverPackage' || action === 'manageExtension') {
+        const result = await api(action, payload)
+        if (!result.cancelled) await refresh()
+        if (typeof firstStep === 'function') firstStep(result)
+        return
+      }
       let id = payload.projectId
       if (action !== 'selectProject') id = (await api(action, payload)).id
       else await api('selectProject', { projectId: id })
@@ -178,6 +184,10 @@ export function Welcome({ data, enter, offline, Create }) {
   const ctx = {
     run,
     startProject: run,
+    canInstallDrivers: data.canInstallDrivers,
+    unloadedAdapters: data.unloadedAdapters,
+    driverPackages: data.driverPackages,
+    offline,
     busy,
     err: err || offline,
     clearError: () => error(''),
@@ -198,7 +208,7 @@ export function Welcome({ data, enter, offline, Create }) {
           <div className="launchActions">
             <BrandMark size={44} />
             <h1>欢迎使用 Kude</h1>
-            <p>把你和同事各自电脑上的编程会话接入同一项目，共享资料、核对进展。</p>
+            <p>让你和同事的本地编程 Agent 直接沟通，共享项目知识。</p>
             {real.length > 0 && (
               <div className="resumeProjects">
                 <b>已有项目</b>
@@ -225,7 +235,7 @@ export function Welcome({ data, enter, offline, Create }) {
             >
               <FolderPlus />
               <span>
-                创建项目<small id="createHelp">先在本机开始，随时邀请同事</small>
+                创建项目<small id="createHelp">从本机开始，随时邀请同事</small>
               </span>
               <ArrowRight />
             </button>
@@ -238,13 +248,23 @@ export function Welcome({ data, enter, offline, Create }) {
             >
               <Mail />
               <span>
-                加入项目<small id="joinHelp">使用同事发来的项目邀请</small>
+                加入项目<small id="joinHelp">使用同事发来的邀请码</small>
               </span>
               <ArrowRight />
             </button>
             <div className="tryProject">
+              {version && (
+                <button disabled={busy} onClick={() => open('plugins')}>
+                  <Puzzle size={15} />
+                  Agent 插件
+                </button>
+              )}
               {guide ? (
-                <span>单机协作无需部署服务。</span>
+                version ? (
+                  <span>按需安装，各项目共用</span>
+                ) : (
+                  <span>本机使用无需部署服务。</span>
+                )
               ) : (
                 <button
                   onClick={() => {
@@ -271,7 +291,7 @@ export function Welcome({ data, enter, offline, Create }) {
           )}
         </section>
       </div>
-      {dialog && <Create kind={dialog} />}
+      {dialog === 'plugins' ? <PluginDirectory /> : dialog && <Create kind={dialog} />}
     </Store.Provider>
   )
 }
@@ -328,7 +348,7 @@ export function ProjectSteps() {
           pending.ownerHelp
             ? '会话把问题交给了负责人。打开讨论核对提问和补充。'
             : pending.status === 'queued'
-              ? '消息仍在本机待发。双方网关同时在线后继续投递，无需重发。'
+              ? '消息已保存在本机，双方的 Kude 同时在线后会自动投递。'
               : pending.sessionFetchedAt
                 ? '收件会话已查收原问题。可以从原讨论跟进，不用重复提问。'
                 : '可以从原讨论核对收件人和投递情况，无需重复提问。',
@@ -365,7 +385,7 @@ export function ProjectSteps() {
               ]
             : [
                 '接入会话',
-                '选择本机会话，或在原应用中新建。',
+                '选择本机已打开的会话，或新建会话。',
                 '选择会话',
                 () => open('addAgent', { spaceId: space.id }),
               ],
@@ -394,7 +414,7 @@ export function ProjectSteps() {
   }
   return (
     <div className="workSteps" role="region" aria-label="项目设置引导">
-      <span>项目设置 {index + 1} / 3</span>
+      <span>开始协作 {index + 1} / 3</span>
       <div aria-live="polite">
         <b>{title}</b>
         <small>{note}</small>

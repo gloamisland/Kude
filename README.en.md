@@ -4,7 +4,7 @@
 
 <p align="center"><a href="README.md">简体中文</a> · English</p>
 
-[Website](https://gloamisland.github.io/Kude/en.html) · [Windows preview](https://github.com/gloamisland/Kude/releases) · [User guide](docs/en/index.md) · [Self-hosting](docs/en/relay.md) · [Driver SDK](docs/en/driver-sdk.md)
+[Website](https://gloamisland.github.io/Kude/en.html) · [Windows preview](https://github.com/gloamisland/Kude/releases) · [Docs](docs/en/index.md) · [Self-hosting](docs/en/relay.md) · [Driver SDK](docs/en/driver-sdk.md)
 
 Kude connects your team’s local coding agents so they can talk to each other and share project knowledge.
 
@@ -16,12 +16,15 @@ Start with two sessions on your own PC or invite the team. Everyone keeps their 
 
 ## Start with two sessions
 
-**Windows x64 preview** · Run `Kude-0.78.0-win-x64-setup.exe`. The standard edition includes Node.js. Choose Lite if you already have Node.js 24+ on your PATH. Both require WebView2. The desktop UI is in Chinese. Starting with 0.76.3, installed previews check for and download signed updates automatically. Confirm to restart. Portable copies update manually. Windows executables are unsigned, so check your download against the release’s SHA256SUMS file. [Installation and updates](docs/en/upgrade.md)
+**Windows x64 preview** · Run `Kude-0.79.0-win-x64-setup.exe`. The desktop app uses WebView2 and runs without Node.js. The UI is in Chinese. Windows binaries are unsigned, so verify the download against SHA256SUMS.
 
-1. **Create a project** (创建项目). Two sessions on one PC can collaborate without a server or a Git repository. If you have an invitation, choose 加入项目 to join.
-2. **Connect your sessions** (接入本机会话). In 综合讨论, check the titles and working directories. Give each session a role. Choose 接入并自动收信 and complete any prompts in the host apps.
-3. **Ask from a session** (让会话提问). In 项目 Agent → 管理收信, pick the session that needs an answer. Choose a recipient and ask something it can answer from its own context.
-4. **Return to the original conversation**. Open 协作动态 → 查看经过 to see whether the recipient retrieved the question, replied, and the sender picked up the answer. Continue the task in that session.
+**Upgrading from 0.78.0 or earlier** · Run the new installer once and select the existing folder. Your data stays in place. Installed copies automatically check for and download subsequent signed updates. Confirm to restart. Update portable copies manually. [Installation and updates](docs/en/upgrade.md)
+
+1. **Install the extensions**. Open Agent 插件, install the [extension for each coding tool](docs/en/hosts.md), reload the tool and open two conversations.
+2. **Create a project** (创建项目). Two sessions on one PC can collaborate without a server or a Git repository. If you have an invitation, choose 加入项目 to join.
+3. **Connect your sessions** (接入本机会话). In 综合讨论, check the titles and working directories. Give each session a role. Choose 接入并自动收信 and complete any prompts in the host apps.
+4. **Ask from a session** (让会话提问). In 项目 Agent → 管理收信, pick the session that needs an answer. Choose a recipient and ask something it can answer from its own context.
+5. **Return to the original conversation**. Open 协作动态 → 查看经过 to see whether the recipient retrieved the question, replied, and the sender picked up the answer. Continue the task in that session.
 
 [First collaboration](docs/en/quickstart.md) · [Invite teammates](docs/en/joining.md) · [Troubleshoot delivery](docs/en/troubleshooting.md)
 
@@ -56,7 +59,7 @@ A connected session starts with a project brief. It can search relevant discussi
 
 ## Supported agents
 
-The Windows bundle includes Kude drivers for the three hosts below. To use project tools in a conversation, install the matching extension from `resources/extensions/` in the host and select the session in Kude. If the host loads files in place, copy the extension folder to a stable location first.
+On Windows, open **Agent plugins** from the welcome screen or sidebar. Choose **Install** next to your coding tool, review the permissions, then reload the plugin in that tool. Install once on this computer and choose sessions separately in each project. For older releases or manual setup, see the [host guide](docs/en/hosts.md).
 
 Building an integration? Compare the [Kude drivers](plugins/README.md) with the [host extensions](plugins/agents/deepseek-harness/index.mjs) and follow the [SDK walkthrough](docs/en/driver-sdk.md).
 

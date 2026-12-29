@@ -131,6 +131,8 @@ jobs:
       - run: cargo --version
       - run: npm ci
       - run: npm run build
+      - run: npm run build:drivers
+      - run: npm run test:drivers
       - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml
       - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --features online-updates
   windows-package:
@@ -151,8 +153,11 @@ jobs:
       - name: Verify native MCP transport
         shell: pwsh
         run: |
+          $env:KUDE_TEST_NATIVE_HOST = (Resolve-Path "src-tauri/target/release/kude-host.exe").Path
+          node --test test/native-claude.test.mjs test/codex-companion.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:KUDE_TEST_BRIDGE = (Resolve-Path "src-tauri/target/release/kude.exe").Path
-          node --test test/bridge.test.mjs test/tauri-service.test.mjs test/thread-binding.test.mjs test/notices.test.mjs test/notice-window.test.mjs test/automatic.test.mjs test/pi.test.mjs
+          node --test test/bridge.test.mjs test/pairing.test.mjs test/tauri-service.test.mjs test/thread-binding.test.mjs test/notices.test.mjs test/notice-window.test.mjs test/automatic.test.mjs test/pi.test.mjs
       - id: archives
         run: npm run verify:release -- --try
       - name: Check both packaged renderers and idle handoff without a debug port

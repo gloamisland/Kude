@@ -557,7 +557,7 @@
   gap: 6px;
   font-weight: 500;
 }
-.omniResults button {
+.omniResults button[role='option'] {
   width: 100%;
   justify-content: flex-start;
   gap: 11px;
@@ -948,6 +948,17 @@ dialog.deviceSettings {
 }
 .settingsLayout .themeChoices {
   margin-top: -10px;
+}
+.settingsLayout .sendPreference {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settingsLayout .sendPreference .themeChoices {
+  margin-top: 0;
+  min-width: min(100%, 200px);
+}
+.settingsLayout .sendPreference button {
+  white-space: nowrap;
 }
 .settingsLayout .desktopPreferences {
   border-top: 1px solid var(--line);

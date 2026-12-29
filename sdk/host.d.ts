@@ -2,7 +2,7 @@ import type { Delivery } from './index.js'
 export interface SessionTools {
   readonly action: Delivery['action']
   readonly handshake: boolean
-  contextStamp(): Promise<{knowledge:string;discussion:string}>
+  contextStamp(): Promise<{ knowledge: string; discussion: string }>
   list(): Promise<
     ReadonlyArray<{ readonly name: string; readonly description: string; readonly inputSchema: object }>
   >
@@ -16,7 +16,7 @@ export declare function sessionTools(options: {
   notice: Delivery
   signal?: AbortSignal
 }): SessionTools
-export declare function sameBinding(a:SessionTools,b:SessionTools):boolean
+export declare function sameBinding(a: SessionTools, b: SessionTools): boolean
 export interface SessionContext {
   readonly tools?: SessionTools
   readonly sessionId: string
@@ -40,3 +40,17 @@ export interface LiveSession {
   close(): Promise<void>
 }
 export declare function exposeSession(options: ExposureOptions): Promise<LiveSession>
+
+/** Optional local picker metadata, never a delivery target. */
+export declare function exposeSessionCatalog(options: {
+  pluginId: string
+  root?: string
+  list(signal: AbortSignal): Promise<
+    ReadonlyArray<{
+      id: string
+      title?: string
+      cwd?: string
+      updatedAt?: number
+    }>
+  >
+}): Promise<Pick<LiveSession, 'close'>>

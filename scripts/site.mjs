@@ -6,25 +6,26 @@ import { Marked, Renderer } from 'marked'
 
 const { version } = JSON.parse(await readFile('package.json', 'utf8'))
 const chinese = [
-  ['docs/index.md', 'index', '使用指南', '认识 Kude'],
-  ['docs/how-it-works.md', 'how-it-works', 'Kude 怎么工作'],
-  ['docs/tools.md', 'tools', 'MCP 与协作工具'],
-  ['docs/quickstart.md', 'quickstart', '第一次协作', '快速开始'],
-  ['docs/joining.md', 'joining', '邀请与加入团队'],
+  ['docs/index.md', 'index', '文档首页', '开始使用'],
+  ['docs/upgrade.md', 'upgrade', '安装与更新'],
+  ['docs/quickstart.md', 'quickstart', '第一次协作'],
+  ['docs/joining.md', 'joining', '加入或邀请同事'],
+  ['docs/hosts.md', 'hosts', '配置 Agent 插件', '接入会话'],
   ['docs/current.md', 'current', '接入已有会话'],
-  ['docs/hosts.md', 'hosts', '配置 Agent 插件'],
+  ['docs/manual-connect.md', 'manual-connect', '手动接入其他工具'],
   ['docs/manual.md', 'manual', '项目与空间', '日常协作'],
   ['docs/inbox.md', 'inbox', '提问与跟进'],
-  ['docs/handoff.md', 'handoff', '接手与转交'],
   ['docs/live.md', 'live', '自动收信与答复'],
-  ['docs/knowledge.md', 'knowledge', '共享项目资料'],
+  ['docs/handoff.md', 'handoff', '接手与转交'],
   ['docs/desktop.md', 'desktop', '桌面与顶部提醒'],
-  ['docs/troubleshooting.md', 'troubleshooting', '收不到消息怎么办', '帮助与部署'],
-  ['docs/privacy.md', 'privacy', '数据与权限'],
-  ['docs/upgrade.md', 'upgrade', '安装与更新'],
-  ['docs/lan.md', 'lan', '局域网试用'],
-  ['docs/relay.md', 'relay', '自托管中继'],
+  ['docs/knowledge.md', 'knowledge', '共享项目资料'],
+  ['docs/troubleshooting.md', 'troubleshooting', '收不到消息怎么办', '排查问题'],
   ['docs/reliability.md', 'reliability', '离线与重连'],
+  ['docs/privacy.md', 'privacy', '数据与权限', '团队与部署'],
+  ['docs/relay.md', 'relay', '自托管中继'],
+  ['docs/lan.md', 'lan', '局域网试用'],
+  ['docs/how-it-works.md', 'how-it-works', 'Kude 怎么工作', '工作原理'],
+  ['docs/tools.md', 'tools', 'MCP 与协作工具'],
   ['docs/architecture.md', 'architecture', '架构与消息传递', '开发者'],
   ['sdk/README.md', 'driver-sdk', '开发 Agent 插件'],
   ['docs/codex-live.md', 'codex-live', 'Codex 接入细节', null, 'current'],
@@ -34,13 +35,14 @@ const chinese = [
   ['docs/releases.md', 'changes', '版本记录', null, 'upgrade'],
 ]
 const titles = {
-  index: 'User guide',
+  index: 'Docs home',
   'how-it-works': 'How Kude works',
   tools: 'MCP tools',
   quickstart: 'First collaboration',
   joining: 'Invite or join',
   current: 'Connect a session',
   hosts: 'Agent plugins',
+  'manual-connect': 'Manual connections',
   manual: 'Projects and spaces',
   inbox: 'Questions and replies',
   handoff: 'Hand off a question',
@@ -62,11 +64,13 @@ const titles = {
   changes: 'Release notes',
 }
 const groups = {
-  index: 'Overview',
-  quickstart: 'Get started',
-  manual: 'Collaboration',
-  troubleshooting: 'Support and hosting',
-  architecture: 'Developers',
+  'index': 'Get started',
+  'hosts': 'Connect sessions',
+  'manual': 'Collaboration',
+  'troubleshooting': 'Troubleshooting',
+  'privacy': 'Teams and hosting',
+  'how-it-works': 'How it works',
+  'architecture': 'Developers',
 }
 export const pages = [
   ...chinese,
@@ -282,7 +286,7 @@ export async function buildSite(out, opts = {}) {
       '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="robots" content="noindex">' +
         '<meta http-equiv="refresh" content="0;url=' +
         target +
-        '"><title>Kude 使用指南</title>' +
+        '"><title>Kude 文档</title>' +
         '<a href="' +
         target +
         '">打开新版指南</a></html>',
@@ -388,10 +392,10 @@ export async function buildSite(out, opts = {}) {
 <link rel="alternate" hreflang="${alternate}" href="${other}">
 <script defer src="${en ? 'search-en' : 'search-index'}.js"></script><script defer src="guide.js"></script></head>
 <body><header><div><a class="brand" href="../${en ? 'en' : 'index'}.html"><svg aria-hidden="true" viewBox="0 0 100 100" width="28" height="28">${emblem}</svg>Kude</a>
-<a href="${prefix}index.html" class="home">${en ? 'Guide' : '使用指南'}</a><a class="version" href="${prefix}changes.html" aria-label="${en ? 'Release notes' : '版本记录'} v${version}">v${version}</a>
-<div class="search"><input type="search" aria-label="${en ? 'Search guide' : '搜索手册'}" placeholder="${en ? 'Search　/' : '搜索手册　/'}" autocomplete="off" aria-controls="matches" aria-expanded="false" maxlength="128">
+<a href="${prefix}index.html" class="home">${en ? 'Docs' : '文档'}</a><a class="version" href="${prefix}changes.html" aria-label="${en ? 'Release notes' : '版本记录'} v${version}">v${version}</a>
+<div class="search"><input type="search" aria-label="${en ? 'Search docs' : '搜索文档'}" placeholder="${en ? 'Search　/' : '搜索文档　/'}" autocomplete="off" aria-controls="matches" aria-expanded="false" maxlength="128">
 <div id="matches" hidden></div></div><a class="language" href="${other}" lang="${alternate}" hreflang="${alternate}">${en ? '中文' : 'English'}</a><button id="theme" type="button" hidden></button></div></header>
-<div class="layout"><nav aria-label="${en ? 'Guide chapters' : '手册目录'}"><button class="menu" aria-expanded="false" aria-controls="chapters" hidden>${en ? 'Menu' : '目录'} · ${title}</button><div id="chapters">${nav}</div></nav><main data-guide="${base}">${content}<footer><a href="${prefix}index.html">${en ? 'Guide' : '使用指南'}</a><a href="${prefix}changes.html">${en ? 'Release notes' : '版本记录'}</a><a href="${prefix}security.html">${en ? 'Security' : '安全反馈'}</a></footer></main><aside>${toc ? '<small>' + (en ? 'On this page' : '本页内容') + '</small>' + toc : ''}</aside></div>
+<div class="layout"><nav aria-label="${en ? 'Documentation' : '文档目录'}"><button class="menu" aria-expanded="false" aria-controls="chapters" hidden>${en ? 'Menu' : '目录'} · ${title}</button><div id="chapters">${nav}</div></nav><main data-guide="${base}">${content}<footer><a href="${prefix}index.html">${en ? 'Docs' : '文档'}</a><a href="${prefix}changes.html">${en ? 'Release notes' : '版本记录'}</a><a href="${prefix}security.html">${en ? 'Security' : '安全反馈'}</a></footer></main><aside>${toc ? '<small>' + (en ? 'On this page' : '本页内容') + '</small>' + toc : ''}</aside></div>
 </body></html>`
     await writeFile(join(guide, current), layout)
   }

@@ -135,19 +135,6 @@ public sealed class Setup {
         return false;
     }
 
-    static void CheckLocalNode() {
-        foreach(var item in (Environment.GetEnvironmentVariable("PATH")??"").Split(';')){
-            var dir=item.Trim('"');
-            if(!Regex.IsMatch(dir,@"^[a-zA-Z]:[\\/]"))continue;
-            try {
-                var node=Path.Combine(dir,"node.exe");
-                if(File.Exists(node) && FileVersionInfo.GetVersionInfo(node).FileMajorPart>=24)return;
-            } catch(IOException) {} catch(UnauthorizedAccessException) {} catch(ArgumentException) {}
-        }
-        throw new IOException(T("精简版需要 Node.js 24 或更高版本。请将它加入 PATH 后重试，或下载完整版。",
-            "Kude Lite requires Node.js 24 or later on PATH. Install Node.js or use the full installer."));
-    }
-
     static Dictionary<string,string> Inventory() {
         using(var reader=new StreamReader(App.GetManifestResourceStream("files.json")))
             return Json.Deserialize<Dictionary<string,string>>(reader.ReadToEnd());
@@ -201,8 +188,7 @@ public sealed class Setup {
         bool exists=Directory.Exists(target);
         string staging=exists?target:Path.Combine(root,".install-"+Guid.NewGuid().ToString("N"));
         var files=Inventory();
-        bool lite=files.ContainsKey(@"resources\runtime\system-node");
-        if(lite)CheckLocalNode();
+        bool lite=files.ContainsKey(@"resources\app\lite-edition");
         using(var payload=App.GetManifestResourceStream("payload.zip"))
         using(var archive=payload==null?null:new ZipArchive(payload,ZipArchiveMode.Read)){
             var prefix="Kude-"+VersionText+"-win-x64"+(lite?"-lite":"")+"/";
@@ -361,8 +347,7 @@ public sealed class Setup {
         }
     }
 
-    // Keep the small maintenance entry outside version folders. It can uninstall
-    // Lite even after Node has been removed and preserves the profile for reinstall.
+    // Keep maintenance outside version folders and preserve the profile on uninstall.
     string Maintenance { get { return Path.Combine(Path.GetDirectoryName(preference),"KudeMaintenance.exe"); } }
     void Register() {
         using(var key=Registry.CurrentUser.CreateSubKey(Registration)) {
@@ -569,7 +554,7 @@ public sealed class Setup {
         bool existing=File.Exists(Path.Combine(previous,"installed.json"));
         window.Title=existing?T("更新 Kude","Update Kude"):T("安装 Kude","Install Kude");
         ((TextBlock)window.FindName("Heading")).Text=window.Title;
-        ((TextBlock)window.FindName("Version")).Text="v"+VersionText+(Inventory().ContainsKey(@"resources\runtime\system-node")?T(" · 精简版"," · Lite"):"");
+        ((TextBlock)window.FindName("Version")).Text="v"+VersionText+(Inventory().ContainsKey(@"resources\app\lite-edition")?T(" · 精简版"," · Lite"):"");
         ((Label)window.FindName("Caption")).Content=T("安装位置","Install location");
         ((TextBlock)window.FindName("Hint")).Text=existingData||external
             ? T("本机数据继续保存在 ","Local data stays in ")+data

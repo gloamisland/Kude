@@ -82,13 +82,15 @@ test('品牌动效只跟随当前请求，减少动态效果时保留文字', as
   await dialog.locator('.loading').waitFor({ state: 'detached' })
   await page.keyboard.press('Escape')
   await page.locator('.roomLink').filter({ hasText: '综合讨论' }).click()
-  await page.locator('#compose').fill('检查本机发送状态')
-  await button('发送消息').click()
+  await button('写笔记').click()
+  await page.locator('#compose').fill('检查本机保存状态')
+  await button('保存笔记').click()
   const send = page.locator('.send[aria-busy=true] .brand-motion > g')
   await send.waitFor()
   assert.deepEqual(await spins(send), ['brand-turn'])
   gates.get('send').resolve()
   await send.waitFor({ state: 'detached' })
+  await button('写笔记').waitFor()
   assert.equal(await page.locator('.brand-motion').count(), 0)
 })
 
@@ -102,12 +104,37 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
   await page.addInitScript(() => {
     const model = { width: 354, height: 226, radius: 20 }
     window.__TAURI_INTERNALS__ = {
-      async invoke(cmd, { event } = {}) {
+      async invoke(cmd, { event, ticket, approved } = {}) {
+        if (cmd === 'island_review') {
+          if (ticket) {
+            window.submitted = approved
+            return { recorded: false }
+          }
+          return {
+            index: 0,
+            total: 1,
+            target: 'decision',
+            ticket: 'local',
+            sender: '小林的审核会话',
+            host: 'Other',
+            createdAt: Date.now(),
+            space: '规划',
+            project: '团队',
+            body: '确认安排？',
+          }
+        }
         if (cmd === 'island_activity') return new Promise((resolve) => (window.activity = resolve))
         if (event.kind === 'ready') return { count: 0, values: [0, 0, 0, 0], activityRows: 1 }
         if (event.kind === 'layout') {
           const compact = { width: document.querySelector('.compact').offsetWidth, height: 30, radius: 15 }
-          return { target: event.expanded ? model : compact, animate: event.animate }
+          return {
+            target: event.expanded
+              ? document.querySelector('.reviewing')
+                ? { ...model, height: 318 }
+                : model
+              : compact,
+            animate: event.animate,
+          }
         }
         if (event.kind === 'presented') window.presented = true
       },
@@ -157,11 +184,23 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
     const show = async () => {
       await page.waitForFunction(() => !!window.activity)
       await page.evaluate(() => {
-        window.activity({projectId:'local',items:[{
-          key:'result', questionKey:'c', actorName:'小林的 Claude Code', peerName:'Codex', kind:'reply',
-          questionPreview:'分享会几点开场？', answerPreview:'下午四点半，在云杉厅。', at:Date.now(),
-          reason:'答复已送达', askedAt:Date.now()-60000,
-        }]})
+        window.activity({
+          projectId: 'local',
+          items: [
+            {
+              key: 'result',
+              questionKey: 'c',
+              actorName: '小林的 Claude Code',
+              peerName: 'Codex',
+              kind: 'reply',
+              questionPreview: '分享会几点开场？',
+              answerPreview: '下午四点半，在云杉厅。',
+              at: Date.now(),
+              reason: '答复已送达',
+              askedAt: Date.now() - 60000,
+            },
+          ],
+        })
         window.activity = null
       })
     }
@@ -169,14 +208,49 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
     await show()
     const row = page.locator('.flow button').first()
     await row.locator('.question').waitFor()
-    assert.equal(await row.locator('.question').innerText(),'分享会几点开场？')
-    await page.locator('.panel').screenshot({path:'artifacts/preview-island.png', animations:'disabled'})
+    assert.equal(await row.locator('.question').innerText(), '问 · 分享会几点开场？')
+    await page.locator('.panel').screenshot({ path: 'artifacts/preview-island.png', animations: 'disabled' })
     await row.hover()
     await row.locator('.answer').waitFor()
     assert.match(await row.locator('.answer').innerText(), /云杉厅/)
     await eye.click()
-    assert.doesNotMatch(await row.evaluate(el => el.outerHTML), /分享会|云杉厅/)
+    assert.doesNotMatch(await row.evaluate((el) => el.outerHTML), /分享会|云杉厅/)
     await reply('c')
+  })
+  await t.test('决策展示归属，取消不提交，缺少回执时提示核对记录', async () => {
+    await refresh()
+    await page.waitForFunction(() => !!window.activity)
+    await page.evaluate(() => {
+      window.activity({
+        projectId: 'local',
+        items: [
+          {
+            key: 'decision',
+            kind: 'decision',
+            needsMe: true,
+            actorName: '小林的审核会话',
+            messageId: 'decision',
+            spaceName: '规划',
+            at: Date.now(),
+          },
+        ],
+      })
+      window.activity = null
+    })
+    await page.locator('.flow button').filter({ hasText: '小林的审核会话' }).click()
+    await page
+      .locator('.sender')
+      .filter({ hasText: /^小林的审核会话$/ })
+      .waitFor()
+    await page.locator('.yes').click()
+    assert.equal(await page.locator('h1').innerText(), '确认通过请求？')
+    await page.locator('.choice .back').click()
+    assert.equal(await page.evaluate(() => window.submitted), undefined)
+    await page.locator('.no').click()
+    await page.getByRole('button', { name: '确认驳回' }).click()
+    await page.getByText(/尚未收到确认/).waitFor()
+    assert.equal(await page.evaluate(() => window.submitted), false)
+    await page.locator('header .all').click()
   })
   await t.test('四类待办都超过 999 时，按实际剩余宽度切换布局', async () => {
     const sizes = await page.locator('.activity-mode section').evaluate((list) => {

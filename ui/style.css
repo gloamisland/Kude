@@ -468,10 +468,6 @@ kbd {
   min-width: 9px;
   min-height: 9px;
 }
-.avatarGlyph {
-  width: 92%;
-  height: 92%;
-}
 .avatar.user {
   border-radius: 50%;
   background: light-dark(#d6dad6, #454a46);
@@ -963,9 +959,15 @@ details > p {
   color: var(--secondary);
   border-top: 1px solid var(--line);
 }
-.pendingInbox span { flex: 1; }
-.pendingInbox svg { flex: none; }
-.pendingInbox button:last-child { color: var(--secondary); }
+.pendingInbox span {
+  flex: 1;
+}
+.pendingInbox svg {
+  flex: none;
+}
+.pendingInbox button:last-child {
+  color: var(--secondary);
+}
 .pendingInbox button {
   flex-shrink: 0;
   color: var(--action);
@@ -997,6 +999,13 @@ details > p {
   max-width: min(600px, 90vw);
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+.toast.roomToast {
+  top: calc(var(--bar-height, 36px) + 56px);
+  bottom: auto;
+  width: max-content;
+  max-height: 28vh;
+  overflow: auto;
 }
 .toast > .iconBtn {
   color: white;
@@ -1105,6 +1114,37 @@ details > p {
 .inviteTarget p {
   margin: 6px 0 10px;
 }
+.spaceScope {
+  background: var(--hover);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.spaceScope > label.check {
+  color: var(--ink);
+  font-weight: 550;
+  min-height: 28px;
+}
+.spaceSelf {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 30px;
+  color: var(--secondary);
+}
+.spaceScope .spaceMembers {
+  border-top: 1px solid var(--line);
+  padding-top: 5px;
+  margin-top: 6px;
+}
+.spaceScope .spaceMembers .check {
+  min-height: 34px;
+  padding-inline: 5px;
+  border-radius: 6px;
+}
+.spaceScope .spaceMembers .check:hover {
+  background: var(--hover);
+}
 .spaceMembers {
   max-height: min(25vh, 230px);
   overflow-y: auto;
@@ -1118,4 +1158,50 @@ details > p {
 .spaceMembers .check code {
   color: var(--secondary);
   font-size: 12px;
+}
+
+.actionHint {
+  position: fixed;
+  inset: auto;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  width: max-content;
+  max-width: min(290px, calc(100vw - 16px));
+  padding: 6px 10px;
+  background: var(--ink);
+  color: var(--surface);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.55;
+  text-align: start;
+  overflow-wrap: anywhere;
+  border: 0;
+  border-radius: 7px;
+  box-shadow: 0 3px 12px #0002;
+  pointer-events: none;
+  user-select: none;
+}
+.actionHint kbd {
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: 4px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .actionHint {
+    animation: showActionHint 0.12s ease-out;
+  }
+  @keyframes showActionHint {
+    from {
+      opacity: 0;
+    }
+  }
 }

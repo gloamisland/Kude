@@ -582,3 +582,26 @@ header .brand svg {
 [data-theme='light'] header .brand svg {
   color: var(--active);
 }
+
+/* Keep each starting point legible without a carousel or nested menus. */
+main[data-guide="index"] > p:first-of-type { font-size: 1.075rem; line-height: 1.8; }
+main[data-guide="index"] .directory { grid-template-columns: repeat(2, minmax(0,1fr)); }
+main[data-guide="index"] .directory:first-of-type { grid-template-columns: repeat(3, minmax(0,1fr)); }
+main[data-guide="index"] .directory strong::after { content: ' →'; }
+main[data-guide="index"] .directory a {
+  transition: border-color .15s, background .15s;
+  background: color-mix(in srgb, currentColor 2%, transparent);
+}
+main[data-guide="index"] .directory a:is(:hover,:focus-visible) {
+  background: color-mix(in srgb, var(--active) 7%, transparent);
+}
+main[data-guide="index"] .directory:first-of-type li:first-child a {
+  border-color: color-mix(in srgb, var(--active) 57%, var(--line));
+  background: color-mix(in srgb, var(--active) 6%, transparent);
+}
+main[data-guide="index"] td:first-child { width: 24%; }
+@media(max-width: 710px) {
+  main[data-guide="index"] .directory, main[data-guide="index"] .directory:first-of-type { grid-template-columns: 1fr; gap: 8px; }
+  main[data-guide="index"] .directory a { padding: 12px 14px; }
+  main[data-guide="index"] .directory span { margin-top: 2px; }
+}

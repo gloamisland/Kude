@@ -24,11 +24,25 @@ window.addEventListener('DOMContentLoaded', () => {
         node.removeAttribute('title')
         delete node.dataset.signature
       }
+      fitActivity()
     }
     refreshActivity()
   }
   const fold = document.querySelector('.fold')
   const inbox = panel.querySelector('footer button:last-child')
+  const projectName = panel.querySelector('.project-name')
+  let hasProject = true
+  function setScope(name) {
+    const label = name || (hasProject ? '当前项目' : 'Kude')
+    projectName.textContent = label
+    projectName.title = label
+  }
+  function syncScope(detail) {
+    if (typeof detail?.hasProject !== 'boolean') return
+    hasProject = detail.hasProject
+    primaryAction()
+    if (!hasProject) setScope()
+  }
   const rows = [...panel.querySelectorAll('section button')]
   const empty = panel.querySelector('p')
   const inactive = {
@@ -286,6 +300,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   let activityHint = 0,
     requestedRows = 0,
+    requestedAnswers = 0,
     projectId,
     loadId = 0,
     pending,
@@ -301,8 +316,9 @@ window.addEventListener('DOMContentLoaded', () => {
             Number(available().length > 0 && !list.classList.contains('inline')),
         )
       : 0
+  const answerLines = () => previewOn && !reviewing ? Math.min(4, flow.querySelectorAll('.answer').length) : 0
   function fitActivity() {
-    if (expanded && !motion && !reviewing && requestedRows !== lines()) resize()
+    if (expanded && !motion && !reviewing && (requestedRows !== lines() || requestedAnswers !== answerLines())) resize()
   }
   const shortLabels = ['决策', '审阅', '回复', '知识']
   rows.forEach((row, i) => {
@@ -320,6 +336,7 @@ window.addEventListener('DOMContentLoaded', () => {
     root.classList.toggle('activity-mode', active)
     flow.hidden = !active
     history.hidden = !projectId
+    primaryAction()
     if (!reviewing) heading.textContent = active ? '协作动态' : '协作待办'
     if (active) fitCategories()
   }
@@ -352,6 +369,7 @@ window.addEventListener('DOMContentLoaded', () => {
     ++loadId
     clearTimeout(refreshTimer)
     projectId = pending = null
+    setScope()
     for (const node of renderers.values()) node.remove()
     renderers.clear()
     hint.hidden = true
@@ -429,12 +447,12 @@ window.addEventListener('DOMContentLoaded', () => {
                 : '→'
             : ''
       const status = item.askedAt
-        ? clock.format(new Date(item.askedAt)) + ' 的提问 · ' + item.reason
+        ? [clock.format(new Date(item.askedAt)) + ' 的提问', item.reason].filter(Boolean).join(' · ')
         : item.reason
       const question = previewOn && item.questionPreview
       const answer = question && item.answerPreview
       const line = question || item.file ||
-        (decision && item.needsMe ? (item.spaceName ? '# ' + item.spaceName : '项目决策') : status)
+        (decision && item.needsMe ? (item.spaceName ? item.spaceName + ' · 查看请求' : '查看决策请求') : status)
       const at = new Date(item.at)
       const stamp = at.toDateString() === now ? clock.format(at) : day.format(at)
       const sig = JSON.stringify([
@@ -462,12 +480,12 @@ window.addEventListener('DOMContentLoaded', () => {
         node.querySelector('i').textContent = action
         node.querySelector('.route bdi:last-child').textContent = peer || ''
         const detail = node.querySelector('.detail')
-        node.dataset.status = status || ''
-        detail.textContent = line
+        node.dataset.status = item.file || status || ''
+        detail.textContent = question && item.kind === 'reply' ? '问 · ' + line : line
         if (answer) {
           const q = document.createElement('span')
           q.className = 'question'
-          q.textContent = line
+          q.textContent = '问 · ' + line
           const a = document.createElement('span')
           a.className = 'answer'
           a.textContent = '答 · ' + answer
@@ -492,6 +510,9 @@ window.addEventListener('DOMContentLoaded', () => {
         }
       }
     }
+    const canPreview = items.some((item) => item.kind === 'ask' || item.questionKey)
+    preview.disabled = !canPreview && !previewOn
+    preview.title = preview.disabled ? '暂无可预览的问答' : previewOn ? '隐藏问答预览' : '显示问答预览（仅本次展开）'
     if (keyboard && focused && !focused.isConnected) (flow.querySelector('button') || inbox).focus()
     else if (keyboard && focused && flow.contains(focused) && document.activeElement !== focused)
       focused.focus()
@@ -500,6 +521,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!expanded) return
     if (projectId && projectId === data?.projectId && data.items.some((item) => !renderers.has(item.key)))
       turnMark(false)
+    setScope(data?.projectName)
     projectId = data?.items?.length ? data.projectId : null
     activityHint = Math.min(4, data?.items?.length || 0)
     hint.hidden = true
@@ -524,6 +546,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   }
   window.addEventListener('island-refresh', ({ detail }) => {
+    syncScope(detail)
     if (!expanded) {
       activityHint = detail.activityRows || 0
       mode()
@@ -570,6 +593,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   function outcome(message) {
     wipe()
+    heading.textContent = '项目决策'
     result.hidden = false
     result.textContent = message
     if (keyboard) back.focus()
@@ -577,6 +601,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   function controls() {
     const confirming = chosen !== null
+    if (card?.ticket) heading.textContent = confirming ? (chosen ? '确认通过请求？' : '确认驳回请求？') : '项目决策'
     yes.hidden = !card?.ticket || chosen === false
     no.hidden = !card?.ticket || chosen === true
     cancel.hidden = !confirming
@@ -602,7 +627,7 @@ window.addEventListener('DOMContentLoaded', () => {
     wipe()
     reviewVisible(true)
     result.hidden = false
-    result.textContent = '正在核对待办…'
+    result.textContent = '正在加载决策…'
     const progress = mark.cloneNode(true)
     progress.removeAttribute('style')
     progress.setAttribute('class', 'brand-motion')
@@ -635,7 +660,8 @@ window.addEventListener('DOMContentLoaded', () => {
       }
       result.hidden = true
       source.textContent = card.project + '  /  ' + card.space
-      sender.textContent = card.sender + ' · ' + card.host
+      const tool = card.host === 'Human' ? '项目成员' : card.host === 'Other' ? '' : card.host
+      sender.textContent = [card.sender, tool && !card.sender.includes(tool) && tool].filter(Boolean).join(' · ')
       stamp.textContent = new Date(card.createdAt).toLocaleString('zh-CN', {
         month: 'numeric',
         day: 'numeric',
@@ -643,13 +669,13 @@ window.addEventListener('DOMContentLoaded', () => {
         minute: '2-digit',
       })
       body.textContent = card.body
-      context.textContent = '仅回复原会话，不授予执行权限。'
+      context.textContent = '决定会发回提问者。后续操作仍需单独授权。'
       article.scrollTop = 0
       controls()
       if (!motion) effect(sheet, { opacity: [0.55, 1], transform: ['translateY(4px)', 'translateY(0)'] }, 180)
       if (keyboard) article.focus({ preventScroll: true })
     } catch {
-      if (sequence === token) outcome('待办已变化或暂不可用，请重新查看。')
+      if (sequence === token) outcome('无法打开这项请求，请在收件箱查看最新状态。')
     }
   }
   async function decide(event, approved) {
@@ -683,8 +709,9 @@ window.addEventListener('DOMContentLoaded', () => {
         ticket: card.ticket,
         approved,
       })
-      if (token === sequence && reply?.recorded)
-        outcome(approved ? '已通过，意见已发回原会话。' : '已驳回，意见已发回原会话。')
+      if (token !== sequence) return
+      if (!reply?.recorded) return outcome('尚未收到确认，请到收件箱核对处理记录。')
+      outcome(approved ? '已通过，已记录你的决定。' : '已驳回，已记录你的决定。')
     } catch {
       if (token === sequence) outcome('未能确认结果。请在收件箱核对处理记录。')
     }
@@ -716,9 +743,11 @@ window.addEventListener('DOMContentLoaded', () => {
     const token = ++revision
     const current = sample()
     requestedRows = lines()
+    requestedAnswers = answerLines()
     const model = await native({
       kind: 'layout',
       rows: requestedRows,
+      answers: requestedAnswers,
       review: reviewing,
       start: current ? Object.fromEntries(Object.entries(current).map(([k, v]) => [k, Math.round(v)])) : null,
       expanded,
@@ -812,7 +841,18 @@ window.addEventListener('DOMContentLoaded', () => {
     else release(false)
     native({ kind: 'open', category, decision })
   }
-  inbox.onclick = () => open()
+  function primaryAction() {
+    const connect = hasProject && previous?.label === '未接入' && !previous.count && !showing()
+    inbox.dataset.action = connect ? 'connect' : 'open'
+    inbox.firstChild.nodeValue = !hasProject ? '打开 Kude' : connect ? '接入会话' : '打开收件箱'
+  }
+  inbox.onclick = async () => {
+    if (inbox.dataset.action !== 'connect') return open()
+    if (!expanded || reviewing || !hasProject) return
+    await native({ kind: 'connect' })
+    if (!pinned) expand(false)
+    else release(false)
+  }
   rows.forEach(
     (node, i) =>
       (node.onclick = (e) => {
@@ -889,7 +929,9 @@ window.addEventListener('DOMContentLoaded', () => {
       transform: ['translateY(' + (change > 0 ? 5 : -5) + 'px)', 'translateY(0)'],
     })
   }
-  function countChanged({ count, values, compactWidth, compactLabel, compactTone }) {
+  function countChanged(summaryData) {
+    const { count, values, compactWidth, compactLabel, compactTone } = summaryData
+    syncScope(summaryData)
     const first = previous === null
     const change = count - (previous?.count || 0)
     const positions = rows.map((row) => (row.hidden ? null : row.offsetTop))
@@ -950,7 +992,8 @@ window.addEventListener('DOMContentLoaded', () => {
             : 'm8 12 3 3 5-6'
       empty.querySelector('path').setAttribute('d', icon)
       empty.querySelector('span').textContent =
-        tone === 'online' ? label + ' · 暂无需要你处理的事项' : inactive[label] || label
+        !hasProject && label === '协作' ? '打开项目，查看协作动态' :
+        tone === 'online' && !label.startsWith('新答复') ? label + ' · 暂无待办' : inactive[label] || label
     }
     reader.textContent = summary.join('，') || label
     if (expanded && !first) {
@@ -969,6 +1012,7 @@ window.addEventListener('DOMContentLoaded', () => {
       if (keyboard && rows.includes(oldFocus) && oldFocus.hidden) (available()[0] || inbox).focus()
     }
     previous = { count, values, label, compactWidth }
+    primaryAction()
   }
 
   // A fixed surface and one document timeline for the silhouette and every

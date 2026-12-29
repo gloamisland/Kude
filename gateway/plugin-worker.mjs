@@ -17,7 +17,12 @@ process.on('disconnect', async () => {
 const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(id)
 function metadata(entry) {
   if (!entry || !validId(entry.id)) throw Error('invalid id')
-  const result = { id: entry.id, available: entry.available === true, busy: entry.busy === true }
+  const result = {
+    id: entry.id,
+    available: entry.available === true && entry.history !== true,
+    busy: entry.busy === true,
+  }
+  if (entry.history === true) result.history = true
   for (const k of ['title', 'cwd', 'detail'])
     if (typeof entry[k] === 'string') result[k] = entry[k].slice(0, k === 'cwd' ? 1024 : 180)
   if (Number.isSafeInteger(entry.updatedAt)) result.updatedAt = entry.updatedAt
@@ -54,7 +59,8 @@ process.on('message', async ({ method, params, key, source, manifest }) => {
       result = rows.map(metadata).filter((row) => !ids || ids.has(row.id))
     } else if (method === 'deliver') {
       const matches = rows.filter((row) => row.id === params.entry.id)
-      if (matches.length !== 1 || matches[0].available !== true) throw Error('session unavailable')
+      if (matches.length !== 1 || matches[0].available !== true || matches[0].history === true)
+        throw Error('session unavailable')
       await api.deliver(matches[0], params.text, { signal, notice: params.notice })
       result = true
     } else throw Error('invalid request')

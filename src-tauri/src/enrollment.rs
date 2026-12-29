@@ -18,10 +18,7 @@ fn load(data: &str, legacy: &Path) -> Result<String, String> {
     if let Some(s) = value.as_str() {
         return Ok(s.to_owned());
     }
-    let sealed = value["sealed"]
-        .as_str()
-        .or_else(|| value["dpapi"].as_str())
-        .ok_or("项目凭据无效")?;
+    let sealed = crate::store::windows_copy(&value).ok_or("项目凭据无效")?;
     vault::open(sealed, legacy)
 }
 pub fn prepare(home: &Path, legacy: &Path, p: &Value) -> Result<Value, String> {

@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline'
 export async function attach(gateway, projectId, id, cleanup) {
   const grant = await gateway.action('binding', { projectId, id })
   const binding = JSON.parse(grant.config).mcpServers.kude
-  return attachBinding(binding, cleanup)
+  return attachBinding(binding, cleanup, binding.args[0] === '--mcp-stdio' ? binding.command : process.execPath)
 }
 export async function attachBinding(binding, cleanup, runtime = process.execPath) {
   const child = spawn(runtime, binding.args, {

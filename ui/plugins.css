@@ -1,73 +1,189 @@
-.pluginSummary {
-  gap: 10px;
-  justify-content: flex-start;
+dialog.pluginDirectory,
+dialog.projectConnections {
+  width: min(558px, 94vw);
 }
-.pluginSummary > span {
-  color: var(--muted);
-  font-size: 12px;
-  flex: none;
+.pluginIntro {
+  margin: 0;
+  color: var(--secondary);
+  line-height: 1.65;
+  text-wrap: pretty;
 }
-.pluginSummary small {
-  margin-left: auto;
-  flex: none;
-  font-variant-numeric: tabular-nums;
-}
+.extensionList,
 .pluginMatrix {
-  flex-shrink: 0;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   overflow: hidden;
 }
-.pluginGrid {
-  display: grid;
-  align-items: center;
-  gap: 8px;
-  grid-template-columns: minmax(168px, 1.7fr) minmax(72px, 1fr) minmax(96px, 1.14fr) minmax(78px, 1fr) 48px;
-  padding: 7px 10px;
-  min-height: 50px;
-  font-size: 12px;
-  color: var(--secondary);
-}
-.pluginHead {
-  min-height: 32px;
-  font-size: 11.5px;
-  color: var(--muted);
-  background: var(--subtle);
-}
-.pluginHead span:first-child {
-  padding-left: 24px;
-}
-.pluginHead span:last-child {
-  text-align: center;
-}
-.pluginItem {
+.hostExtension + .hostExtension,
+.pluginItem + .pluginItem {
   border-top: 1px solid var(--line);
 }
-.pluginItem[data-enabled='false'] .pluginGrid {
-  color: var(--muted);
-  background: var(--subtle);
+.extensionLine,
+.pluginGrid,
+.connectionOption {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  align-items: center;
 }
 .pluginName {
   min-width: 0;
+  flex: 1;
   justify-content: flex-start;
+  text-align: left;
   padding: 6px 4px;
+  gap: 10px;
   font-size: 13px;
-  color: var(--ink);
   font-weight: 550;
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
-.pluginName:hover {
+.pluginName:hover:not(:disabled),
+.moreExtension:hover {
   background: var(--hover);
 }
-.pluginName svg {
+.pluginName:disabled {
+  opacity: 1;
+}
+.hostBadge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 34px;
+}
+.toolGlyph {
+  display: block;
+  flex: none;
+}
+.toolFallback {
   color: var(--muted);
 }
-.pluginName[aria-expanded='true'] svg {
+.extensionTitle,
+.pluginGrid .pluginName > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.extensionTitle b {
+  font-weight: 600;
+}
+.extensionTitle [role='status'],
+.pluginName small {
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+.extensionTitle [role='status'] svg {
+  color: var(--success);
+  vertical-align: -1px;
+  margin-right: 4px;
+}
+.extensionBody {
+  padding: 0 16px 15px 60px;
+  color: var(--secondary);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+.pluginError {
+  color: var(--ink);
+  padding: 8px 10px;
+  background: var(--hover);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.hostExtension:has(.pluginName[aria-expanded='true']) {
+  background: color-mix(in srgb, var(--hover) 45%, transparent);
+}
+.extensionBody p {
+  margin: 0 0 6px;
+}
+.extensionBody .row {
+  gap: 10px;
+}
+.extensionBody .link {
+  font-size: 12px;
+  padding: 3px 0;
+}
+.extensionTitle .hostIssue[role='status'],
+.hostIssue {
+  color: var(--red);
+}
+.moreExtension {
+  width: 28px;
+  height: 30px;
+  color: var(--secondary);
+}
+.moreExtension[aria-expanded='true'] svg,
+.pluginGrid .pluginName[aria-expanded='true'] > svg:first-child {
   transform: rotate(90deg);
 }
-.pluginName small {
-  display: block;
-  margin-top: 2px;
-  font-size: 11px;
+.pluginGrid .pluginName > svg:first-child {
+  color: var(--muted);
+}
+.pluginGrid .pluginName {
+  gap: 5px;
+}
+.pluginItem[data-enabled='false'] .pluginGrid {
+  background: var(--subtle);
+}
+.pluginItem[data-enabled='false'] .pluginName {
+  color: var(--secondary);
+}
+.advancedConnections summary {
+  cursor: pointer;
+  font-weight: 550;
+  padding: 4px 0;
+}
+.connectionOption {
+  justify-content: space-between;
+  padding: 12px 0;
+  gap: 14px;
+}
+.connectionOption + .connectionOption {
+  border-top: 1px solid var(--line);
+}
+.connectionOption p {
+  font-size: 12px;
+  color: var(--secondary);
+  margin-top: 4px;
+}
+.connectionOption button {
+  flex: none;
+}
+@media (max-width: 440px) {
+  .extensionLine {
+    padding: 8px;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .extensionLine .pluginName {
+    gap: 6px;
+    flex-basis: 110px;
+  }
+  .hostBadge {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+  .hostBadge svg {
+    width: 16px;
+    height: 16px;
+  }
+  .extensionLine .btn.sm {
+    padding-inline: 7px;
+  }
+  .extensionBody {
+    padding: 0 12px 12px;
+  }
+  .connectionOption {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .pluginDetail {
+    padding-inline: 12px;
+  }
 }
 .pluginName span,
 .pluginDetail,
@@ -127,18 +243,6 @@
   font-size: 12px;
   line-height: 1.65;
 }
-.pluginNote {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  color: var(--secondary);
-  line-height: 1.6;
-  font-size: 12px;
-}
-.pluginNote svg {
-  margin-top: 2px;
-  color: var(--muted);
-}
 .pluginImport .field textarea {
   font-family: var(--mono);
   font-size: 12px;
@@ -152,48 +256,6 @@
 .pluginPreview small {
   display: block;
   margin-top: 4px;
-}
-@media (max-width: 650px) {
-  .pluginHead {
-    display: none;
-  }
-  .pluginHead + .pluginItem {
-    border-top: 0;
-  }
-  .pluginItem .pluginGrid {
-    grid-template-columns: 1fr 48px;
-    gap: 1px 8px;
-    padding: 8px;
-  }
-  .pluginToggle {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .pluginGrid [data-col] {
-    grid-column: 1 / -1;
-    padding-left: 23px;
-  }
-  .pluginGrid [data-col]::before {
-    content: attr(data-col);
-    display: inline-block;
-    width: 68px;
-    color: var(--muted);
-  }
-  .pluginDetail {
-    padding-left: 16px;
-  }
-  .pluginDirectory .footer {
-    flex-wrap: wrap;
-    padding: 10px;
-    gap: 4px;
-  }
-}
-
-.pluginDirectory .scopeHint {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.6;
-  margin: -5px 0 0;
 }
 .reuseLocal {
   padding: 12px 14px;
@@ -211,4 +273,71 @@
 .reuseLocal small {
   color: var(--muted);
   margin-right: 8px;
+}
+
+.packageManager {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.packageManager summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--ink);
+  font-weight: 550;
+  cursor: pointer;
+  list-style: none;
+}
+.packageManager[open] summary svg {
+  transform: rotate(90deg);
+}
+.packageManager summary span {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--muted);
+}
+.packageManager p {
+  margin: 6px 0 12px;
+  line-height: 1.65;
+}
+.packageLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 48px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.packageLine > div {
+  display: flex;
+  flex: 1;
+  min-width: min(140px, 100%);
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.packageLine .toolGlyph {
+  align-self: center;
+}
+.packageLine bdi {
+  color: var(--ink);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.packageLine small {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.packageManager > button {
+  margin-top: 8px;
+}
+@media (max-width: 480px) {
+  .packageLine > div {
+    flex-basis: 100%;
+  }
 }

@@ -58,7 +58,8 @@ async function request(action, data, signal) {
     }
     if (action === 'send' && data.requestKey)
       throw Error('未收到发送结果。请保留原草稿，在当前窗口重试，已提交的消息不会重复发送。')
-    throw error
+    if (signal?.aborted || error.name === 'AbortError') throw error
+    throw Error('未收到 Kude 的响应。请在连接恢复后核对最新状态。')
   }
   if (!response.ok) throw new Error(reply.error || '无法连接本地网关')
   return reply

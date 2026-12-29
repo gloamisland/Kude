@@ -45,10 +45,10 @@
   padding-block: 10px;
 }
 .activityItem.activityReceipt .activityGlyph {
-  top: 7px;
+  top: 5px;
 }
 .activityItem.activityReceipt:not(:last-child)::after {
-  top: 36px;
+  top: 38px;
 }
 .activityItem.activityReceipt .activityLine {
   color: var(--muted);
@@ -144,13 +144,13 @@
 .activityItem {
   --tone: var(--secondary);
   position: relative;
-  padding: 15px 0 15px 41px;
+  padding: 15px 0 15px 43px;
   overflow-wrap: anywhere;
 }
 .activityItem:not(:last-child)::after {
   content: '';
   position: absolute;
-  inset: 43px auto -9px 13px;
+  inset: 43px auto -3px 14.5px;
   width: 1px;
   background: var(--line);
 }
@@ -162,6 +162,17 @@
 }
 .activityItem[data-tone='resolved'] {
   --tone: var(--secondary);
+}
+.activityFeed[data-chain] .activityGlyph {
+  background: color-mix(in srgb, var(--tone) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--tone) 15%, transparent);
+}
+.activityFeed[data-chain] .activityReceipt .activityGlyph {
+  color: var(--success);
+  --tone: var(--success);
+}
+.activityFeed[data-chain] .activityItem[data-tone='waiting'] {
+  --tone: var(--amber);
 }
 .activityItem[data-focused] {
   background: color-mix(in srgb, var(--action) 7%, transparent);
@@ -176,9 +187,14 @@
   place-items: center;
   position: absolute;
   left: 0;
-  top: 12px;
-  width: 27px;
-  height: 27px;
+  top: 10px;
+  width: 30px;
+  height: 30px;
+}
+.activityGlyph > svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2;
 }
 .activityLine,
 .activityFoot {

@@ -1,3 +1,5 @@
+import { packagedDrivers } from '../plugins/catalog.mjs'
+import { hostLabel } from './hostConfigs.mjs'
 import { DesktopControls } from './DesktopControls'
 import React, { useEffect, useRef, useState } from 'react'
 import { desktopMode } from '../knowledge/query.mjs'
@@ -58,6 +60,8 @@ import {
   human,
   nameOf,
   noticeLabel,
+  onlineSession,
+  sessionWarning,
   pretty,
   status,
   useApp,
@@ -443,6 +447,7 @@ export function MemberProfile() {
 export function Sidebar() {
   const {
     actor,
+    allPlugins,
     project,
     modal,
     page,
@@ -464,8 +469,11 @@ export function Sidebar() {
   const ordered = [...spaces].sort((a, b) => Number(pins.includes(b.id)) - Number(pins.includes(a.id)))
   const bots = agents
     .filter((a) => !human(a))
-    .sort((a, b) => Number(!!a.sample) - Number(!!b.sample) || Number(!!b.online) - Number(!!a.online))
-  const canUsePlugins = !project.demo && !relay.replaced && relay.status !== 'unauthorized'
+    .sort(
+      (a, b) =>
+        Number(!!a.sample) - Number(!!b.sample) || Number(onlineSession(b)) - Number(onlineSession(a)),
+    )
+
   const connection = offline
     ? '本地网关离线'
     : relay.replaced
@@ -544,9 +552,11 @@ export function Sidebar() {
               <button aria-expanded={!foldAgents} onClick={() => collapse(!foldAgents)}>
                 {foldAgents ? <ChevronRight size={12} /> : <ChevronDown size={12} />}会话
               </button>
-              <IconButton title="接入本机会话" onClick={() => open('addAgent')}>
-                <Plus size={15} />
-              </IconButton>
+              {(bots.length > 0 || foldAgents) && (
+                <IconButton title="接入本机会话" onClick={() => open('addAgent')}>
+                  <Plus size={15} />
+                </IconButton>
+              )}
             </div>
             {!foldAgents && (
               <div className="navSection">
@@ -555,7 +565,9 @@ export function Sidebar() {
                     key={a.id}
                     className="navItem shortcutAgent"
                     onClick={() => open('agent', { id: a.id })}
-                    title={[a.name, a.host, a.owner, status(a), a.role].filter(Boolean).join(' · ')}
+                    title={[a.name, hostLabel(a, allPlugins), a.owner, status(a), a.role]
+                      .filter(Boolean)
+                      .join(' · ')}
                   >
                     <Avatar a={a} size={16} dot={false} />
                     <span className="ell grow">{a.name}</span>
@@ -568,7 +580,9 @@ export function Sidebar() {
                       </span>
                     ) : (
                       <i
-                        className={'dot ' + (a.paused ? 'yellow' : a.online ? 'green' : 'idle')}
+                        className={
+                          'dot ' + (sessionWarning(a) ? 'yellow' : onlineSession(a) ? 'green' : 'idle')
+                        }
                         title={status(a)}
                         aria-label={status(a)}
                       />
@@ -578,7 +592,7 @@ export function Sidebar() {
                 {!bots.length && (
                   <button className="navItem" onClick={() => open('addAgent')}>
                     <Plus />
-                    接入会话
+                    接入本机会话
                   </button>
                 )}
               </div>
@@ -596,18 +610,16 @@ export function Sidebar() {
         )}
         <div className="deviceLinks navSection" role="group" aria-label="本机工具">
           <div className="deviceLabel">本机</div>
-          {canUsePlugins && (
-            <button
-              className="navItem"
-              title="Agent 插件"
-              aria-label="Agent 插件"
-              aria-haspopup="dialog"
-              onClick={() => open('plugins')}
-            >
-              <Puzzle />
-              <span>Agent 插件</span>
-            </button>
-          )}
+          <button
+            className="navItem"
+            title="Agent 插件"
+            aria-label="Agent 插件"
+            aria-haspopup="dialog"
+            onClick={() => open('plugins')}
+          >
+            <Puzzle />
+            <span>Agent 插件</span>
+          </button>
           <button
             className="navItem"
             title="应用设置 (Ctrl+,)"
@@ -695,23 +707,24 @@ export function Appearance() {
                   onChange={(e) => personalize('showAgents', e.target.checked)}
                 />
               </label>
-              <label className="sendPreference">
+              <div className="sendPreference">
                 <span className="grow">
-                  <b>用 Ctrl + Enter 发送消息</b>
-                  <small>
-                    {appearance.ctrlEnterSends
-                      ? '空间输入框按 Enter 换行，Ctrl + Enter 发送。'
-                      : '空间输入框按 Enter 发送，Shift + Enter 换行。'}
-                  </small>
+                  <b>发送消息</b>
+                  <small>{appearance.ctrlEnterSends ? '按 Enter 换行' : '按 Shift + Enter 换行'}</small>
                 </span>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  aria-label="用 Ctrl + Enter 发送消息"
-                  checked={!!appearance.ctrlEnterSends}
-                  onChange={(e) => personalize('ctrlEnterSends', e.target.checked)}
-                />
-              </label>
+                <div className="themeChoices" role="group" aria-label="发送快捷键" onKeyDown={stepButtons}>
+                  {['Enter', 'Ctrl + Enter'].map((label, i) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={!!appearance.ctrlEnterSends === !!i}
+                      onClick={() => personalize('ctrlEnterSends', !!i)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <DesktopControls preferences />
               <div className="deviceHealth">
                 <Server size={16} />
@@ -798,7 +811,21 @@ function Highlight({ text, query, snippet = false }) {
 }
 
 export function SearchDialog() {
-  const { agents, space, spaces, messages, go, open, close, actor, knowledge, project, relay } = useApp()
+  const {
+    allPlugins,
+    canLaunch,
+    agents,
+    space,
+    spaces,
+    messages,
+    go,
+    open,
+    close,
+    actor,
+    knowledge,
+    project,
+    relay,
+  } = useApp()
   const [q, set] = useState('')
   const [scope, filter] = useState('all')
   const [active, focus] = useState(0)
@@ -807,7 +834,8 @@ export function SearchDialog() {
   const input = useRef(null),
     list = useRef(null)
   const query = q.trim()
-  const blocked = relay.status === 'unauthorized'
+  const blocked = relay.status === 'unauthorized' || relay.replaced
+  const canJoin = !blocked && !project.demo && !!spaces.length
   const accepts = (id) => scope === 'all' || scope === id
   const search = useQuery(!blocked && query && accepts('messages') ? 'searchMessages' : null, { query }, [
     messages.at(-1)?.id,
@@ -845,13 +873,39 @@ export function SearchDialog() {
       'all',
       '快速操作',
       [
-        {
-          title: '接入本机会话',
-          sub: '接入 Agent · 发现本机会话或新建会话',
-          icon: <Bot size={17} />,
-          action: () => open('addAgent'),
-        },
-        { title: '新建空间', icon: <Plus size={17} />, action: () => open('createSpace') },
+        ...(canJoin
+          ? [
+              {
+                title: '接入本机会话',
+                sub: '接入 Agent · 发现本机会话',
+                icon: <Bot size={17} />,
+                action: () => open('addAgent'),
+              },
+            ]
+          : []),
+        ...(!blocked
+          ? [{ title: '新建空间', icon: <Plus size={17} />, action: () => open('createSpace') }]
+          : []),
+        ...(canJoin && query
+          ? [
+              ...(canLaunch
+                ? [
+                    {
+                      title: '新建会话',
+                      sub: '选择编程工具和工作目录',
+                      icon: <Plus size={17} />,
+                      action: () => open('addAgent', { createNew: true }),
+                    },
+                  ]
+                : []),
+              {
+                title: '手动配置 MCP',
+                sub: '为其他编程工具生成连接配置',
+                icon: <Bot size={17} />,
+                action: () => open('addAgent', { manual: true }),
+              },
+            ]
+          : []),
         { title: '打开收件箱', icon: <PageIcon page="inbox" size={17} />, action: () => go('inbox') },
         {
           title: '查看协作动态',
@@ -859,13 +913,20 @@ export function SearchDialog() {
           icon: <PageIcon page="activity" size={17} />,
           action: () => go('activity'),
         },
+        {
+          title: 'Agent 插件',
+          sub: '安装或更新本机插件',
+          aliases: packagedDrivers.flatMap((p) => [p.label, p.id]),
+          icon: <Puzzle size={17} />,
+          action: () => open('plugins'),
+        },
         ...(!project.demo && !relay.replaced && !blocked
           ? [
               {
-                title: 'Agent 插件',
-                sub: '接入方式 · 自动发现与收信 · 导入本机 MCP 配置插件',
-                icon: <Puzzle size={17} />,
-                action: () => open('plugins'),
+                title: '项目接入管理',
+                sub: '允许接入的工具、自定义驱动和 MCP 模板',
+                icon: <PageIcon page="settings" size={17} />,
+                action: () => open('projectConnections'),
               },
             ]
           : []),
@@ -879,7 +940,7 @@ export function SearchDialog() {
               },
             ]
           : []),
-        ...(!project.demo && !relay.replaced
+        ...(!project.demo && !blocked
           ? [
               {
                 title: '邀请成员',
@@ -986,7 +1047,7 @@ export function SearchDialog() {
           .filter((a) => a.local && a.automatic)
           .map((a) => ({
             title: '自动收信 · ' + a.name,
-            sub: a.host,
+            sub: hostLabel(a, allPlugins),
             icon: <Bell size={17} />,
             action: () => open('automatic', { id: a.id }),
           })),
@@ -994,7 +1055,7 @@ export function SearchDialog() {
           .filter((a) => a.local && a.live && a.online && !a.paused)
           .map((a) => ({
             title: '收信方式 · ' + a.name,
-            sub: noticeLabel(a.live) || a.host,
+            sub: noticeLabel(a.live) || hostLabel(a, allPlugins),
             icon: <Bell size={17} />,
             action: () =>
               open('agent', {
@@ -1003,7 +1064,7 @@ export function SearchDialog() {
                 spaceId: a.spaceIds.includes(space?.id) ? space.id : undefined,
               }),
           })),
-      ].filter((item) => match(item.title) || match(item.sub)),
+      ].filter((item) => match(item.title) || match(item.sub) || item.aliases?.some(match)),
     )
   }
   add(
@@ -1022,10 +1083,13 @@ export function SearchDialog() {
     'agents',
     '项目 Agent',
     agents
-      .filter((a) => !human(a) && (match(a.name) || match(a.role) || match(a.owner) || match(a.host)))
+      .filter(
+        (a) =>
+          !human(a) && (match(a.name) || match(a.role) || match(a.owner) || match(hostLabel(a, allPlugins))),
+      )
       .map((a) => ({
         title: a.name,
-        sub: [a.host, a.owner, status(a), a.role].filter(Boolean).join(' · '),
+        sub: [hostLabel(a, allPlugins), a.owner, status(a), a.role].filter(Boolean).join(' · '),
         icon: <Avatar a={a} size={26} />,
         action: () => open('agent', { id: a.id }),
       })),
@@ -1072,8 +1136,11 @@ export function SearchDialog() {
       },
     ])
   }
-  const selected = Math.min(pointed ?? active, rows.length - 1)
   const pending = (search.loading && query && accepts('messages')) || (fileSearch && docs.loading)
+  const noMatches = !pending && !rows.length
+  const unavailable = blocked && ['messages', 'files'].includes(scope)
+  const missingGit = scope === 'files' && !knowledge.configured
+  const selected = Math.min(pointed ?? active, rows.length - 1)
   useEffect(() => {
     list.current.scrollTop = 0
     focus(0)
@@ -1105,11 +1172,11 @@ export function SearchDialog() {
           value={q}
           role="combobox"
           aria-label="搜索项目"
-          aria-expanded="true"
+          aria-expanded={rows.length > 0}
           aria-controls="omniList"
           aria-autocomplete="list"
           aria-activedescendant={selected < 0 ? undefined : 'opt' + selected}
-          placeholder="搜索空间、Agent、讨论、附件名或文件"
+          placeholder="搜索操作、空间、Agent、讨论或文件"
           onChange={(e) => set(e.target.value)}
           onKeyDown={keydown}
         />
@@ -1149,7 +1216,13 @@ export function SearchDialog() {
           </button>
         ))}
       </div>
-      <div className="omniResults" id="omniList" ref={list} role="listbox" aria-label="搜索结果">
+      <div
+        className="omniResults"
+        id="omniList"
+        ref={list}
+        role={noMatches ? 'group' : 'listbox'}
+        aria-label="搜索结果"
+      >
         {groups.map((group) => (
           <div key={group.title} role="group" aria-label={group.title}>
             <div className="tinyTitle">
@@ -1193,14 +1266,39 @@ export function SearchDialog() {
             搜索中…
           </div>
         )}
-        {!pending && rows.length === 0 && (
+        {noMatches && (
           <div className="nothing" role="status">
             <Search size={24} />
-            {scope === 'files' && !knowledge.configured
-              ? '此项目还未连接 Git 仓库'
-              : query
-                ? '没有找到匹配的内容'
-                : '暂无内容'}
+            {unavailable
+              ? '当前身份无法访问此项目的讨论和文件'
+              : missingGit
+                ? '此项目还未连接 Git 仓库'
+                : query
+                  ? '没有找到匹配的内容'
+                  : '暂无内容'}
+            {unavailable ? (
+              <button type="button" className="btn sm" onClick={() => go('settings')}>
+                查看项目设置
+              </button>
+            ) : missingGit && !project.demo ? (
+              <button type="button" className="btn sm" onClick={() => open('configure')}>
+                连接项目 Git
+              </button>
+            ) : (
+              query &&
+              scope !== 'all' && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => {
+                    filter('all')
+                    input.current.focus()
+                  }}
+                >
+                  搜索全部
+                </button>
+              )
+            )}
           </div>
         )}
         {search.error && <p className="hint">历史搜索失败，仅显示近期匹配</p>}
@@ -1212,17 +1310,21 @@ export function SearchDialog() {
       </div>
       <div className="omniFoot row gap6">
         <span className="ell grow">{project.name}</span>
-        <kbd>
-          <ArrowUp size={11} />
-        </kbd>
-        <kbd>
-          <ArrowDown size={11} />
-        </kbd>{' '}
-        选择{' '}
-        <kbd>
-          <CornerDownLeft size={11} />
-        </kbd>{' '}
-        打开
+        {rows.length > 0 && (
+          <>
+            <kbd>
+              <ArrowUp size={11} />
+            </kbd>
+            <kbd>
+              <ArrowDown size={11} />
+            </kbd>{' '}
+            选择{' '}
+            <kbd>
+              <CornerDownLeft size={11} />
+            </kbd>{' '}
+            打开
+          </>
+        )}
       </div>
     </Modal>
   )

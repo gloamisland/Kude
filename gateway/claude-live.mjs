@@ -21,6 +21,7 @@ function validPath(path) {
 }
 
 async function writePipe(path, payload) {
+  if (process.kudeNative) return process.kudeNative('pipe', { path, body: payload })
   // Use only local IPC. No URI parser, shell, address fallback or retries.
   if (!windows) {
     const [folder, endpoint] = await Promise.all([lstat(dirname(path)), lstat(path)])

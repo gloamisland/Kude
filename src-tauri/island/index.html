@@ -251,6 +251,7 @@
       .preview { display: none; margin-left: auto; flex-shrink: 0 }
       .activity-mode:not(.reviewing) .preview { display: inline-flex }
       .activity-mode:not(.reviewing) .preview + .pin { margin-left: 0 }
+      .preview:disabled { opacity: .4; cursor: default; }
       .preview[aria-pressed="true"] { color: var(--ink, #fff); background: #ffffff14 }
       .preview[aria-pressed="true"] .slash { display: none }
       .pin {
@@ -714,8 +715,9 @@
         min-height: 0;
         margin: 0 8px;
         overflow: auto;
-        scrollbar-width: none;
+        scrollbar-width: thin;
         scrollbar-color: #ffffff2f transparent;
+        overscroll-behavior: contain;
       }
       .moving .flow {
         overflow: hidden;
@@ -767,9 +769,14 @@
         line-height: 17px;
         margin-top: 3px;
       }
-      .detail .answer { display: none }
-      .flow button:is(:hover,:focus-visible) .detail:has(.answer) .question { display: none }
-      .flow button:is(:hover,:focus-visible) .detail .answer { display: inline; color: #cee4db }
+      .flow button:has(.answer) { height: 72px; }
+      .detail :is(.question,.answer) {
+        display: block;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .detail .answer { color: var(--ink) }
       .flow time {
         align-self:flex-start;margin-top:10px;color:#92929b;font-size:10.5px;letter-spacing:.02em;
       }
@@ -902,8 +909,7 @@
       .activity-mode section button::after,
       .activity-mode section p,
       .activity-mode section:not(:has(button:not([hidden]))),
-      .activity-mode footer > svg,
-      .activity-mode footer > span {
+      .activity-mode footer > svg {
         display: none;
       }
       .activity-mode section button span,
@@ -977,6 +983,21 @@
         color: var(--quiet);
         gap: 6px;
       }
+      footer .project-name {
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        unicode-bidi: plaintext;
+      }
+      .activity-mode footer .project-name { margin-right: auto; }
+      footer button { flex: none; }
+      .flow > button:active { background: #ffffff16; }
+      .flow .route i { max-width: 6em; }
+      .flow button[data-tone="waiting"] .symbol { color: #f1c48c; background: #ffbc6410; }
+      .flow button[data-tone="read"] .symbol { color: #cac7e6; background: #c7bfff10; }
+      .flow button[data-tone="reply"] .symbol { color: #98d9be; }
+      @media(max-width: 314px) { .activity-mode footer .project-name { display: none; } }
       .reviewing .flow {
         display: none;
       }
@@ -1142,7 +1163,7 @@
           </p>
         </section>
         <div class="flow" role="group" aria-label="协作动态" hidden>
-          <div class="placeholder" hidden>正在核对协作动态…</div>
+          <div class="placeholder" hidden>正在加载协作动态…</div>
         </div>
         <template id="event">
           <button type="button">
@@ -1164,7 +1185,7 @@
             <div class="byline"><bdi class="sender"></bdi><time class="stamp"></time></div>
             <bdi class="source"></bdi>
             <div class="body"></div>
-            <div class="context"></div>
+            <div class="context" aria-live="polite"></div>
             <div class="result" role="status"></div>
           </article>
           <div class="rail" aria-hidden="true" hidden><div class="thumb"></div></div>
@@ -1183,8 +1204,8 @@
         </div>
         <footer>
           <svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6Z M9 12l2 2 4-4" /></svg>
-          <span>当前项目 · 协作概况</span>
-          <button class="history" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11h4l3-7 4 16 3-9h4" /></svg>查看全部动态</button>
+          <span class="project-name" dir="auto">当前项目</span>
+          <button class="history" aria-label="查看全部动态" title="查看全部动态" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11h4l3-7 4 16 3-9h4" /></svg>全部动态</button>
           <button type="button">
             打开收件箱<svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
           </button>

@@ -1,5 +1,5 @@
 dialog.sessionPicker {
-  width: min(638px, 94vw);
+  width: min(690px, 94vw);
 }
 .sessionPaths {
   display: flex;
@@ -137,7 +137,7 @@ dialog.sessionPicker {
   gap: 10px;
 }
 .sessionSearch .searchbox {
-  width: min(245px, 44%);
+  width: min(220px, 38%);
   padding-block: 5px;
   color: var(--muted);
 }
@@ -154,8 +154,17 @@ dialog.sessionPicker {
 }
 .sessionSearch .agentModes button {
   max-width: min(100%, 186px);
-  padding-inline: 9px;
-  height: 28px;
+  padding-inline: 7px;
+  height: 30px;
+}
+@media (max-width: 700px) {
+  .sessionSearch {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sessionSearch .searchbox {
+    width: 100%;
+  }
 }
 .sessionSearch .agentModes small {
   font-size: 11px;
@@ -192,7 +201,7 @@ dialog.sessionPicker {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.sessionChoices {
+.sessionPicker .sessionChoices {
   border-block: 1px solid var(--line);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -288,6 +297,36 @@ dialog.sessionPicker {
 }
 .sessionRow:not(.unavailable) .connState i {
   background: currentColor;
+}
+.sessionRow:not(.unavailable) .connState.queueable {
+  color: var(--amber);
+}
+.sessionRow.picked {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.sessionPicker .sessionChoices {
+  gap: 4px;
+}
+.questionRoute {
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding-inline: 14px;
+}
+.questionRoute > .row {
+  padding: 11px 0;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.questionRoute > .row + .row {
+  border-top: 1px solid var(--line);
+}
+.questionRoute .stack {
+  gap: 3px;
+}
+.questionRoute .stack > span {
+  font-size: 12px;
+  color: var(--secondary);
 }
 .sessionRow.unavailable {
   color: var(--secondary);
@@ -956,4 +995,66 @@ dialog.sessionPicker {
   display: block;
   font-size: 12px;
   color: var(--muted);
+}
+
+.sessionHistory {
+  min-width: 0;
+  padding-block: 6px;
+}
+.sessionRow + .sessionHistory {
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+}
+.historyHeader {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  padding: 6px 10px 9px;
+}
+.historyHeader b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.sessionHistory small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.sessionHistory .historyRow {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  font-size: 13px;
+}
+.historyRow .stack {
+  min-width: 0;
+  gap: 3px;
+}
+.historyAside {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.historyAside .iconBtn {
+  opacity: 0;
+}
+.historyRow:is(:hover, :focus-within) .iconBtn {
+  opacity: 1;
+}
+@media (hover: none) {
+  .historyAside .iconBtn {
+    opacity: 1;
+  }
+}
+.historyRow:hover {
+  background: var(--hover);
+  border-radius: 7px;
+}
+.sessionHistory .btn {
+  display: block;
+  margin: 8px auto;
 }

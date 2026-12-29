@@ -1,7 +1,16 @@
+import { hostLabel } from './hostConfigs.mjs'
 import { activitySymbol } from '../src-tauri/island/status.js'
 import React, { useState, useEffect, useRef } from 'react'
 import {
   Activity,
+  Check,
+  CircleHelp,
+  CircleMinus,
+  CircleX,
+  Clock3,
+  FileText,
+  Hourglass,
+  Reply,
   ArrowLeft,
   ArrowUpRight,
   ArrowRight,
@@ -94,6 +103,20 @@ function threadSteps(matches) {
     .sort((a, b) => a.at - b.at)
 }
 
+function latestStep(row) {
+  if (!row) return ''
+  if (row.receipt)
+    return row.receipt.kind === 'ask'
+      ? '收件方已查收问题'
+      : row.receipt.followUp
+        ? '对方已查收追问'
+        : '提问方已查收答复'
+  if (row.needsMe) return '等你处理'
+  if (row.status === 'queued') return '等待投递'
+  if (row.kind === 'reply') return row.followUp ? '已追问' : '已答复'
+  if (row.kind === 'ask') return row.status === 'answered' ? '已答复' : '已提问'
+  return activityKinds[row.kind] || ''
+}
 function ActivityStamp({ at, precise }) {
   const date = new Date(at)
   const today = date.toDateString() === new Date().toDateString()
@@ -107,13 +130,30 @@ function ActivityStamp({ at, precise }) {
   )
 }
 
+const activityIcons = {
+  decision: GitBranch,
+  question: CircleHelp,
+  waiting: Clock3,
+  queued: Hourglass,
+  attachment: Paperclip,
+  file: FileText,
+  reply: Reply,
+  fetched: CheckCheck,
+  sent: Check,
+  done: CheckCircle2,
+  declined: CircleX,
+  stopped: CircleMinus,
+  message: MessageSquare,
+}
+
 function ActivityItem({ row, focused, related, inThread }) {
-  const { actor, agents, me, go, open } = useApp()
+  const { actor, agents, me, go, open, allPlugins } = useApp()
   const label = activityKinds[row.kind]
   const glyph =
     inThread && !row.needsMe && ['ask', 'reply'].includes(row.kind)
       ? activitySymbol({ kind: row.kind })
       : activitySymbol(row)
+  const EventIcon = activityIcons[glyph.name] || MessageSquare
   const sessionName = (id, name) => {
     if (!id || id === '*') return null
     const title = id === me.id ? '你' : actor[id] ? questionName(actor, id, me) : name
@@ -129,7 +169,7 @@ function ActivityItem({ row, focused, related, inThread }) {
       <button
         type="button"
         className="activityPerson"
-        title={[entry.host, entry.owner, '查看会话'].filter(Boolean).join(' · ')}
+        title={[hostLabel(entry, allPlugins), entry.owner, '查看会话'].filter(Boolean).join(' · ')}
         onClick={() => open('agent', { id })}
       >
         <Avatar a={entry} dot={false} size={18} />
@@ -142,7 +182,7 @@ function ActivityItem({ row, focused, related, inThread }) {
     return (
       <article className="activityItem activityReceipt">
         <span className="activityGlyph">
-          <CheckCheck size={16} />
+          <CheckCheck size={16} strokeWidth={2} aria-hidden="true" />
         </span>
         <div className="activityLine">
           {sessionName(source.peerId, source.peerName)}
@@ -170,10 +210,7 @@ function ActivityItem({ row, focused, related, inThread }) {
   return (
     <article className="activityItem" data-tone={tone} data-focused={focused || undefined}>
       <span className="activityGlyph">
-        <svg className="eventGlyph" data-symbol={glyph.name} viewBox="0 0 24 24" aria-hidden="true">
-          <path className="shape" d={glyph.base} />
-          <path className="trace" pathLength="1" d={glyph.mark} />
-        </svg>
+        <EventIcon size={16} data-symbol={glyph.name} strokeWidth={2} aria-hidden="true" />
       </span>
       <div className="activityLine">
         {sessionName(row.actorId, row.actorName)}
@@ -470,7 +507,11 @@ export function ProjectActivity({ target, entry }) {
             </button>
             <strong>协作经过</strong>
             {rows[0] && <span className="ell"># {(rows[0].receipt || rows[0]).spaceName}</span>}
-            {items && <small role="status">{rows.length} 条记录 · 按时间正序</small>}
+            {items && (
+              <small role="status">
+                {rows.length} 条记录{rows.length > 0 && ' · ' + latestStep(rows.at(-1))}
+              </small>
+            )}
           </div>
         ) : (
           <div className="activityControls">
@@ -693,7 +734,7 @@ function HandoffFiles({ agent, space }) {
 }
 
 export function HandoffGuide() {
-  const { modal, spaces, agents, open, relay, close, go, run, busy } = useApp()
+  const { modal, spaces, agents, open, relay, close, go, run, busy, allPlugins } = useApp()
   const space = spaces.find((s) => s.id === modal.spaceId)
   const members = space ? participants(agents, space.id).filter((a) => !a.paused && safeId(a.id)) : []
   const [id, select] = useState(() => members.find((a) => a.online)?.id || members[0]?.id)
@@ -734,7 +775,7 @@ export function HandoffGuide() {
                   {!agent && <option value="">请重新选择会话</option>}
                   {members.map((a) => (
                     <option key={a.id} value={a.id}>
-                      {a.name} · {a.host} · {status(a)}
+                      {[a.name, hostLabel(a, allPlugins), status(a)].filter(Boolean).join(' · ')}
                     </option>
                   ))}
                 </select>
@@ -854,7 +895,7 @@ function SpaceStart({ entry, manage }) {
 }
 
 function SpaceDetail({ entry, back }) {
-  const { go, open, actor, knowledge: k, openById, relay, me, project } = useApp()
+  const { go, open, actor, knowledge: k, openById, relay, me, project, allPlugins } = useApp()
   const { id, name, description, summary, roster, refs = [], reviews } = entry
   const { mine, follow, items, last, answers = [] } = summary
   const check = useQuery(k.configured && refs.length ? 'gitReferences' : null, { spaceId: id }, [
@@ -916,7 +957,7 @@ function SpaceDetail({ entry, back }) {
           {!items.length && !reviews.length && (
             <p className="briefQuiet">
               <CheckCircle2 size={14} />
-              本机暂无待答问题、待决策或关联文件审核。
+              这个空间暂无需要你跟进的事项。
             </p>
           )}
           {items.map((row) => {
@@ -996,7 +1037,7 @@ function SpaceDetail({ entry, back }) {
       {answers.length > 0 && (
         <section aria-label="最近问答">
           <h3>
-            最近问答 <span>仅本机 · 点开查看原讨论</span>
+            最近问答 <span>打开原讨论</span>
           </h3>
           {answers.map((row) => (
             <button
@@ -1144,12 +1185,14 @@ function SpaceDetail({ entry, back }) {
                   <button
                     className="grow"
                     onClick={() => open('agent', { id: a.id })}
-                    title={[a.owner, a.host, a.role, status(a)].filter(Boolean).join(' · ')}
+                    title={[a.owner, hostLabel(a, allPlugins), a.role, status(a)].filter(Boolean).join(' · ')}
                   >
                     <Avatar a={a} size={23} />
                     <span className="grow">
                       <b className="ell">{label}</b>
-                      <small className="ell">{[a.owner, a.role || a.host].filter(Boolean).join(' · ')}</small>
+                      <small className="ell">
+                        {[a.owner, a.role || hostLabel(a, allPlugins)].filter(Boolean).join(' · ')}
+                      </small>
                     </span>
                     {a.local && a.focusSpaceId === id && <Pin size={12} aria-label="优先空间" />}
                     <small className="ell">{status(a)}</small>

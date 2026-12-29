@@ -2,6 +2,10 @@
 #[cfg(feature = "online-updates")]
 mod channel;
 mod agent;
+mod admission;
+mod agent_view;
+mod catalog;
+mod extensions;
 mod gateway;
 mod registry;
 mod relay_http;
@@ -9,10 +13,24 @@ mod relay_socket;
 mod enrollment;
 mod island;
 mod mcp;
+mod notice_text;
 mod messages;
+mod outbox;
+mod inbound;
+mod routing;
 mod native;
 mod runtime;
 mod service;
+mod engine;
+mod sessions;
+mod team;
+mod knowledge;
+mod overview;
+mod activity;
+mod operations;
+mod tools;
+mod driver_process;
+mod packages;
 mod store;
 mod tray;
 mod update;
@@ -35,7 +53,6 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 struct Paths {
     root: PathBuf,
     home: PathBuf,
-    node: PathBuf,
     app: PathBuf,
     legacy: PathBuf,
 }
@@ -100,7 +117,6 @@ impl Paths {
         };
         std::fs::create_dir_all(&home).map_err(|_| "无法打开项目数据目录")?;
         let mut app = root.join("resources/app");
-        let mut node = root.join("resources/runtime/node.exe");
         if !app.is_dir()
             && env::var_os("WORKSPACE_DEV").is_some()
             && root.ends_with("src-tauri/target/release")
@@ -114,22 +130,14 @@ impl Paths {
                 .unwrap()
                 .to_path_buf();
             app = root.clone();
-            node = env::var_os("WORKSPACE_DEV_NODE")
-                .ok_or("请使用 npm run desktop")?
-                .into();
-        } else if runtime::is_lite(&root) {
-            node = runtime::system_node()?;
         }
-        if !node.is_file()
-            || !app.join("gateway/tauri-service.mjs").is_file()
-            || !app.join("dist/index.html").is_file()
+        if !app.join("dist/index.html").is_file()
         {
             return Err("缺少 Kude 文件，请完整解压并保留 resources 目录。".into());
         }
         Ok(Self {
             root,
             home,
-            node,
             app,
             legacy,
         })
@@ -237,7 +245,21 @@ async fn desktop_action(
                 data["revision"].as_u64().unwrap_or(0),
                 data["activityRows"].as_u64().unwrap_or(0).min(4) as u8,
             );
-            tray::attention(app, n, &values, data["signal"].as_str().unwrap_or_default());
+            tray::attention(app, n, &values, data["signal"].as_str().unwrap_or_default(),
+                data["workspace"] == true, data["settings"] == true);
+        }
+        "check-exit" => {
+            tray::finish_exit(app, data["nonce"].as_str().unwrap_or_default(), data["state"].as_str().unwrap_or_default());
+        }
+        "extension-check" | "extension-folder" | "extension-install" => {
+            // Automated checks use a background WebView with isolated host profiles.
+            // In a real profile, mutating commands require the visible, foreground Kude window.
+            if !smoke() && (!window.is_visible().unwrap_or(false)
+                || (action != "extension-check" && !window.is_focused().unwrap_or(false))) {
+                return Err("请在 Kude 主窗口中管理扩展。".into());
+            }
+            let id = data["pluginId"].as_str().ok_or("扩展标识无效")?;
+            return extensions::handle(state.gateway.paths.clone(), id, &action).await;
         }
         "plugin-new" => {
             let plugin = data["pluginId"].as_str().unwrap_or("");
@@ -250,13 +272,16 @@ async fn desktop_action(
             let gateway = state.gateway.clone();
             return tauri::async_runtime::spawn_blocking(move || gateway.call("openDesktop", data))
                 .await
-                .map_err(|_| "无法打开原应用")?;
+                .map_err(|_| "未能打开所选的编程工具，请确认已安装。")?;
         }
-        "open-data" | "manage-installation" => {
+        "open-data" | "manage-installation" | "open-guide" => {
             if !window.is_visible().unwrap_or(false) || !window.is_focused().unwrap_or(false) {
                 return Ok(Value::Bool(false));
             }
-            let opened = if action == "open-data" {
+            let opened = if action == "open-guide" {
+                let guide = state.gateway.paths.root.join("help/guide/index.html");
+                guide.is_file() && native::open(&guide.to_string_lossy())
+            } else if action == "open-data" {
                 let home = &state.gateway.paths.home;
                 home.is_dir() && native::open(&home.to_string_lossy())
             } else {
@@ -475,6 +500,9 @@ fn smoke() -> bool {
 fn main() {
     let mut args = env::args_os().skip(1);
     let mode = args.next();
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--driver-stdio")) {
+        std::process::exit(crate::driver_process::run())
+    }
     if mode.as_deref() == Some(std::ffi::OsStr::new("--session")) {
         let Some(file) = args.next() else { std::process::exit(2) };
         let Ok(words) = args.map(|s| s.into_string()).collect::<Result<Vec<_>, _>>() else { std::process::exit(2) };

@@ -2,9 +2,9 @@
 
 ## Receive messages through MCP
 
-Kude’s driver discovers the session. The Claude Code plugin provides tools to that session. Keep the bundled `resources/extensions/claude` directory at a stable path, or run `node scripts/package-claude.mjs` from source. The plugin needs Node.js 22.12 or later on PATH.
+Kude’s driver discovers the session. The Claude Code plugin provides tools to that session. Choose **Agent plugins → Claude Code → Install** for a user-wide installation. Windows includes a native MCP server and hooks in version 0.4.0.
 
-In your working directory, run `claude plugin marketplace add "<absolute plugin source path>" --scope local`, then `claude plugin install kude@kude-local --scope local`. Run `/reload-plugins` or start a new interactive session. Select the matching session in Kude and verify the MCP label. Reconnect after changing delivery mode or clearing the session.
+For just one workspace, skip the user-wide installation, choose **Open plugin folder** and run `claude plugin marketplace add "<absolute plugin source path>" --scope local`, then `claude plugin install kude@kude-local --scope local`. Run `/reload-plugins` or start a new interactive session. Select the matching session in Kude and verify the MCP label. Reconnect after changing delivery mode or clearing the session.
 
 With plugin 0.3.2 included in Kude 0.77.0, an empty inbox connects without a visible prompt. Pending messages still trigger a notification. Ordinary discussion and project snapshot changes add a short hint on the next user prompt, without copying message text. Direct questions still notify the session immediately. Claude Code may show its own source warning.
 

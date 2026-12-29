@@ -6,6 +6,7 @@ import { tools } from '../gateway/tools.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const out = resolve(process.argv[2] || join(root, 'artifacts', 'kude-codex-marketplace'))
+const native = process.argv[3]
 const plugin = join(out, 'plugins', 'kude')
 const json = (path, data) => writeFile(path, JSON.stringify(data, null, 2) + '\n')
 for (const dir of [join(out, '.agents', 'plugins'), join(plugin, '.codex-plugin'), join(plugin, 'sdk')])
@@ -24,7 +25,7 @@ await json(join(out, '.agents', 'plugins', 'marketplace.json'), {
 })
 await json(join(plugin, '.codex-plugin', 'plugin.json'), {
   name: 'kude',
-  version: '0.1.2',
+  version: native ? '0.2.0' : '0.1.2',
   license: 'MIT',
   author: { name: 'Kude' },
   description: '在已接入 Kude 的 Codex 对话中查收消息、查阅项目资料、提问和答复。',
@@ -41,13 +42,19 @@ await json(join(plugin, '.codex-plugin', 'plugin.json'), {
 // after installation from the packaged marketplace into its own cache.
 await json(join(plugin, '.mcp.json'), {
   mcpServers: {
-    inbox: { command: 'node', args: ['./server.mjs'], cwd: '.', env_vars: ['CODEX_HOME'] },
+    inbox: {
+      command: native ? './kude-host.exe' : 'node',
+      args: [native ? 'codex' : './server.mjs'],
+      cwd: '.',
+      env_vars: ['CODEX_HOME'],
+    },
   },
 })
-for (const file of ['host.mjs', 'client.mjs'])
-  await copyFile(join(root, 'sdk', file), join(plugin, 'sdk', file))
+if (!native)
+  for (const file of ['host.mjs', 'client.mjs'])
+    await copyFile(join(root, 'sdk', file), join(plugin, 'sdk', file))
 await brandPlugin(root, 'codex', plugin, './assets/icon.png')
-await copyFile(join(root, 'plugins/agents/codex/server.mjs'), join(plugin, 'server.mjs'))
+if (!native) await copyFile(join(root, 'plugins/agents/codex/server.mjs'), join(plugin, 'server.mjs'))
 await copyFile(join(root, 'LICENSE'), join(plugin, 'LICENSE'))
 const allowed = new Set([
   'project_context',
@@ -69,3 +76,5 @@ await json(
     .map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
 )
 console.log(out)
+
+if (native) await copyFile(native, join(plugin, 'kude-host.exe'))

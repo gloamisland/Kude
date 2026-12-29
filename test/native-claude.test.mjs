@@ -535,8 +535,11 @@ for (const [policy, description] of [
 for(const channel of [false,true])test('打包的 Claude 扩展以 MCP 查收，静默连接，隔离上下文，通道 '+(channel?'Channels':'peer'),{timeout:30000},async t=>{
  const f=await fixture(t)
  const out=join(f.cwd,'market')
- execFileSync(process.execPath,['scripts/package-claude.mjs',out],{windowsHide:true})
- const child=spawn(process.execPath,[join(out,'plugins/kude/server.mjs')],{env:{...f.env,KUDE_CLAUDE_CHANNEL:channel?'1':'0',CLAUDE_CODE_SESSION_ID:f.record.sessionId},stdio:['pipe','pipe','inherit'],windowsHide:true})
+ const native=process.env.KUDE_TEST_NATIVE_HOST
+ const host=join(out,'plugins/kude/kude-host.exe')
+ const command=mode=>native?[host,[mode]]:[process.execPath,[join(out,'plugins/kude/'+(mode==='claude'?'server':mode)+'.mjs')]]
+ execFileSync(process.execPath,['scripts/package-claude.mjs',out,...(native?[native]:[])],{windowsHide:true})
+ const child=spawn(...command('claude'),{env:{...f.env,KUDE_CLAUDE_CHANNEL:channel?'1':'0',CLAUDE_CODE_SESSION_ID:f.record.sessionId},stdio:['pipe','pipe','inherit'],windowsHide:true})
  const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]()
  let id=0
  const rpc=async(method,params={})=>{
@@ -553,8 +556,7 @@ for(const channel of [false,true])test('打包的 Claude 扩展以 MCP 查收，
  assert.equal(Boolean(init.capabilities.experimental?.['claude/channel']),channel)
  const list=await rpc('tools/list')
  assert.ok(list.tools.some(t=>t.name==='receive'))
- const decide=(tool_name,hook_event_name='PreToolUse')=>execFileSync(process.execPath,
-   [join(out,'plugins/kude/permission.mjs')],{input:JSON.stringify({hook_event_name,tool_name}),encoding:'utf8',windowsHide:true})
+ const decide=(tool_name,hook_event_name='PreToolUse')=>execFileSync(...command('permission'),{input:JSON.stringify({hook_event_name,tool_name}),encoding:'utf8',windowsHide:true})
  for(const tool of list.tools){
    const result=JSON.parse(decide('mcp__plugin_kude_inbox__'+tool.name))
    assert.deepEqual(result,{hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'allow'}})
@@ -582,7 +584,7 @@ for(const channel of [false,true])test('打包的 Claude 扩展以 MCP 查收，
  assert.doesNotMatch(msg,/noticeId|pairings|--session|Bash|PRIVATE|\.exe|\.json/)
  }
  const hook=async(session_id=f.record.sessionId)=>{
-   const p=spawn(process.execPath,[join(out,'plugins/kude/context.mjs')],{env:f.env,windowsHide:true})
+   const p=spawn(...command('context'),{env:f.env,windowsHide:true})
    let text=''
    p.stdout.on('data',chunk=>{text+=chunk})
    p.stdin.end(JSON.stringify({hook_event_name:'UserPromptSubmit',session_id,prompt:'PRIVATE'}))

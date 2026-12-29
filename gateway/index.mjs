@@ -121,7 +121,7 @@ export async function openGateway({
   let closed = false,
     published = false
   const changes = new Changes()
-  if(worker && desktopRevision) changes.listeners.add(()=>desktopRevision(changes.revision))
+  if (worker && desktopRevision) changes.listeners.add(() => desktopRevision(changes.revision))
   const profiles = new Map()
   const directory = new NativeDirectory(nativeAdapters, undefined, undefined, discoverHost, sessionRegistry)
   let installing = false
@@ -259,7 +259,7 @@ export async function openGateway({
       validate()
       if (!(await driverInstaller.confirm({ path, manifest, sha256, projectName: entry.project.name })))
         return { cancelled: true }
-      if (manifest.transport !== 'registered') await storePackage(dir, { sha256, source })
+      if (manifest.transport !== 'registered') await storePackage(dir, { sha256, source, manifest })
       const next = validate()
       db.save({ ...entry.project, driverPlugins: next })
       entry.project.driverPlugins = next
@@ -326,14 +326,27 @@ export async function openGateway({
     return { id: instance.project.id, ...(instance.project.demoSetup && { demoSetupPending: true }) }
   }
   try {
-    if (worker) await desktopStore('initializeStore')
+    let restored = worker && (await desktopStore('initializeStore'))
     db = new Store(dir, vault, worker)
     if (worker) {
+      db.commitInbound = (params) => desktopStore('commitInbound', params)
+      db.editOutbox = (params) => desktopStore('editOutbox', params)
+      db.commitOutbox = (params) => desktopStore('commitOutbox', params)
+      db.useDesktopOutbox((params) => desktopStore('prepareOutbox', params))
+      db.agentView = (params) => desktopStore('agentView', params)
       db.readMessages = (params) => desktopStore('readMessages', params)
       db.enrollment = (params) => desktopStore('enrollment', params)
+      if (restored.needsMigration) {
+        await vault.migrate(db)
+        restored = await desktopStore('restoreProjects')
+      }
+      if (restored.needsMigration) throw Error('无法恢复旧版项目凭据')
+      db.protectedValues = new Map(restored.protected)
+      for (const p of restored.projects) attach(p)
+    } else {
+      if (vault?.migrate) await vault.migrate(db)
+      for (const p of await db.projects()) attach(p)
     }
-    if (vault?.migrate) await vault.migrate(db)
-    for (const p of await db.projects()) attach(p)
     syncDrivers()
     if (!profiles.size && demo) await prepareDemo()
   } catch (error) {
@@ -516,13 +529,25 @@ export async function openGateway({
           (key === 'infoWidth' && Number.isInteger(value) && value >= 260 && value <= 560),
         '无效的外观选项',
       )
-      const prefs = db.updateUI('device', { [key]: value })
+      const prefs = worker
+        ? await desktopStore('preferences', { kind: op, key, value })
+        : db.updateUI('device', { [key]: value })
       changes.notify()
       return prefs
     }
     if (op === 'pinSpace') {
       const { id, spaces } = project(d.projectId).project
       requireValue(typeof d.pinned === 'boolean' && spaces.some((s) => s.id === d.spaceId), '无效的空间')
+      if (worker) {
+        const prefs = await desktopStore('preferences', {
+          kind: op,
+          projectId: id,
+          spaceId: d.spaceId,
+          pinned: d.pinned,
+        })
+        changes.notify()
+        return prefs
+      }
       const scope = 'spaces:' + id
       const pins = new Set(db.ui(scope).pins)
       if (d.pinned) pins.add(d.spaceId)
@@ -535,14 +560,23 @@ export async function openGateway({
       // Capture before building the snapshot. A change during or after
       // assembly must wake the first watch even if registration happens later.
       const watchRevision = changes.revision
-      if (!d.projectId && !current)
-        return { watchRevision, project: null, projects: [], appearance: db.ui('device'), startAtHome: true }
+      if (!d.projectId && !current) {
+        const appearance = worker
+          ? (await desktopStore('preferences', { kind: 'read' })).appearance
+          : db.ui('device')
+        return { watchRevision, project: null, projects: [], appearance, startAtHome: true }
+      }
       const entry = project(d.projectId || current)
+      const snapshot = db.readMessages ? await entry.desktopSnapshot() : undefined
+      const settings =
+        snapshot?.settings ??
+        (worker && (await desktopStore('preferences', { kind: 'read', projectId: entry.project.id })))
+      const state = entry.state(snapshot)
       return {
         watchRevision,
         startAtHome: !demo && !d.projectId && !!entry.project.demo,
-        appearance: db.ui('device'),
-        pins: db.ui('spaces:' + entry.project.id).pins || [],
+        appearance: settings?.appearance ?? db.ui('device'),
+        pins: settings?.pins ?? db.ui('spaces:' + entry.project.id).pins ?? [],
         projects: [...profiles.values()]
           .filter((p) => demo || !p.project.demo)
           .map((entry) => ({
@@ -550,7 +584,10 @@ export async function openGateway({
             name: entry.project.name,
             demo: !!entry.project.demo,
             rotationDemo: !!entry.project.demo && entry.project.demoScenario === 'api-key-rotation',
-            unread: Object.values(entry.unread()).reduce((n, v) => n + v, 0),
+            unread:
+              entry.project.id === state.project.id
+                ? state.spaces.reduce((n, s) => n + s.unread, 0)
+                : Object.values(entry.unread()).reduce((n, v) => n + v, 0),
           })),
         canLaunch: !!launch,
         canInstallDrivers: !!driverInstaller,
@@ -563,7 +600,7 @@ export async function openGateway({
           ]) => ({ key, id, label, version }),
         ),
         demoSetupPending: !!entry.project.demoSetup,
-        ...entry.state(),
+        ...state,
       }
     }
     const entry = project(d.projectId)
@@ -751,7 +788,7 @@ export async function openGateway({
         !entry.project.accessBlocked &&
         entry.status !== 'unauthorized' &&
         pluginEnabled(entry.project, pluginId, directory.available),
-      '原应用不可用',
+      '无法打开所选工具，请检查安装状态和项目接入设置。',
     )
     await track(() => target.adapter.openSession({ signal: target.controller.signal, openProtocol }))
   }
@@ -780,17 +817,17 @@ export async function openGateway({
       preview.find((x) => x.peerId && !x.path && !x.waitingForId),
     ]
     const recent = [...new Set([...highlights.filter(Boolean), ...preview])].slice(0, 12)
-    const endpoint = new Map(entry.roster().map(a => [a.id, a]))
+    const endpoint = new Map(entry.roster().map((a) => [a.id, a]))
     const label = (id, name) => {
       const a = endpoint.get(id)
       return a && !a.local && a.host !== 'Human' && a.owner ? a.owner + '的 ' + name : name
     }
     // Only link replies to visible, verified question/answer pairs. No guessing by time.
-    const roots = new Map(items.filter(x => x.kind === 'ask' && x.answerId).map(x => [x.answerId, x]))
-    const snippet = id => {
+    const roots = new Map(items.filter((x) => x.kind === 'ask' && x.answerId).map((x) => [x.answerId, x]))
+    const snippet = (id) => {
       if (previewText !== true || !id) return undefined
       const m = entry.db.get(projectId, id)
-      if (!m || m.status === 'cancelled' || !['ask','reply'].includes(m.kind)) return undefined
+      if (!m || m.status === 'cancelled' || !['ask', 'reply'].includes(m.kind)) return undefined
       const text = Array.from(m.body.replace(/[\s\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim())
       return text.slice(0, 76).join('') + (text.length > 76 ? '…' : '')
     }
@@ -871,7 +908,10 @@ export async function openGateway({
       return {
         project: p.name,
         space: space.name,
-        sender: source.name,
+        sender:
+          source.local === false && source.host !== 'Human' && source.owner
+            ? source.owner + '的 ' + source.name
+            : source.name,
         host: source.host,
         body: m.body,
         createdAt: m.createdAt,

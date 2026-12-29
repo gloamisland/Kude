@@ -11,7 +11,9 @@ import { openGateway } from '../gateway/index.mjs'
 import { isolatedProfile } from './host-fixture.mjs'
 import { attach } from '../scripts/mcp-client.mjs'
 
-const entry = fileURLToPath(new URL('../gateway/session.mjs', import.meta.url))
+const binary = process.env.KUDE_TEST_BRIDGE
+if (binary) (await import('../gateway/binding.mjs')).useDesktopBridge(binary)
+const entry = binary ? '--session' : fileURLToPath(new URL('../gateway/session.mjs', import.meta.url))
 const run = promisify(execFile)
 async function fixture(t) {
   const profile = isolatedProfile(t)
@@ -32,11 +34,12 @@ async function fixture(t) {
   const other = await add('前端', 'Claude Code')
   const connect = async (target, source = randomUUID()) => {
     const { code, prompt } = await act('createPairing', { id: target })
+    if (binary) assert.ok(prompt.includes('--session') && !prompt.includes('session.mjs'))
     const file = join(dir, 'pairings', code + '.json')
     const descriptor = JSON.parse(readFileSync(file, 'utf8'))
     assert.ok(!prompt.includes(descriptor.token) && !prompt.includes(source) && !prompt.includes('--resume'))
     const execute = async (env, args, signal) => {
-      const { stdout } = await run(process.execPath, [entry, file, ...args], {
+      const { stdout } = await run(binary || process.execPath, [entry, file, ...args], {
         env: { ...profile.env, ...env },
         cwd: profile.cwd,
         windowsHide: true,

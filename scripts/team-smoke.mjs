@@ -15,7 +15,7 @@ const packaged = process.argv.includes('--packaged')
 const base = resolve('release', 'Kude-' + version)
 const lite = process.argv.includes('--lite')
 const appDir = base + (lite ? '-win-x64-lite' : '-win-x64')
-const runtime = packaged && !lite ? join(appDir, 'resources/runtime/node.exe') : process.execPath
+const runtime = process.execPath
 const server = resolve(packaged ? base + '-relay' : '.', 'relay/server.mjs')
 const temp = await realpath(tmpdir())
 const root = await mkdtemp(join(temp, 'workspace-team-'))
@@ -119,6 +119,7 @@ async function launch(name) {
     )
   return {
     app,
+    executable: join(clientDir, 'Kude.exe'),
     page,
     action,
     async close() {
@@ -244,9 +245,9 @@ async function run() {
   const bind = async (client, id, live = false) => {
     const grant = await act(client, 'binding', { id })
     const binding = JSON.parse(live ? grant.liveConfig : grant.config).mcpServers.kude
-    const expectedNode = process.argv.includes('--mixed') && client===b ? process.execPath : runtime
-    if (packaged) assert.equal(resolve(binding.command), expectedNode)
-    return attachBinding(binding, bridges, expectedNode)
+    assert.equal(resolve(binding.command), client.executable)
+    assert.equal(binding.args[0], '--mcp-stdio')
+    return attachBinding(binding, bridges, client.executable)
   }
   let sender = await bind(a, front)
   let receiver = await bind(b, back)

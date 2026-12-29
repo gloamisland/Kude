@@ -11,26 +11,69 @@
   margin-bottom: 9px;
   font-weight: 550;
 }
+.startPaths {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+}
 .startChoice label {
+  position: relative;
   display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  padding: 10px 12px;
-  border-radius: 9px;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 68px;
   border: 1px solid var(--line);
+  border-radius: 9px;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
+  color: var(--secondary);
+  text-align: center;
+  font-size: 13px;
 }
 .startChoice label:hover {
   background: var(--hover);
 }
 .startChoice label:has(:checked) {
-  border-color: color-mix(in srgb, var(--action) 50%, var(--line));
-  background: color-mix(in srgb, var(--action) 6%, var(--surface));
+  box-shadow: inset 0 0 0 1px var(--ink);
+  border-color: transparent;
+  color: var(--ink);
+  background: var(--hover);
+  font-weight: 550;
+}
+.startChoice label:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 .startChoice input {
-  margin: 3px 0 0;
-  accent-color: var(--action);
-  flex: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  opacity: 0;
+  margin: 0;
+}
+.startChoice .choiceCheck {
+  position: absolute;
+  right: 7px;
+  top: 6px;
+}
+@media (max-width: 442px) {
+  .startPaths {
+    grid-auto-flow: row;
+  }
+  .startChoice label {
+    min-height: 40px;
+    padding: 8px 12px;
+    flex-direction: row;
+    justify-content: start;
+  }
+  .startChoice .choiceCheck {
+    right: 12px;
+    top: 12px;
+  }
 }
 .startChoice small {
   display: block;
@@ -127,6 +170,10 @@
   flex-wrap: wrap;
 }
 .tryProject button {
+  min-height: 32px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   font-size: 13px;
   color: var(--secondary);
   font-weight: 550;
@@ -187,7 +234,16 @@
 }
 .pathProgress button {
   flex: 1;
-  padding: 11px 0;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 5px 0 8px;
+}
+.pathProgress button[aria-current],
+.pathProgress button:hover {
+  color: var(--ink);
+  font-weight: 600;
 }
 .pathProgress button:after {
   content: '';
@@ -266,7 +322,7 @@
   color: var(--onSolid);
 }
 .pathCopy {
-  min-height: 112px;
+  min-height: 100px;
 }
 .pathCopy h2 {
   font-size: 19px;
@@ -280,6 +336,12 @@
 .pathGuide footer {
   justify-content: space-between;
   margin-top: 16px;
+}
+.pathGuide footer button[hidden] {
+  display: none;
+}
+.pathGuide footer button:last-child {
+  margin-left: auto;
 }
 .pathGuide footer button {
   padding: 8px 14px;

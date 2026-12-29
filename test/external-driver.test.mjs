@@ -10,7 +10,7 @@ import { openGateway } from '../gateway/index.mjs'
 import { builtinDrivers } from '../gateway/plugin-runtime.mjs'
 import { plugins } from '../gateway/plugins.mjs'
 import { exposeSession } from '../sdk/host.mjs'
-import { defineDriver } from '../sdk/index.mjs'
+import { defineDriver, validateDriverManifest } from '../sdk/index.mjs'
 const exec = promisify(execFile)
 const manifest = {
   schemaVersion: 1,
@@ -337,4 +337,65 @@ test('关闭网关时内置驱动和外部驱动都释放宿主资源', async (t
   await g.close()
   await g.close()
   assert.equal(disposed, 1)
+})
+
+test('native process packages are explicit, portable and never executed by check or pack', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'kude-stdio-'))
+  t.after(() => rm(root, { force: true, recursive: true, maxRetries: 3 }))
+  const input = join(root, 'input'),
+    output = join(root, 'dist')
+  const cli = (...args) => exec(process.execPath, [resolve('sdk/cli.mjs'), ...args], { windowsHide: true })
+  await cli('init', input, 'paper-test', '--process')
+  const pkg = JSON.parse(await readFile(join(input, 'plugin.json'), 'utf8'))
+  assert.equal(pkg.transport, 'process')
+  await assert.rejects(cli('check', input))
+  const m = { ...pkg, extension: 'manage', openSession: true, resumeSession: true, lifecycle: true }
+  for (const change of [
+    { extension: 'run' },
+    { transport: 'registered' },
+    { transport: undefined },
+    { installer: 'custom' },
+    { resumeSession: 'yes' },
+    { entry: 'arbitrary.exe' },
+  ]) {
+    assert.throws(() => validateDriverManifest({ ...m, ...change }))
+  }
+  await writeFile(join(input, 'plugin.json'), JSON.stringify(m))
+  await writeFile(join(input, 'driver.exe'), 'non-executable data')
+  await writeFile(join(input, 'driver.mjs'), 'throw Error()')
+  await cli('check', input)
+  await assert.rejects(cli('probe', input))
+  await cli('pack', input, output)
+  assert.deepEqual((await readdir(output)).sort(), ['driver.exe', 'plugin.json'])
+  assert.equal(await readFile(join(output, 'driver.exe'), 'utf8'), 'non-executable data')
+  assert.deepEqual(JSON.parse(await readFile(join(output, 'plugin.json'), 'utf8')), validateDriverManifest(m))
+})
+
+test('插件图标随清单保留，只允许限定的几何路径与颜色', () => {
+  const manifest = {
+    schemaVersion: 1,
+    id: 'quartz',
+    label: 'Quartz',
+    transport: 'process',
+    shell: 'tools',
+    version: '1.0.1',
+  }
+  const icon = [
+    { path: 'M1 1h22v22H1Z', fill: ['#8899AA', '#112244'] },
+    { path: 'M5 5h2v2H5Z', fill: '#ffffff' },
+  ]
+  assert.deepEqual(validateDriverManifest({ ...manifest, icon }).icon, icon)
+  assert.equal(validateDriverManifest(manifest).icon, undefined)
+  for (const v of [
+    'icon.svg',
+    null,
+    [],
+    Array(9).fill(icon[0]),
+    [{ path: 'M0 0', fill: 'url(https://example.org)' }],
+    [{ path: 'M0 0', onload: 'x' }],
+    [{ path: 'M0 0<script>' }],
+    [{ path: 'M' + '0'.repeat(8192) }],
+  ]) {
+    assert.throws(() => validateDriverManifest({ ...manifest, icon: v }))
+  }
 })

@@ -8,6 +8,30 @@
     const root = document.documentElement
     root.dataset.windowControlsOverlay = ''
     root.dataset.tauriDesktop = ''
+    const extensions = new Map()
+    async function manageExtension(pluginId, action) {
+      // Only the native installer can authorize a packaged plugin and its operation.
+      if (typeof pluginId !== 'string' || !/^[a-z][a-z0-9-]{1,39}$/.test(pluginId)) return
+      if (extensions.has(pluginId)) {
+        dispatch('extension', { pluginId, action: extensions.get(pluginId), pending: true })
+        return
+      }
+      extensions.set(pluginId, action)
+      dispatch('extension', { pluginId, action, pending: true })
+      let result
+      try {
+        result = await invoke(action, { pluginId })
+      } catch (e) {
+        const reason = typeof e === 'string' ? e.slice(0, 160) : '未收到插件管理结果。请重新检查。'
+        result = { error: reason }
+      } finally {
+        extensions.delete(pluginId)
+      }
+      dispatch('extension', { pluginId, action, ...result })
+    }
+    window.addEventListener('workspace:extension-query', ({ detail }) =>
+      manageExtension(detail, 'extension-check'),
+    )
     const controls = document.createElement('div')
     controls.className = 'workspaceCaption'
     controls.setAttribute('role', 'group')
@@ -96,9 +120,11 @@
         const button = event.target.closest?.('button[data-desktop-action]')
         if (!button || button.disabled) return
         const { desktopAction, projectId, pluginId } = button.dataset
-        if (desktopAction === 'open-data' || desktopAction === 'manage-installation') {
+        if (['extension-check','extension-install','extension-folder'].includes(desktopAction)) {
+          await manageExtension(pluginId, desktopAction)
+        } else if (desktopAction === 'open-guide' || desktopAction === 'open-data' || desktopAction === 'manage-installation') {
           const ok=await invoke(desktopAction).catch(()=>false)
-          if (button.isConnected) dispatch('manage-result',ok?'':desktopAction==='open-data'?'无法打开本机数据目录。':'请在 Windows 设置中打开「应用 → 已安装的应用」。')
+          if (button.isConnected) dispatch('manage-result',ok?'':desktopAction==='open-guide'?'无法打开离线文档，请检查安装目录下的 help 文件夹。':desktopAction==='open-data'?'无法打开本机数据目录。':'请在 Windows 设置中打开「应用 → 已安装的应用」。')
         } else if (desktopAction === 'switch-track') {
           if (applying || checking || !root.dataset.updateTrack) return
           checking = true
@@ -177,10 +203,12 @@
       const revision = Number(root.dataset.reminderRevision || 0)
       const activityRows = Number(root.dataset.reminderRows || 0)
       const signal = root.dataset.reminderSignal || ''
-      const key = [projectId, count, values, revision, activityRows, signal].join('|')
+      const workspace = root.dataset.trayWorkspace === 'true'
+      const settings = root.dataset.traySettings === 'true'
+      const key = [workspace, settings, projectId, count, values, revision, activityRows, signal].join('|')
       if (last === key) return
       last = key
-      await invoke('attention', { projectId, count, values, revision, activityRows, signal }).catch(() => {
+      await invoke('attention', { workspace, settings, projectId, count, values, revision, activityRows, signal }).catch(() => {
         last = ''
       })
     }
@@ -188,6 +216,8 @@
       attributes: true,
       attributeFilter: [
         'data-attention',
+        'data-tray-workspace',
+        'data-tray-settings',
         'data-breakdown',
         'data-reminder-project',
         'data-reminder-signal',
@@ -195,6 +225,9 @@
         'data-reminder-rows',
       ],
     })
+    window.addEventListener('workspace:check-exit', ({ detail }) =>
+      invoke('check-exit', { nonce: detail, state: root.dataset.workspaceUpdateReady || 'unknown' }).catch(() => {}),
+    )
     window.addEventListener('workspace:check-update', ({ detail }) =>
       invoke('check-update', { nonce: detail, ready: root.dataset.workspaceUpdateReady === 'ready' }).catch(
         () => {},

@@ -26,6 +26,7 @@
     "client.mjs",
     "host.d.ts",
     "cli.mjs",
+    "process.mjs",
     "template/driver.mjs",
     "README.md"
   ]

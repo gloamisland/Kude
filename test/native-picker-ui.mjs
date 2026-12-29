@@ -185,6 +185,19 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
     entry('5b083604', '归档事件检索', 'events\\console', 150, false),
   ]
   const claude = [entry('e9ab583a', '轮换接口与旧密钥状态', 'key-service', 4)]
+  const harness = [
+    entry('66de1111', '确认发布计划', 'desktop', 8),
+    ...Array.from({ length: 26 }, (_, i) => ({
+      ...entry(
+        '77' + String(i).padStart(6, '0'),
+        i === 25 ? '上次发版回顾' : '需求讨论 ' + (i + 1),
+        'desktop',
+        i + 20,
+        false,
+      ),
+      history: true,
+    })),
+  ]
   let rejectNextCheck = false
   const deliver = async (a, prompt) => {
     outgoing.push({ id: a.id, prompt })
@@ -198,6 +211,7 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
     demo: false,
     nativeAdapters: {
       Codex: { discover: async () => codex, deliver },
+      deepseek: { discover: async () => harness, deliver },
       'Claude Code': {
         discover: async () => {
           if (failed) throw new Error('mock error')
@@ -290,12 +304,49 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
   await dialog.getByText('events/console', { exact: true }).waitFor()
   assert.equal(await check(/归档/).isDisabled(), true)
   assert.equal(await button('下一步').isDisabled(), true)
+  await dialog.getByRole('button', { name: /^DeepSeek Harness/ }).click()
+  await check(/确认发布计划/).waitFor()
+  assert.equal(await dialog.locator('.historyRow').count(), 24)
+  await shot('catalog-rows', dialog)
+  await button('显示更多历史会话').click()
+  assert.equal(await dialog.locator('.historyRow').count(), 26)
+  await dialog.getByLabel('搜索本机会话').fill('发版回顾')
+  await dialog.getByText('上次发版回顾', { exact: true }).waitFor()
+  assert.equal(await check(/发版回顾/).count(), 0)
+  const copyTitle = button('复制会话标题')
+  await dialog.locator('.historyRow').hover()
+  await copyTitle.hover()
+  await page.getByRole('tooltip').filter({ hasText: '复制会话标题' }).waitFor()
+  await shot('harness-history', dialog)
+  Object.assign(harness.at(-1), { available: true, history: false, detail: '可接入' })
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await check(/发版回顾/).check()
+  assert.equal(await dialog.locator('.historyRow').count(), 0)
+  await check(/发版回顾/).uncheck()
+  assert.equal(outgoing.length, 0)
+  await button('清空搜索').click()
+  await shot('harness-resumed', dialog)
+  harness.length = 0
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await check(/发版回顾/).waitFor({ state: 'detached' })
+  await dialog.getByRole('button', { name: /^全部/ }).click()
   await check(/轮换页/).check()
   // Simulate just the desktop bridge verdict in this browser fixture. No
   // application protocol, native dialog, external conversation or agent runs.
   await page.evaluate(() => {
     document.documentElement.dataset.desktopPlugins = 'codex'
+    document.documentElement.dataset.workspaceVersion = '0.79.0'
+    window.dispatchEvent(new CustomEvent('workspace:desktop'))
   })
+  const helpEntry = dialog.locator('.sessionHelp summary')
+  await helpEntry.click()
+  await button('检查 Agent 插件').click()
+  const pluginPanel = page.getByRole('dialog', { name: 'Agent 插件' })
+  await pluginPanel.waitFor()
+  await page.keyboard.press('Escape')
+  await pluginPanel.waitFor({ state: 'detached' })
+  assert.equal(await check(/轮换页/).isChecked(), true)
+  await helpEntry.click()
   await button('已有会话').press('ArrowRight')
   await dialog.locator('.sessionPaths button:focus').filter({ hasText: '新建会话' }).waitFor()
   assert.equal(await button('已有会话').getAttribute('aria-pressed'), 'true')
@@ -306,7 +357,7 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
   await dialog.getByText(/请在系统窗口确认打开/).waitFor()
   assert.ok(await startInHost.isDisabled())
   await page.evaluate(() => window.dispatchEvent(new Event('workspace:chat-failed')))
-  await dialog.getByText(/已取消或未能打开 Codex/).waitFor()
+  await dialog.getByText(/未能打开 Codex/).waitFor()
   await startInHost.click()
   await dialog.getByText(/请在系统窗口确认打开/).waitFor()
   await page.evaluate(() => window.dispatchEvent(new Event('workspace:chat-open')))
@@ -341,8 +392,9 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
   await button('清空选择').click()
   await dialog.getByText('暂未发现本机会话').waitFor()
   const help = dialog.locator('.sessionHelp')
+  if (!(await help.evaluate((el) => el.open))) await help.locator('summary').click()
   await help.getByText(/Peer address/).waitFor()
-  await help.getByText(/只列出正在使用的主会话/).waitFor()
+  await help.getByText(/仅列出活跃的主会话/).waitFor()
   await page.setViewportSize(mobile)
   await overflow()
   await shot('diagnostics', dialog)
@@ -351,7 +403,7 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
   failed = false
   claude[0].busy = true
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await dialog.getByText('忙碌 · 可排队').waitFor()
+  await dialog.getByText('正忙，仍可接入').waitFor()
   await help.locator('summary').click()
   await help.getByText('找到 3 个 · 2 个可接入').waitFor()
   await help.locator('summary').click()
@@ -394,7 +446,7 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
   await shot('picker-small')
   await button('下一步').click()
   await dialog.getByText(/消耗模型额度/).waitFor()
-  await dialog.getByText(/原会话正忙/).waitFor()
+  await dialog.getByText(/会话正在执行任务/).waitFor()
   claude[0].busy = false
   const previewGuide = dialog.getByText(/会话能看到什么/)
   await previewGuide.click()
@@ -538,7 +590,7 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
   await page.keyboard.press('Control+k')
   await search.fill('自动收信 · 密钥服务')
   await search.press('Enter')
-  await dialog.getByText(/退出网关后/).waitFor()
+  await dialog.getByText(/完全退出 Kude 后/).waitFor()
   // A restart preserves the identity, not the consent to trigger a turn.
   const before = (await g.action('state', { projectId })).agents.find((a) => a.name === '密钥服务')
   assert.ok(before.automatic)
@@ -630,8 +682,8 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
   assert.match(await dialog.getByLabel('收件会话').locator('option:checked').innerText(), /^控制台/)
   assert.equal(await dialog.getByLabel('提问空间').inputValue(), spaceId)
   await dialog.getByLabel('要问的问题').fill('请核对重试结果。')
-  await button('核对提问').click()
-  await button('授权提问一次').waitFor()
+  await button('预览问题').click()
+  await button('确认发送').waitFor()
   await button('返回编辑').click()
   await button('返回接入结果').click()
   assert.deepEqual(await direction(), ['密钥服务', '控制台'])
@@ -703,8 +755,8 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
   assert.equal(await button('复制定向草稿正文').count(), 0)
   await dialog.getByLabel('收件会话').selectOption(originalTarget)
   await dialog.getByLabel('要问的问题').fill('这是单独写下的问题')
-  await button('核对提问').click()
-  await dialog.getByText('提问并接收答复的会话').waitFor()
+  await button('预览问题').click()
+  await dialog.getByText('由这条会话提问并接收答复').waitFor()
   await button('返回编辑').click()
   await button('取消').click()
   assert.equal(await personal.inputValue(), '本人的私有草稿')
@@ -776,7 +828,7 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
   assert.equal(await chips.count(), 2)
   await chips.first().click()
   await chips.first().click()
-  await button('选择成员或 Agent 定向提问', page).click()
+  await page.locator('.composeBar .dest').click()
   const picker = page.getByRole('group', { name: '选择收件范围' })
   const filter = picker.getByPlaceholder('查找参与会话、成员或职责')
   await filter.fill('小林 轮换')
@@ -789,7 +841,7 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
   assert.equal(await picker.getByRole('button').count(), 1)
   await filter.press('Enter')
   assert.equal(await compose.getAttribute('placeholder'), '向 密钥服务 提问…')
-  await button('选择成员或 Agent 定向提问', page).click()
+  await page.locator('.composeBar .dest').click()
   await filter.press('Escape')
   assert.equal(await picker.isVisible(), false)
   assert.equal(await compose.getAttribute('placeholder'), '向 密钥服务 提问…')
@@ -816,7 +868,7 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
   await g.close()
   await peer('控制台').getByText('设备离线').waitFor()
   await askPeer('控制台')
-  await page.getByText(/等双方网关同时在线再投递/).waitFor()
+  await page.getByText(/双方的 Kude 同时在线后自动投递/).waitFor()
   assert.equal(outgoingCount(), beforePeer)
   assert.equal(await peers.locator('.live').count(), 0)
   await page.setViewportSize(desktop)
@@ -1032,15 +1084,18 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
   await dialog.getByLabel('收件会话').selectOption(dest.id)
   const question = '接受邀请超时后重试，会重复创建成员吗？'
   await dialog.getByLabel('要问的问题').fill(question)
-  await button('核对提问').click()
+  assert.equal(await button('确认发送').count(), 0)
+  await shot('delegate-write', dialog)
+  await button('预览问题').click()
+  assert.equal(outgoing.length, 10)
   await shot('delegate-review', dialog)
   await page.setViewportSize(mobile)
   await overflow()
-  await button('授权提问一次').click()
+  await button('确认发送').click()
   await dialog.getByText(/等待提问方/).waitFor()
   await dialog
     .getByRole('timer')
-    .getByText(/本次授权剩余时间/)
+    .getByText(/等待发送，还剩/)
     .waitFor()
   await shot('delegate-waiting', dialog)
   assert.equal(outgoing.length, 11)
@@ -1069,9 +1124,9 @@ test('在本机勾选两种客户端的原会话，核对授权、直接提问�
     await acknowledge(outgoing[index])
     return outgoing[index]
   }
-  await dialog.getByText(/已送达对方网关/).waitFor()
+  await dialog.getByText(/已送达对方设备/).waitFor()
   const recipientNotice = await nextNotice(11)
-  await dialog.getByText(/本机收件会话已查收/).waitFor()
+  await dialog.getByText(/收件会话已查收/).waitFor()
   const recipientCode = recipientNotice.prompt.match(/pairings[\\/]([a-f0-9-]{36})\.json/)[1]
   assert.equal(recipientNotice.id, claude[0].id)
   await promisify(execFile)(

@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react'
-import { Paperclip } from 'lucide-react'
+import { ChevronDown, Download, Paperclip } from 'lucide-react'
 import { CopyButton, useApp } from './kit'
 import { draftCountChanged } from './MessageDrafts'
 import { beginUpdateTask } from './updateGuard.mjs'
@@ -174,22 +174,28 @@ export function Attachment({ m }) {
         aria-expanded={!!data}
         aria-busy={loading}
         disabled={loading}
-        title={m.attachment.name}
+        title={(data ? '收起附件 · ' : '查看附件 · ') + m.attachment.name}
       >
         <Paperclip size={14} />
         <span className="ell">{m.attachment.name}</span>
         <small>
-          {m.attachment.bytes} B · {loading ? '读取中' : data ? '收起' : '查看'}
+          {loading
+            ? '读取中…'
+            : m.attachment.bytes < 1024
+              ? m.attachment.bytes + ' B'
+              : (m.attachment.bytes / 1024).toFixed(1) + ' KB'}
         </small>
+        <ChevronDown size={14} aria-hidden />
       </button>
       {data && (
         <>
           <pre>{data.content}</pre>
-          <div className="row">
+          <div className="row fileActions">
             <a
               download={data.name}
               href={'data:text/plain;charset=utf-8,' + encodeURIComponent(data.content)}
             >
+              <Download size={14} />
               保存附件
             </a>
             <CopyButton text={data.content} title="复制附件内容" />

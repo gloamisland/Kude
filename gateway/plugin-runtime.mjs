@@ -1,4 +1,5 @@
 import { defineDriver, activateModule, validateDriverManifest } from './driver-sdk.mjs'
+import { invokeProcess, processLimit } from '../sdk/process.mjs'
 import { plugins } from './plugins.mjs'
 import { fork } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -14,7 +15,7 @@ export function builtinDrivers(discoverHost, registry) {
       .filter((p) => p.driver)
       .map((p) => {
         if (p.transport === 'registered') return [p.id, registeredDriver(p, registry)]
-        const companion = p.companion ? registeredDriver({...p,shell:'tools'},registry) : undefined
+        const companion = p.companion ? registeredDriver({ ...p, shell: 'tools' }, registry) : undefined
         const nativeIndex = discoverHost && p.nativeIndex ? (ids) => discoverHost(p.id, ids) : undefined
         let driver
         const load = () =>
@@ -28,7 +29,26 @@ export function builtinDrivers(discoverHost, registry) {
               if (current) await (await current).dispose?.()
             },
             async discover(opts) {
-              return (await load()).discover({ ...opts, nativeIndex, companion })
+              const rows = await (await load()).discover({ ...opts, nativeIndex, companion })
+              if (!companion || opts?.ids) return rows
+              // Metadata only. Do not probe additional live processes or
+              // pass an extension-supplied route to a native driver.
+              const known = new Set(rows.map((row) => row.id))
+              const preview = await companion
+                .discover({
+                  ids: new Set(),
+                  signal: opts?.signal,
+                  includeCatalog: true,
+                })
+                .catch(() => {
+                  opts?.signal?.throwIfAborted()
+                  return []
+                })
+              return rows.concat(
+                preview.filter(
+                  (row) => row.history === true && row.available === false && !known.has(row.id),
+                ),
+              )
             },
             async deliver(entry, text, options) {
               return (await load()).deliver(entry, text, { ...options, nativeIndex, companion })
@@ -56,15 +76,19 @@ export async function readPackage(path) {
   const manifest = validateDriverManifest(JSON.parse(await bounded(path, 16384)))
   // Registered hosts use only the shipped adapter. Never inspect or load neighboring code.
   if (manifest.transport === 'registered') return registeredPackage(manifest)
-  const source = await bounded(join(dirname(path), 'driver.mjs'), 1024 * 1024)
+  const native = manifest.transport === 'process'
+  const source = await bounded(
+    join(dirname(path), native ? 'driver.exe' : 'driver.mjs'),
+    native ? processLimit : 1024 * 1024,
+  )
   return { manifest, source, sha256: hash(source) }
 }
 function registeredPackage(manifest) {
   return { manifest, sha256: hash(JSON.stringify(manifest)), path: 'Kude · ' + manifest.id }
 }
-const location = (dir, digest) => {
+const location = (dir, digest, native = false) => {
   if (!/^[0-9a-f]{64}$/.test(digest)) throw Error('插件摘要无效')
-  return join(dir, 'drivers', digest + '.mjs')
+  return join(dir, 'drivers', digest + (native ? '.exe' : '.mjs'))
 }
 export async function readInstalledDriver(dir, record) {
   if (record.manifest.transport === 'registered') {
@@ -72,29 +96,37 @@ export async function readInstalledDriver(dir, record) {
     if (item.sha256 !== record.sha256) throw Error('会话登记声明已改变')
     return item
   }
-  const path = location(dir, record.sha256)
-  const source = await bounded(path, 1024 * 1024)
+  const native = record.manifest.transport === 'process'
+  const path = location(dir, record.sha256, native)
+  const source = await bounded(path, native ? processLimit : 1024 * 1024)
   if (hash(source) !== record.sha256) throw Error('本机驱动已改变，请重新安装')
   return { path, source, sha256: record.sha256, manifest: validateDriverManifest(record.manifest) }
 }
-export async function storePackage(dir, { source, sha256 }) {
-  const file = location(dir, sha256)
+export async function storePackage(dir, { source, sha256, manifest }) {
+  const native = manifest?.transport === 'process'
+  const file = location(dir, sha256, native)
   await mkdir(dirname(file), { recursive: true, mode: 0o700 })
   try {
-    await writeFile(file, source, { mode: 0o600, flag: 'wx' })
+    await writeFile(file, source, { mode: native ? 0o700 : 0o600, flag: 'wx' })
   } catch (error) {
     if (error.code !== 'EEXIST') throw error
   }
-  if (hash(await bounded(file, 1024 * 1024)) !== sha256) throw Error('本机驱动已改变，未加载')
+  if (hash(await bounded(file, native ? processLimit : 1024 * 1024)) !== sha256)
+    throw Error('本机驱动已改变，未加载')
 }
 const runner = fileURLToPath(new URL('./plugin-worker.mjs', import.meta.url))
 function registeredDriver(plugin, registry) {
   if (typeof registry === 'function') {
     const handles = new WeakMap()
     return defineDriver({
-      async discover({ ids, signal } = {}) {
+      async discover({ ids, signal, includeCatalog = false } = {}) {
         signal?.throwIfAborted()
-        const rows = await registry({ plugin: plugin.id, op: 'discover', ids: ids ? [...ids] : null })
+        const rows = await registry({
+          plugin: plugin.id,
+          op: 'discover',
+          ids: ids ? [...ids] : null,
+          ...(includeCatalog && { includeCatalog: true }),
+        })
         signal?.throwIfAborted()
         return rows.map(({ generation, ...entry }) => {
           handles.set(entry, { id: entry.id, generation })
@@ -134,6 +166,29 @@ function registeredDriver(plugin, registry) {
   })
 }
 export function externalDriver(dir, record, registry) {
+  if (record.manifest.transport === 'process') {
+    const call = async (method, params, signal) => {
+      const { path, manifest } = await readInstalledDriver(dir, record)
+      return invokeProcess(path, manifest, method, params, signal)
+    }
+    return defineDriver({
+      discover: ({ ids, signal } = {}) => call('discover', { ids: ids ? [...ids] : null }, signal),
+      async deliver(entry, text, { signal, notice } = {}) {
+        if (
+          !entry?.available ||
+          entry.history ||
+          (await call('deliver', { entry, text, notice: notice ?? null }, signal)) !== 'sent'
+        )
+          throw Error('未能确认投递')
+      },
+      ...(record.manifest.openSession && {
+        async openSession({ signal } = {}) {
+          if ((await call('openSession', {}, signal)) !== true)
+            throw Error('插件未能打开会话，请在编程工具中手动新建')
+        },
+      }),
+    })
+  }
   if (record.manifest.transport === 'registered') {
     let adapter
     const load = () =>
