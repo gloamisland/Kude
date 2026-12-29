@@ -63,11 +63,12 @@ struct Router<'a> {
 }
 pub fn dispatch(db: &mut Connection, p: &Value) -> Result<Value> {
     let op = p["op"].as_str().ok_or("未知操作")?;
-    let tx = db.transaction_with_behavior(if matches!(op, "open" | "preview") {
-        TransactionBehavior::Deferred
-    } else {
-        TransactionBehavior::Immediate
-    })?;
+    let tx =
+        db.transaction_with_behavior(if matches!(op, "open" | "preview" | "replyAudience") {
+            TransactionBehavior::Deferred
+        } else {
+            TransactionBehavior::Immediate
+        })?;
     let r = Router {
         db: &tx,
         project: p["project"].as_str().ok_or("缺少项目")?,
@@ -80,6 +81,7 @@ pub fn dispatch(db: &mut Connection, p: &Value) -> Result<Value> {
     let mid = name(&p["id"]);
     let result = match op {
         "preview" => r.preview(actor)?,
+        "replyAudience" => r.reply_audience(actor, mid)?,
         "send" => r.send(actor, &p["message"])?,
         "open" => r.open(actor, mid)?,
         "reply" => r.reply(actor, mid)?,
@@ -194,6 +196,29 @@ impl Router<'_> {
                     && participants.is_none_or(|set| set.contains(name(&a["id"])))
             })
             .collect()
+    }
+    fn reply_audience(&self, actor: &str, mid: &str) -> Result<Value> {
+        let space = &self.input["spaceId"];
+        let root = self.message(mid)?;
+        check(
+            id(&self.input["id"])
+                && root["kind"] == "post"
+                && root["to"] == "*"
+                && root["spaceId"] == *space
+                && root["parentId"].is_null()
+                && self.exists(space)
+                && self.member(actor, space)["local"] == true,
+            "无法核对原讨论的收件范围",
+        )?;
+        let participants = self.participants(&root)?;
+        check(participants.contains(actor), "当前身份未参与原讨论")?;
+        let mut targets: Vec<_> = self
+            .targets(actor, space, Some(&participants))
+            .into_iter()
+            .map(|a| name(&a["id"]))
+            .collect();
+        targets.sort_unstable();
+        Ok(json!(targets))
     }
     fn preview(&self, actor: &str) -> Result<Value> {
         let p = self.input;
@@ -749,6 +774,11 @@ mod tests {
         db.execute_batch("DROP TRIGGER deny").unwrap();
         let m = run(&mut db, "send", "user", p).unwrap();
         assert_eq!(m["mentions"], json!(["a", "b"]));
+        let root = json!({"id":m["id"],"spaceId":"s"});
+        assert_eq!(
+            run(&mut db, "replyAudience", "user", root.clone()).unwrap(),
+            json!(["a", "b", "remote"])
+        );
         assert_eq!(
             db.query_row(
                 "SELECT state FROM deliveries WHERE target='remote'",
@@ -757,6 +787,15 @@ mod tests {
             )
             .unwrap(),
             "queued"
+        );
+        db.execute(
+            "UPDATE deliveries SET state='cancelled' WHERE target='remote'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            run(&mut db, "replyAudience", "user", root).unwrap(),
+            json!(["a", "b"])
         );
     }
     #[test]

@@ -91,7 +91,7 @@ node sdk/cli.mjs pack editor-bridge editor-release
 ```
 
 - `plugin.json` 最多 16 KiB。标识以小写字母开头，允许小写字母、数字、连字符，长度 2 至 40。显示名最长 48 字，说明 hint 最长 200 字。可用 format 选择附加的 MCP 配置格式。
-当前源码构建的 Windows 桌面端用独立的 Rust 进程运行每个脚本驱动。内嵌 QuickJS 提供单文件 ES 模块和部分文件、路径、摘要及进程接口。依赖 npm 包、原生扩展或其他 Node.js 专属 API 的驱动需要适配。新宿主优先使用 `transport: "registered"`，通过宿主扩展登记会话。
+Windows 桌面网关用 Rust 实现。建议新宿主使用 `transport: "registered"`，由宿主扩展登记会话，无需安装 Node.js。选择脚本驱动时，Kude 从 `KUDE_DRIVER_RUNTIME` 或 PATH 查找本机 node.exe，每个驱动使用独立进程。请提供单文件 ES 模块，可使用 Node.js 内置模块。脚本拥有当前用户权限，只安装可信来源的驱动。
 
 - `driver.mjs` 最多 1 MiB。默认导出 `activate({plugin, apiVersion, defineDriver})`，返回 `defineDriver({discover, deliver, openSession, dispose})`。激活可以异步。无需改工作台注册表。
 - `discover({ids, signal})` 返回最多 512 条记录。指定 ids 时它是只读集合。每条包含 id、available，可带 title、cwd、busy、detail 和毫秒时间 updatedAt。标识区分大小写，允许 1 至 128 个英文字母、数字及 `_.:-`。标识必须稳定且唯一。驱动私有的连接对象留在进程内。

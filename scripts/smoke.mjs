@@ -15,6 +15,12 @@ let app
 
 try {
   const packaged = resolve(process.argv[2] || binary)
+  const withoutNode = process.argv.includes('--without-node')
+  if (withoutNode) {
+    const system = process.env.SystemRoot
+    process.env.PATH = [system, join(system,'System32'), join(system,'System32','Wbem')].join(';')
+    delete process.env.KUDE_DRIVER_RUNTIME
+  }
   const launch = () => launchTauri(profile, packaged)
   const errors = []
   app = await launch()
@@ -187,7 +193,10 @@ try {
   } finally {
     db.close()
   }
+  // Only the optional script-driver fixture uses a plugin runtime.
+  if (!withoutNode) process.env.KUDE_DRIVER_RUNTIME = process.execPath
   app = await launch()
+  delete process.env.KUDE_DRIVER_RUNTIME
   const second = app.page
   await second.getByText('Kude 验收', { exact: true }).first().waitFor()
   await second.getByText('测试会话', { exact: true }).first().waitFor()
@@ -216,12 +225,17 @@ try {
     for (let attempt = 0; attempt < 2; attempt++) {
       const scan = await call('discoverSessions', {projectId, spaceId})
       const row = scan.sessions.find(s => s.pluginId === 'test-working')
-      assert.ok(row, 'Healthy SDK driver must survive a peer exiting')
-      assert.doesNotMatch(JSON.stringify(row), /private-route/)
+      if (withoutNode) {
+        assert.equal(row, undefined)
+        assert.ok(scan.warnings.some(s => s.includes('test-working') && s.includes('Node.js')))
+      } else {
+        assert.ok(row, 'Healthy SDK driver must survive a peer exiting')
+        assert.doesNotMatch(JSON.stringify(row), /private-route/)
+      }
       assert.equal((await call('state')).project.id, projectId)
     }
     for (const { manifest } of records) await call('removePlugin', { projectId, pluginId: manifest.id })
-    console.log('Desktop and healthy SDK driver survived a sibling driver exit and rediscovery OK')
+    console.log(withoutNode ? 'Optional script drivers reported missing Node.js without stopping native discovery' : 'Desktop and healthy SDK driver survived a sibling driver exit and rediscovery OK')
     const { id } = await call('addAgent', {
       projectId,
       spaceIds: [spaceId],

@@ -12,7 +12,7 @@ name = "kude-host"
 path = "src/host.rs"
 
 [dependencies]
-rquickjs = "=0.11.0"
+icu_normalizer = { version="2", default-features=false, features=["compiled_data"] }
 url = "2"
 regex = "1"
 getrandom = "0.4"

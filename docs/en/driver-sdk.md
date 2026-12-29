@@ -1,6 +1,6 @@
 # Agent driver SDK v1
 
-Use Node.js 24 or newer. The SDK includes TypeScript types. Use a configuration plugin for MCP settings alone. Use a driver when the host can expose real session identities and receive notices.
+Use Node.js 24 or newer for the SDK CLI. Registered drivers use the native desktop connector. A JavaScript driver runs in its own process and requires a local node.exe, found via KUDE_DRIVER_RUNTIME or PATH. The SDK includes TypeScript types. Use a configuration plugin for MCP settings alone. Use a driver when the host can expose real session identities and receive notices.
 
 ## Build a plugin pair
 

@@ -10,7 +10,7 @@ When a session checks its inbox or opens an attachment, Rust verifies space acce
 
 For outgoing messages Rust validates the recipients, space, original thread audience and attachment before writing the message and deliveries in one transaction. Replies, referrals and decisions recheck the original request. A retry with the same request key cannot expand the audience.
 
-The desktop gateway runs within the Rust process. Rust owns SQLite connections, local requests, relay connections, credentials, file access and Git subprocesses. The executable embeds QuickJS to run the remaining JavaScript collaboration rules, SQL queries, permission checks and reconnect policies. The desktop starts without Node.js. The separately deployed relay and standalone web gateway still use Node.js.
+The Rust desktop gateway manages projects, spaces, session permissions, messaging, knowledge search and relay connections. SQLite stores local state. The desktop app, bundled connectors and registered plugins work without Node.js. Optional JavaScript drivers run in separate Node.js processes. The standalone relay and web gateway still use Node.js.
 
 A plugin advertises capabilities such as discovery, notifications and opening a session. Session binding ties a host identity to a project participant. The MCP service or a supported helper forwards requests under that identity. The gateway checks the resource, actor and operation on each request.
 

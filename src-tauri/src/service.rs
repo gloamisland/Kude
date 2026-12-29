@@ -1,4 +1,4 @@
-use crate::{native, vault, Paths};
+use crate::{native, Paths};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -34,6 +34,7 @@ impl Service {
         let (writer, requests) = mpsc::channel();
         let (events, output) = mpsc::channel();
         let engine_paths = paths.clone();
+        let app = handle.clone();
         let port = gateway.port();
         let instance = gateway.instance.to_string();
         let engine = thread::Builder::new()
@@ -41,7 +42,7 @@ impl Service {
             .stack_size(12 * 1024 * 1024)
             .spawn(move || {
                 if let Err(error) =
-                    crate::engine::run(engine_paths, port, instance, requests, events.clone())
+                    crate::engine::run(engine_paths, app, port, instance, requests, events.clone())
                 {
                     if cfg!(test) {
                         eprintln!("gateway startup: {error}")
@@ -64,15 +65,10 @@ impl Service {
         let reader = svc.clone();
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
-            let mut drivers = crate::driver_process::Pool::default();
             let mut sockets = crate::relay_socket::Sockets::default();
             let mut started = false;
             for mut message in output {
                 match message["event"].as_str() {
-                    Some("driver") => {
-                        drivers.handle(&reader.writer, &message);
-                        continue;
-                    }
                     Some("relaySocket") => {
                         sockets.handle(&reader, &message);
                         continue;
@@ -102,60 +98,7 @@ impl Service {
                 let Some(id) = message["id"].as_u64() else {
                     continue;
                 };
-                if message["method"].is_string() {
-                    let handler = reader.clone();
-                    let app = handle.clone();
-                    thread::spawn(move || {
-                        let p = &message["params"];
-                        let value = || p["value"].as_str().ok_or("无效的凭据请求".to_string());
-                        let reply = match message["method"].as_str().unwrap_or_default() {
-                            "command" | "pipe" | "loadedThread" => {
-                                crate::engine::io_task(message["method"].as_str().unwrap(), p)
-                            }
-                            "enrollment" => crate::enrollment::prepare(
-                                &handler.paths.home,
-                                &handler.paths.legacy,
-                                p,
-                            ),
-                            "relayHttp" => {
-                                Ok(tauri::async_runtime::block_on(crate::relay_http::post(p)))
-                            }
-                            "registeredHost" => crate::registry::dispatch(&handler.paths.home, p),
-                            "discoverHost" => crate::agent::discover(p),
-                            "initializeStore" => crate::store::initialize(&handler.paths.home)
-                                .and_then(|_| {
-                                    crate::store::restore(
-                                        &handler.paths.home,
-                                        &handler.paths.legacy,
-                                    )
-                                }),
-                            "restoreProjects" => {
-                                crate::store::restore(&handler.paths.home, &handler.paths.legacy)
-                            }
-                            "createLocal" => crate::store::create(&handler.paths.home, p),
-                            "commitInbound" => crate::inbound::commit(&handler.paths.home, p),
-                            "editOutbox" => crate::outbox::edit(&handler.paths.home, p),
-                            "commitOutbox" => crate::outbox::commit(&handler.paths.home, p),
-                            "prepareOutbox" => crate::outbox::prepare(&handler.paths.home, p),
-                            "preferences" => crate::store::preferences(&handler.paths.home, p),
-                            "agentView" => crate::agent_view::run(&handler.paths.home, p),
-                            "readMessages" => crate::messages::read(&handler.paths.home, p),
-                            "seal" => value().and_then(vault::seal).map(Value::String),
-                            "open" => value()
-                                .and_then(|v| vault::open(v, &handler.paths.legacy))
-                                .map(Value::String),
-                            method => app
-                                .as_ref()
-                                .ok_or_else(|| "窗口不可用".to_string())
-                                .and_then(|app| native::handle(app, method, p)),
-                        };
-                        let response = match reply {
-                            Ok(v) => json!({"id":id,"result":v}),
-                            Err(e) => json!({"id":id,"error":e}),
-                        };
-                        let _ = handler.send(&response);
-                    });
-                } else if let Some(waiter) = reader.requests.lock().unwrap().remove(&id) {
+                if let Some(waiter) = reader.requests.lock().unwrap().remove(&id) {
                     let _ = waiter.send(match message["error"].as_str() {
                         Some(error) => Err(error.into()),
                         None => Ok(message["result"].take()),
@@ -346,6 +289,17 @@ mod tests {
         let relay=Command::new("node").current_dir(&app)
             .args(["--input-type=module","-e",r#"
                 import {createRelay} from './relay/server.mjs'
+                import {ServerResponse} from 'node:http'
+                // Drop the first successful acknowledgment at each irreversible step.
+                const lost=new Set(['/v1/projects','/v1/join'])
+                const end=ServerResponse.prototype.end
+                ServerResponse.prototype.end=function(...args){
+                    if (this.statusCode===201 && lost.delete(this.req.url)){
+                        this.destroy()
+                        return this
+                    }
+                    return end.apply(this,args)
+                }
                 const relay=await createRelay({host:'127.0.0.1',port:0,dbPath:':memory:',adminKey:'fixture'})
                 console.log(JSON.stringify([relay.url,process.execPath]))
                 process.stdin.resume().on('end',()=>process.exit())
@@ -393,6 +347,15 @@ mod tests {
             )
             .await;
             let id = &p["id"];
+            let local = api(&a, &ta, "state", json!({"projectId":id})).await;
+            let original = &local["spaces"][0]["id"];
+            api(
+                &a,
+                &ta,
+                "setRefs",
+                json!({"projectId":id,"spaceId":original,"refs":["private.md"],"shared":false}),
+            )
+            .await;
             let invalid = post(
                 &a,
                 &ta,
@@ -410,14 +373,19 @@ mod tests {
             let next = api(&a, &ta, "invite", json!({"projectId":id})).await;
             assert!(first["invite"].is_string() && next["invite"].is_string());
             assert_ne!(first["invite"], next["invite"]);
-            let joined = api(
+            let input = json!({"url":addr,"owner":"B","invite":first["invite"],"requestKey":"join-replay-00001"});
+            let joined = api(&b, &tb, "joinProject", input.clone()).await;
+            assert_eq!(joined["id"], *id);
+            assert_eq!(
+                api(&b, &tb, "joinProject", input).await,
+                json!({"id":id,"replayed":true})
+            );
+            let duplicate = post(
                 &b,
                 &tb,
-                "joinProject",
-                json!({"url":addr,"owner":"B","invite":first["invite"]}),
-            )
-            .await;
-            assert_eq!(joined["id"], *id);
+                json!({"action":"joinProject","data":{"url":addr,"owner":"B","invite":next["invite"]}}),
+            ).await;
+            assert_eq!(duplicate.0, 400);
             let denied = post(&b, &tb, json!({"action":"invite","data":{"projectId":id}})).await;
             assert_eq!(denied.0, 400);
             let spent = crate::relay_http::post(
@@ -443,6 +411,43 @@ mod tests {
             }
             let bs = until(&b, &tb, id, |s| s["relay"]["status"] == "online").await;
             let space = &bs["spaces"][0]["id"];
+            assert_eq!(bs["spaces"][0]["refs"], json!([]));
+            let admin = until(&a, &ta, id, |s| {
+                s["relay"]["members"]
+                    .as_array()
+                    .is_some_and(|r| r.len() == 2)
+            })
+            .await;
+            assert_eq!(admin["spaces"][0]["refs"], json!(["private.md"]));
+            let shared = api(
+                &a,
+                &ta,
+                "createSpace",
+                json!({"projectId":id,"name":"Review","memberIds":[bs["relay"]["memberId"]]}),
+            )
+            .await;
+            api(
+                &a, &ta, "setRefs",
+                json!({"projectId":id,"spaceId":shared["id"],"refs":["shared.md"],"shared":true,"expectedRefs":[]}),
+            ).await;
+            until(&b, &tb, id, |s| {
+                s["spaces"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|row| row["id"] == shared["id"] && row["refs"] == json!(["shared.md"]))
+            })
+            .await;
+            let unread = |s: &Value| {
+                s["spaces"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|row| row["id"] == *space)
+                    .unwrap()["unread"]
+                    .as_u64()
+                    .unwrap()
+            };
             let agent = api(
                 &b,
                 &tb,
@@ -460,7 +465,7 @@ mod tests {
             })
             .await;
             let before = api(&b, &tb, "state", json!({"projectId":id})).await;
-            assert_eq!(before["spaces"][0]["unread"], 0);
+            assert_eq!(unread(&before), 0);
             let sent = api(
                 &a,
                 &ta,
@@ -469,7 +474,7 @@ mod tests {
             )
             .await;
             until(&b, &tb, id, |s| {
-                s["spaces"][0]["unread"] == 1
+                unread(s) == 1
                     && s["messages"].as_array().unwrap().iter().any(|m| {
                         m["id"] == sent["id"]
                             && m["body"] == "检查 📨"
@@ -879,6 +884,101 @@ mod tests {
                 .1;
             let state = api(&url, token, "state", json!({"projectId":id})).await;
             assert_eq!(state["messages"].as_array().unwrap().len(), 2);
+            // A second project must not inherit the first project's history,
+            // credentials, drivers or access to its spaces.
+            let create = json!({"name":"Second","owner":"Owner","requestKey":"test-request-once"});
+            let second = api(&url, token, "createProject", create.clone()).await;
+            let pid = &second["id"];
+            let replay = api(&url, token, "createProject", create).await;
+            assert_eq!(replay["id"], *pid);
+            assert_eq!(replay["replayed"], true);
+            let empty = api(&url, token, "state", json!({})).await;
+            assert_eq!(empty["project"]["id"], *pid);
+            assert_eq!(empty["messages"], json!([]));
+            assert_eq!(empty["projects"].as_array().unwrap().len(), 2);
+            let sid = &empty["spaces"][0]["id"];
+            let local =
+                json!({"schemaVersion":1,"id":"editor-test","format":"config","label":"Editor"});
+            api(
+                &url,
+                token,
+                "addPlugin",
+                json!({"projectId":pid,"manifest":local}),
+            )
+            .await;
+            let deny = |action: &str, data: Value| json!({"action":action,"data":data});
+            assert_eq!(
+                post(
+                    &url,
+                    token,
+                    deny("addPlugin", json!({"projectId":pid,"manifest":local}))
+                )
+                .await
+                .0,
+                400
+            );
+            let mut add = json!({"projectId":pid,"pluginId":"editor-test","host":"Other","name":"Editor","spaceIds":[state["spaces"][0]["id"]]});
+            assert_eq!(
+                post(&url, token, deny("addAgent", add.clone())).await.0,
+                400
+            );
+            add["spaceIds"] = json!([sid]);
+            let a = api(&url, token, "addAgent", add).await;
+            let agent = &a["id"];
+            let remove = json!({"projectId":pid,"pluginId":"editor-test"});
+            assert_eq!(
+                post(&url, token, deny("removePlugin", remove.clone()))
+                    .await
+                    .0,
+                400
+            );
+            let room = api(
+                &url,
+                token,
+                "createSpace",
+                json!({"projectId":pid,"name":"Review"}),
+            )
+            .await;
+            let room = &room["id"];
+            let current = api(&url, token, "state", json!({"projectId":pid})).await;
+            let row = current["agents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["id"] == *agent)
+                .unwrap();
+            assert!(row.get("key").is_none() && current["project"].get("credentials").is_none());
+            let version = &row["participationVersion"];
+            let link = json!({"projectId":pid,"spaceId":room,"spaceName":"Review","items":[{"id":agent,"version":version}]});
+            api(&url, token, "linkAgents", link.clone()).await;
+            assert_eq!(post(&url, token, deny("linkAgents", link)).await.0, 400);
+            api(
+                &url,
+                token,
+                "setFocusSpace",
+                json!({"projectId":pid,"id":agent,"spaceId":room,"previous":null}),
+            )
+            .await;
+            assert_eq!(post(&url,token,deny("setAgent",json!({"projectId":pid,"id":agent,"participationVersion":version,"rotate":true}))).await.0,400);
+            api(
+                &url,
+                token,
+                "setAgent",
+                json!({"projectId":pid,"id":agent,"paused":true,"rotate":true}),
+            )
+            .await;
+            api(
+                &url,
+                token,
+                "removeAgent",
+                json!({"projectId":pid,"id":agent,"confirmName":"Editor"}),
+            )
+            .await;
+            api(&url, token, "removePlugin", remove).await;
+            api(&url, token, "selectProject", json!({"projectId":id})).await;
+            let back = api(&url, token, "state", json!({})).await;
+            assert_eq!(back["project"]["id"], id);
+            assert_eq!(back["messages"], state["messages"]);
         });
         next.stop(false).unwrap();
         std::fs::remove_dir_all(home).unwrap();

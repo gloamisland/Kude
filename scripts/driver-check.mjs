@@ -1,4 +1,4 @@
-// Exercise the packaged SDK host using only public metadata, with no Node on PATH.
+// Exercise the packaged SDK host using only public metadata, with an explicit third-party JavaScript runtime.
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
@@ -10,7 +10,7 @@ const exe = resolve(process.argv[2] || 'release', 'Kude-' + version + '-win-x64'
 const root = process.env.SystemRoot
 const child = spawn(exe, ['--driver-stdio'], {
   windowsHide: true,
-  env: { SystemRoot: root, PATH: join(root, 'System32') },
+  env: { KUDE_DRIVER_RUNTIME: process.execPath, SystemRoot: root, PATH: join(root, 'System32') },
   stdio: ['pipe', 'pipe', 'inherit'],
 })
 const done = once(child, 'exit')

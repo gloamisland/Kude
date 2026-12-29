@@ -10,10 +10,16 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { testStandalone } from './build-installer.mjs'
 import { sources } from './source.mjs'
+import { tools, instructions } from '../gateway/tools.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 assert.match(version, /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/)
+assert.deepEqual(
+  JSON.parse(await readFile(join(root, 'gateway/mcp-tools.json'), 'utf8')),
+  JSON.parse(JSON.stringify({instructions, tools})),
+  'MCP tool descriptions in the native and standalone gateways must match',
+)
 const base = 'Kude-' + version + '-'
 const release = join(root, 'release')
 const tar = process.platform === 'win32' ? 'tar.exe' : 'tar'

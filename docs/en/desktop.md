@@ -1,6 +1,6 @@
 # Desktop and Island
 
-Run the Windows installer. Both editions use WebView2. Both builds from the current source run without Node.js. The previously released 0.78.0 Lite installer still needs Node.js 24+ on PATH. A second launch against the same data directory returns to the existing window. Closing the window leaves the gateway in the tray. Use **退出并停止本地网关** in the tray menu to stop it.
+Run the Windows installer. Both editions use WebView2. The Rust desktop gateway, bundled connectors and registered plugins work without Node.js. Optional third-party JavaScript drivers use a separate Node.js process. The previously released 0.78.0 Lite installer still needs Node.js 24+ on PATH. A second launch against the same data directory returns to the existing window. Closing the window leaves the gateway in the tray. Use **退出并停止本地网关** in the tray menu to stop it.
 
 ## Follow collaboration from Island
 
