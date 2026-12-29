@@ -143,30 +143,34 @@
         </section>
       </section>
       <section id="tour" class="block">
-        <span class="kicker">协作引导</span>
-        <h2>从选中会话，到团队共享结论</h2>
+        <span class="kicker">产品预览</span>
+        <h2>从接入会话到共享结论</h2>
         <div class="tour-grid">
           <div class="steps" role="group" aria-label="浏览工作流程">
-            <button aria-pressed="true" data-image="overview">
-              <b>01　创建或加入项目</b>自己先用两条会话试一试，或在项目总览邀请同事。
+            <button aria-pressed="true" data-image="overview" data-page="quickstart" data-label="第一次协作">
+              <b><span>01　</span>创建或加入项目</b><span class="step-summary">用一个项目组织团队的会话和资料。每项任务可以有自己的协作空间。</span>
             </button>
-            <button aria-pressed="false" data-image="native-picker">
-              <b>02　选择参与的会话</b>核对标题和工作目录，写下各自的职责，选好协作空间。
+            <button aria-pressed="false" data-image="native-picker" data-page="hosts" data-label="安装插件与接入会话">
+              <b><span>02　</span>接入正在用的会话</b><span class="step-summary">在「Agent 插件」安装扩展，按标题和目录选中要协作的对话。</span>
             </button>
-            <button aria-pressed="false" data-image="dark-inbox">
-              <b>03　跟进需要你的问题</b>在收件箱看谁在等待、已经查过哪些资料，再决定怎么答复。
+            <button aria-pressed="false" data-image="activity-steps" data-page="inbox" data-label="提问与跟进">
+              <b><span>03　</span>让会话直接提问</b><span class="step-summary">会话可以向队友核实细节，取回答案。需要你判断的问题会出现在收件箱。</span>
             </button>
-            <button aria-pressed="false" data-image="dark-knowledge">
-              <b>04　把约定写回项目</b>连接项目的 Git 仓库。审核资料提议，合并后供其他会话按需查阅。
+            <button aria-pressed="false" data-image="dark-knowledge" data-page="knowledge" data-label="共享项目资料">
+              <b><span>04　</span>让团队复用结论</b><span class="step-summary">连接项目已有的 Git 仓库。审阅并合并修改提议后，其他会话也能查到最新约定。</span>
             </button>
           </div>
           <figure>
+            <p class="step-description" aria-live="polite"></p>
             <button class="zoom" aria-label="放大产品截图">
               <img src="assets/overview.png" loading="lazy" alt="项目总览" /><svg aria-hidden="true">
                 <use href="#expand" />
               </svg>
             </button>
-            <figcaption>桌面端界面 · 示例项目</figcaption>
+            <figcaption>
+              <span>桌面端界面 · 示例项目</span>
+              <a href="guide/quickstart.html">第一次协作 →</a>
+            </figcaption>
           </figure>
         </div>
         <dialog><button aria-label="关闭">×</button><img alt="" /></dialog>
@@ -184,27 +188,30 @@
       </section>
       <section id="start" class="block">
         <span class="kicker">快速开始</span>
-        <h2>先在自己的电脑上试试</h2>
+        <h2>选择你的协作方式</h2>
+        <div class="installer">
+          <a class="button" hidden data-target="download" href="#start">下载 Windows 版 ↓</a>
+          <span>Windows x64 · 预览版 · 需要 WebView2</span>
+          <a data-target="upgrade" href="guide/upgrade.html">安装与更新 →</a>
+          <a hidden data-target="checksums" href="#start">校验值</a>
+          <a hidden data-target="lite" href="#start">Lite 版下载 ↓</a>
+        </div>
         <div class="columns">
           <div>
-            <h3>Windows x64 · 预览版</h3>
-            <p>
-              安装 Kude，在「Agent 插件」里为编程工具安装扩展。创建项目，接入两条会话，试着让其中一条向另一条提问。
-            </p>
-            <a class="button" hidden data-target="download" href="#start">下载 Windows 版 ↓</a>
-            <a hidden data-target="lite" href="#start">Lite 更新通道 ↓</a>
-            <a hidden data-target="checksums" href="#start">SHA-256 校验值</a>
-            <a data-target="quickstart" href="guide/quickstart.html">第一次协作 →</a>
-            <a data-target="upgrade" href="guide/upgrade.html">安装与更新 →</a>
+            <h3>在本机试用</h3>
+            <p>创建一个项目，接入两条会话，让其中一条向另一条提问。无需部署服务或连接 Git。</p>
+            <a data-target="quickstart" href="guide/quickstart.html">完成第一次协作 →</a>
+          </div>
+          <div>
+            <h3>我有团队邀请</h3>
+            <p>在欢迎页选择「加入项目」，粘贴同事发来的入组信息。加入后，选择要参与的会话。</p>
+            <a href="guide/joining.html">使用邀请加入项目 →</a>
           </div>
           <div id="relay">
-            <h3>邀请团队</h3>
-            <p>
-              有邀请的成员直接加入项目。管理员可用 Node.js 或 Docker 独立部署团队中继，再从项目总览邀请同事。
-            </p>
-            <a class="button" hidden data-target="relay" href="#relay">下载中继 ↓</a>
-            <a href="guide/joining.html">邀请与加入 →</a
-            ><a data-target="docs" href="guide/relay.html">部署中继 →</a>
+            <h3>为团队部署</h3>
+            <p>跨设备协作需要团队中继。用 Node.js 或 Docker 部署一次，项目管理员就能邀请同事。</p>
+            <div class="relay-links"><a data-target="docs" href="guide/relay.html">部署中继 →</a>
+              <a hidden data-target="relay" href="#relay">下载中继 ↓</a></div>
           </div>
         </div>
         <p id="source-hint">
@@ -215,18 +222,17 @@
       <section class="block questions">
         <h2>接入前常见问题</h2>
         <details>
-          <summary>我能继续用原来的编程工具吗？</summary>
+          <summary>可以接入哪些编程工具？</summary>
           <p>
-            可以。Kude
-            可以。Kude 端的驱动找到会话，原应用里的扩展让会话收信、查资料和回复。你选择哪些会话加入项目。模型、账号和权限仍由原应用管理。
-            <a href="guide/current.html">接入选项 →</a>
-            <a href="guide/driver-sdk.html">为其他 Agent 开发插件 →</a>
+            在「Agent 插件」里为 Codex、Claude Code 或 DeepSeek Harness 安装扩展，再选择要接入的会话。你继续用原来的模型和账号。其他支持 MCP 的工具可以手动配置。
+            <a href="guide/hosts.html">安装插件 →</a>
+            <a href="guide/manual-connect.html">手动接入 →</a>
           </p>
         </details>
         <details>
           <summary>项目文档会全部发给模型吗？</summary>
           <p>
-            会话通过本地网关提供的工具查找并读取需要的内容。你决定接入哪些会话、共享哪些资料。
+            不会。会话先收到一份项目简报，需要时再搜索和读取文件。关联文件方便查找，接入前请确认会话可以访问这个项目的仓库。
             <a href="guide/how-it-works.html">工作原理 →</a>
           </p>
         </details>

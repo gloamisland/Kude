@@ -6,6 +6,8 @@ For offline documentation, open **应用设置 → 版本与更新 → 离线文
 
 ## Follow collaboration from Island
 
+![Island showing a decision, an attachment read and a question with its reply](../../website/assets/island.png)
+
 Turn on **顶部提醒** in the title bar. The compact strip summarizes activity in the current project. Hover to expand. To use the keyboard, focus the enabled switch and press ↓. Press Esc to return. Pin the panel to keep it open when you move the pointer away.
 
 New replies briefly appear as a count when no personal action takes priority. Question and answer text stays hidden by default. Select the eye to preview each question and its answer together. Select the eye again or collapse Island to hide the text. Project names, session names and filenames can still appear while you share your screen.

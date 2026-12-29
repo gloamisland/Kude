@@ -1,18 +1,30 @@
 # Install or update Kude 0.79.0
 
-**Upgrading from 0.78.0 or earlier** requires one manual installation. Older updaters check for files removed in the Rust migration. Run the new installer in the original folder. Leave the existing data in place.
+[Download the Windows x64 preview](https://github.com/gloamisland/Kude/releases). Choose `Kude-0.79.0-win-x64-setup.exe` for a new installation. Both editions require WebView2 and run without Node.js. Install Git if you plan to share project files.
 
-## Windows x64 preview
+**Upgrading from 0.78.0 or earlier?** Save drafts and run the new installer once in the original folder. Older updaters expect files that are no longer present. Leave your existing data in place. For 0.65.0 and earlier, read the migration notes below first.
 
-For a fresh install, run `Kude-0.79.0-win-x64-setup.exe`. To stay on the Lite channel, use `Kude-0.79.0-win-x64-lite-setup.exe`. Both channels use the same Rust gateway and require WebView2. Neither needs Node.js. Future updates follow your chosen channel. Install Git separately for project knowledge.
+## First installation
 
-The installer defaults to `%LOCALAPPDATA%\Programs\Kude` for your Windows account. Choose **Browse** or enter the full path to a writable folder on a fixed local drive. For a new installation, choose an empty folder or one containing only the standalone installer you are running. Kude leaves that installer in place. Updates reuse the installation folder. To move the app, back up your data, uninstall, then reinstall. Data stays at the previous location. Rerun the same build to restore missing program files. If the data folder is unavailable, reconnect the drive or locate the original folder containing `workspace.sqlite` in setup. The installer uses the Windows .NET Framework.
+1. Expand **Assets** on the release page. Choose the standard installer. Use `Kude-0.79.0-win-x64-lite-setup.exe` only to stay on the Lite update channel. Both editions use the same Rust gateway.
+2. Compare the file's SHA-256 hash with SHA256SUMS on that page. The installer has no Windows code signature yet.
+3. Run setup. Keep `%LOCALAPPDATA%\Programs\Kude` or choose a writable folder on a fixed local drive. Start with an empty folder or one containing just the installer you are running. Kude leaves the installer there.
+4. Choose **安装并打开** (Install and open) to install for your Windows account. [Connect two sessions](quickstart.md) or [join a team](joining.md).
 
-### Local data
+## Check for updates
 
-Fresh installations store project records, messages, attachments and session pairings in `data` alongside the version folders. Updates leave existing data in place. Quit Kude before backing up. Do not delete the entire installation folder.
+Installed copies check five seconds after startup and every six hours. Open **应用设置 → 版本与更新** (Settings → Version and updates) to check immediately or switch to newer stable releases only. Portable copies need manual updates.
 
-In **应用设置 → 版本与更新**, use **打开文件夹** to open the active data directory or **打开系统设置** to manage an installed copy. Quit Kude from the tray and use Windows Settings → Apps → Installed apps to uninstall. Only unchanged files tracked by the installer and their shortcuts are removed. Data, location preferences and the maintenance helper remain for reinstalls. Older and manually extracted folders may remain.
+Kude downloads the ZIP for your channel and verifies its signature and version. Choose **重启更新** to verify again, install and restart, or **暂不更新** to defer while you save your work. After restarting, check Project agents for sessions that need to reconnect.
+
+After a successful start, Kude retains the current version and one previous version. Cleanup skips modified or locked directories and versions referenced by sessions or shortcuts. It leaves project data intact.
+
+## Back up, uninstall or repair
+
+- **Find your data.** View the active folder under **应用设置 → 版本与更新 → 本机数据**. New installs store project records, messages, attachments and session pairings in `data` inside the installation folder. Existing installations keep their original data location.
+- **Back up.** Choose **退出 Kude** in the tray before copying the entire data folder. Closing the main window leaves Kude running.
+- **Uninstall.** Quit Kude, then open Windows Settings → Apps → Installed apps. This removes unchanged program files recorded by setup and their shortcuts. Data, location records and maintenance tools remain.
+- **Repair.** Run the installer again in the same directory to restore missing files. Before moving the app, back up and uninstall. Data stays at its previous location. Reconnect the drive or point setup to the existing folder containing `workspace.sqlite` if necessary.
 
 ## Build from source
 
@@ -24,18 +36,6 @@ npm start
 ```
 
 Sign in to each coding tool separately. Start with [two existing sessions](quickstart.md).
-
-## Update without losing work
-
-Save drafts and finish active operations before handoff. Installation directories are versioned. The new app takes over when the previous version is idle.
-
-**Installed copies** clean up older versions after the new desktop is ready. Kude keeps the current version and one previous version. It skips modified or locked builds and those referenced by registered sessions or shortcuts. Cleanup leaves `data` intact and does not roll back the app.
-
-Installed builds with online updates enabled check GitHub Releases shortly after launch and every six hours. To check manually, choose **应用设置 → 版本与更新 → 检查更新**. Kude verifies the package signature and version before offering **重启更新**. Failed downloads or verification leave the current installation in place. Updates bypass the team relay.
-
-Installed previews check after five seconds and every six hours. In 应用设置 → 版本与更新 you can also check immediately or switch to newer stable releases only.
-
-Kude downloads the ZIP for your edition and verifies its signature and version. Choose 重启更新 to verify again, install in place and restart, or 暂不更新 to defer. Portable copies still require manual updates.
 
 ## Migrating from 0.65.0 or earlier
 
