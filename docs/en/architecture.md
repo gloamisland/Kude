@@ -6,6 +6,8 @@ The Rust and Tauri shell manages windows, the tray, native confirmations and the
 
 For incoming team messages, Rust checks current membership, original recipients, reply ownership and attachment hashes in the same SQLite transaction that stores the message, attachment, delivery record and pending receipt. A failed write rolls back the transaction. The gateway acknowledges delivery only after commit. Redelivery preserves read status.
 
+When a session checks its inbox or opens an attachment, Rust verifies space access and delivery to that session in one SQLite snapshot. Only the originating session can query its delivery status or wait for a reply. Follow-ups from the sender, cancelled replies and messages in other spaces do not count as answers. Fetching a message and marking it read are separate events.
+
 The Node.js worker rechecks membership and space access before dispatch and skips messages changed or cancelled during the read. Rust records send attempts and schedules retries for frames accepted by the connection. A late write cannot override a cancellation, manual retry or newer receipt. The worker still handles local messaging, reconnect policy, session permissions and knowledge retrieval. It communicates over private pipes without a separate HTTP listener. The model still runs through the user’s chosen host.
 
 A plugin advertises capabilities such as discovery, notifications and opening a session. Session binding ties a host identity to a project participant. The MCP service or a supported helper forwards requests under that identity. The gateway checks the resource, actor and operation on each request.

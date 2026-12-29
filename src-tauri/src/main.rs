@@ -2,6 +2,7 @@
 #[cfg(feature = "online-updates")]
 mod channel;
 mod agent;
+mod agent_view;
 mod extensions;
 mod gateway;
 mod registry;

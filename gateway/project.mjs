@@ -1644,7 +1644,7 @@ export class Project {
     requireValue(!a.paused && a.spaceIds.length > 0, '此身份已暂停或未分配空间')
     current.time = Date.now()
     const result = await callTool(this, a, params.name, params.args, signal)
-    requireValue(
+    const verifyAccess = () => requireValue(
       !this.closed &&
         !a.paused &&
         a.key === key &&
@@ -1653,20 +1653,16 @@ export class Project {
         !current.threadConflict,
       '接入权限已变化',
     )
-    if (!signal?.aborted) {
-      if (params.name === 'read_file')
-        this.db.noteRead(this.project.id, a.id, {
-          source: this.kb.status().sourceId,
-          path: result.path,
-          version: result.version,
-        })
-      if (params.name === 'read_attachment')
-        this.db.noteRead(this.project.id, a.id, {
-          space: params.args.spaceId,
-          message: params.args.id,
-          path: result.name,
-          version: result.sha256,
-        })
+    verifyAccess()
+    const actor = { projectId: this.project.id, actor: a.id }
+    if (!signal?.aborted && ['read_file', 'read_attachment'].includes(params.name)) {
+      const read = params.name === 'read_file'
+        ? { source: this.kb.status().sourceId, path: result.path, version: result.version }
+        : { space: params.args.spaceId, message: params.args.id, path: result.name, version: result.sha256 }
+      if (this.db.agentView) {
+        await this.db.agentView({ ...actor, kind: 'read', ...read })
+        verifyAccess()
+      } else this.db.noteRead(this.project.id, a.id, read)
     }
     // Only full messages returned through this authenticated session count.
     // Neither previews nor acceptance prove that the tool returned the body.
@@ -1682,11 +1678,20 @@ export class Project {
           : params.name === 'read_question'
             ? result.replies
             : []
+    const post = params.name === 'read_update' ? result.post.id : null
+    let changed = false
+    if ((post || fetched.length) && !signal?.aborted) {
+      if (this.db.agentView) {
+        changed = await this.db.agentView({ ...actor, kind: 'record', ids: post ? [post] : fetched.map((m) => m.id) })
+        verifyAccess()
+      } else {
+        changed = post
+          ? this.db.recordMentionFetch(this.project.id, a.id, post)
+          : this.db.recordFetches(this.project.id, a.id, fetched)
+      }
+    }
     if (
-      (params.name === 'read_update' &&
-        !signal?.aborted &&
-        this.db.recordMentionFetch(this.project.id, a.id, result.post.id)) ||
-      (fetched.length && !signal?.aborted && this.db.recordFetches(this.project.id, a.id, fetched)) ||
+      changed ||
       [
         'ask',
         'reply',

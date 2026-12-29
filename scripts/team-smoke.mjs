@@ -119,6 +119,7 @@ async function launch(name) {
     )
   return {
     app,
+    executable: join(clientDir, 'Kude.exe'),
     page,
     action,
     async close() {
@@ -244,9 +245,9 @@ async function run() {
   const bind = async (client, id, live = false) => {
     const grant = await act(client, 'binding', { id })
     const binding = JSON.parse(live ? grant.liveConfig : grant.config).mcpServers.kude
-    const expectedNode = process.argv.includes('--mixed') && client===b ? process.execPath : runtime
-    if (packaged) assert.equal(resolve(binding.command), expectedNode)
-    return attachBinding(binding, bridges, expectedNode)
+    assert.equal(resolve(binding.command), client.executable)
+    assert.equal(binding.args[0], '--mcp-stdio')
+    return attachBinding(binding, bridges, client.executable)
   }
   let sender = await bind(a, front)
   let receiver = await bind(b, back)

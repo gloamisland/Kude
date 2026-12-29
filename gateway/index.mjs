@@ -333,6 +333,7 @@ export async function openGateway({
       db.editOutbox = (params) => desktopStore('editOutbox', params)
       db.commitOutbox = (params) => desktopStore('commitOutbox', params)
       db.useDesktopOutbox((params) => desktopStore('prepareOutbox', params))
+      db.agentView = (params) => desktopStore('agentView', params)
       db.readMessages = (params) => desktopStore('readMessages', params)
       db.enrollment = (params) => desktopStore('enrollment', params)
       if (restored.needsMigration) {

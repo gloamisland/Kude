@@ -904,13 +904,7 @@ export class Store {
     const last = before == null ? Number.MAX_SAFE_INTEGER : cursor(before)
     if (first == null || last == null || first >= last) return []
     return this.db
-      .prepare(
-        `SELECT data,state,${answerFields('messages')} FROM deliveries JOIN messages USING(project,id)
-      WHERE project=? AND target=? AND (state='delivered' OR (state='read' AND ?))
-        AND messages.rowid>? AND messages.rowid<?
-        AND (? IS NULL OR json_extract(data,'$.spaceId') IN (SELECT value FROM json_each(?)))
-      ORDER BY messages.rowid LIMIT ?`,
-      )
+      .prepare(operatorSQL.sessionInbox)
       .all(
         pid,
         to,
@@ -925,10 +919,7 @@ export class Store {
   }
   reply(pid, parent, to) {
     const row = this.db
-      .prepare(
-        `SELECT r.data FROM messages q JOIN messages r ON r.rowid=${answerSQL('q', true)}
-      WHERE q.project=? AND json_extract(q.data,'$.from')=? AND q.id=?`,
-      )
+      .prepare(operatorSQL.sessionReply)
       .get(pid, to, parent)
     return row && JSON.parse(row.data)
   }

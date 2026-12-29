@@ -1,12 +1,12 @@
-//! Operator-only local reads. Agent tools have narrower visibility and must
-//! never call this API. Every query is bound to the selected project and space.
+//! Operator-only read API. The agent view shares row decoding, with a separate
+//! actor and grant predicate and an explicit allowlist of returned fields.
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde_json::{json, Value};
 use std::path::Path;
 
 const ROWS: &str = include_str!("../../gateway/message-rows.sql");
 const ERROR: &str = "无法读取项目消息";
-fn rows(db: &Connection, clause: &str, args: impl rusqlite::Params) -> Result<Vec<Value>, String> {
+pub(crate) fn rows(db: &Connection, clause: &str, args: impl rusqlite::Params) -> Result<Vec<Value>, String> {
     let mut query = db.prepare(&format!("{ROWS} {clause}")).map_err(|_| ERROR)?;
     let mut cursor = query.query(args).map_err(|_| ERROR)?;
     let mut out = Vec::new();
@@ -125,7 +125,7 @@ pub fn read(home: &Path, p: &Value) -> Result<Value, String> {
 
 // These statements are also used by the standalone server. Only the fixed
 // operator query names below can reach the desktop database.
-fn sql(name: &str) -> Result<&'static str, String> {
+pub(crate) fn sql(name: &str) -> Result<&'static str, String> {
     include_str!("../../gateway/operator.sql")
         .split("-- @")
         .find_map(|part| {

@@ -156,3 +156,42 @@ WITH cursors AS (
 SELECT count(*) AS n FROM deliveries JOIN messages USING(project,id)
       WHERE project=? AND target=? AND state='delivered'
       AND (? IS NULL OR json_extract(data,'$.spaceId') IN (SELECT value FROM json_each(?)))
+
+-- @sessionInbox
+SELECT data,state,CASE WHEN json_extract(messages.data,'$.kind')='ask' THEN
+  (SELECT json_patch(json_object('answerId',a.id,'answeredAt',json_extract(a.data,'$.createdAt'),
+    'answeredBy',json_extract(a.data,'$.from')),
+    CASE WHEN z.id!=a.id THEN json_object('latestAnswerId',z.id,'latestAnsweredAt',json_extract(z.data,'$.createdAt'),
+      'latestAnsweredBy',json_extract(z.data,'$.from')) ELSE '{}' END)
+    FROM messages a JOIN messages z ON z.rowid=(SELECT r.rowid FROM messages r INDEXED BY message_thread
+    JOIN deliveries rd ON rd.project=r.project AND rd.id=r.id
+      AND rd.target=json_extract(messages.data,'$.from')
+    WHERE r.project=messages.project AND json_extract(r.data,'$.parentId')=+messages.id
+      AND json_extract(r.data,'$.kind')='reply'
+      AND json_extract(r.data,'$.spaceId')=json_extract(messages.data,'$.spaceId')
+      AND json_extract(r.data,'$.status') IS NOT 'cancelled' AND rd.state!='cancelled'
+    ORDER BY r.rowid DESC LIMIT 1)
+    WHERE a.rowid=(SELECT r.rowid FROM messages r INDEXED BY message_thread
+    JOIN deliveries rd ON rd.project=r.project AND rd.id=r.id
+      AND rd.target=json_extract(messages.data,'$.from')
+    WHERE r.project=messages.project AND json_extract(r.data,'$.parentId')=+messages.id
+      AND json_extract(r.data,'$.kind')='reply'
+      AND json_extract(r.data,'$.spaceId')=json_extract(messages.data,'$.spaceId')
+      AND json_extract(r.data,'$.status') IS NOT 'cancelled' AND rd.state!='cancelled'
+    ORDER BY r.rowid ASC LIMIT 1))
+  END AS answer FROM deliveries JOIN messages USING(project,id)
+      WHERE project=? AND target=? AND (state='delivered' OR (state='read' AND ?))
+        AND messages.rowid>? AND messages.rowid<?
+        AND (? IS NULL OR json_extract(data,'$.spaceId') IN (SELECT value FROM json_each(?)))
+      ORDER BY messages.rowid LIMIT ?
+
+-- @sessionReply
+SELECT r.data FROM messages q JOIN messages r ON r.rowid=(SELECT r.rowid FROM messages r INDEXED BY message_thread
+    JOIN deliveries rd ON rd.project=r.project AND rd.id=r.id
+      AND rd.target=json_extract(q.data,'$.from')
+    WHERE r.project=q.project AND json_extract(r.data,'$.parentId')=+q.id
+      AND json_extract(r.data,'$.kind')='reply'
+      AND json_extract(r.data,'$.spaceId')=json_extract(q.data,'$.spaceId')
+      AND json_extract(r.data,'$.status') IS NOT 'cancelled' AND rd.state!='cancelled'
+    ORDER BY r.rowid DESC LIMIT 1)
+WHERE q.project=? AND json_extract(q.data,'$.from')=? AND q.id=?

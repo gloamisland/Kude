@@ -487,9 +487,17 @@ export async function callTool(runtime, a, name, args = {}, signal) {
       check()
       requireValue(allowed(sent.spaceId), '不在当前空间')
       const revision = runtime.changes.revision
-      const response = db.reply(p.id, id, a.id)
-      if (response) return { status: 'answered', response: withCitation(response), ...db.answer(p.id, id) }
-      if (db.delivery(p.id, id, sent.to) === 'cancelled') return { status: 'cancelled' }
+      if (db.agentView) {
+        const reply = await db.agentView({ kind: 'reply', projectId: p.id, actor: a.id, id })
+        check()
+        requireValue(allowed(sent.spaceId), '不在当前空间')
+        if (reply.response) return { ...reply, response: withCitation(reply.response) }
+        if (reply.status === 'cancelled') return reply
+      } else {
+        const response = db.reply(p.id, id, a.id)
+        if (response) return { status: 'answered', response: withCitation(response), ...db.answer(p.id, id) }
+        if (db.delivery(p.id, id, sent.to) === 'cancelled') return { status: 'cancelled' }
+      }
       const remaining = end - Date.now()
       if (remaining <= 0) return { status: 'waiting' }
       await runtime.changes.wait(revision, remaining, signal)
@@ -653,17 +661,26 @@ export async function callTool(runtime, a, name, args = {}, signal) {
         check()
         if (args.spaceId && !allowed(args.spaceId)) return []
         const revision = runtime.changes.revision
-        const rows = db.inbox(p.id, a.id, args.includeRead === true, {
-          spaceIds: args.spaceId ? [args.spaceId] : a.spaceIds,
-          limit: 100,
-          after,
-        })
+        const spaceIds = args.spaceId ? [args.spaceId] : [...a.spaceIds]
+        const includeRead = args.includeRead === true
+        const rows = db.agentView
+          ? await db.agentView({ kind: 'inbox', projectId: p.id, actor: a.id, spaceIds, includeRead, after })
+          : db.inbox(p.id, a.id, includeRead, { spaceIds, limit: 100, after })
+        check()
+        requireValue(rows.every((m) => allowed(m.spaceId)), '接入权限已变化')
         if (rows.length || Date.now() >= until) return inboxItems(rows)
         await runtime.changes.wait(revision, until - Date.now(), signal)
       }
     }
     case 'delivery_status': {
       const id = field(args.id)
+      if (db.agentView) {
+        check()
+        const { spaceId, ...status } = await db.agentView({ kind: 'status', projectId: p.id, actor: a.id, id })
+        check()
+        requireValue(allowed(spaceId), '找不到本人发出的消息')
+        return status
+      }
       const m = db.get(p.id, id)
       requireValue(m?.from === a.id && allowed(m.spaceId), '找不到本人发出的消息')
       const {
@@ -788,6 +805,14 @@ export async function callTool(runtime, a, name, args = {}, signal) {
     }
     case 'read_attachment': {
       check()
+      if (db.agentView) {
+        const { spaceId } = args
+        requireValue(allowed(spaceId), '当前会话未收到此附件')
+        const file = await db.agentView({ kind: 'attachment', projectId: p.id, actor: a.id, spaceId, id: field(args.id) })
+        check()
+        requireValue(allowed(spaceId), '接入权限已变化')
+        return file
+      }
       const m = msg()
       requireValue(
         m.attachment &&

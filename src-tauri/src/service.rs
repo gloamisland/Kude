@@ -147,6 +147,7 @@ impl Service {
                             "commitOutbox" => crate::outbox::commit(&handler.paths.home, p),
                             "prepareOutbox" => crate::outbox::prepare(&handler.paths.home, p),
                             "preferences" => crate::store::preferences(&handler.paths.home, p),
+                            "agentView" => crate::agent_view::run(&handler.paths.home, p),
                             "readMessages" => crate::messages::read(&handler.paths.home, p),
                             "seal" => value().and_then(vault::seal).map(Value::String),
                             "open" => value()
@@ -740,6 +741,39 @@ mod tests {
             .await;
             assert!(q["id"].is_string());
             assert_eq!(rows[0]["id"], q["id"]);
+            let (_, after) = post(
+                &mcp,
+                key,
+                frame(
+                    "call",
+                    json!({"name":"check_inbox","args":{"after":q["id"]}}),
+                ),
+            )
+            .await;
+            assert_eq!(after, json!([]));
+            let (_, attachment) = post(
+                &mcp,
+                key,
+                frame(
+                    "call",
+                    json!({"name":"read_attachment","args":{"spaceId":space,"id":q["id"]}}),
+                ),
+            )
+            .await;
+            assert_eq!(attachment["content"], "核对附件");
+            assert_ne!(
+                post(
+                    &mcp,
+                    key,
+                    frame(
+                        "call",
+                        json!({"name":"read_attachment","args":{"spaceId":"other","id":q["id"]}})
+                    )
+                )
+                .await
+                .0,
+                200
+            );
             let file = api(
                 &url,
                 token,
@@ -779,6 +813,17 @@ mod tests {
             )
             .await;
             assert_eq!(earlier["items"][0]["answerId"], *rid);
+            assert!(earlier["items"][0]["sessionFetchedAt"].is_number());
+            let (_, answered) = post(
+                &mcp,
+                key,
+                frame(
+                    "call",
+                    json!({"name":"check_inbox","args":{"includeRead":true}}),
+                ),
+            )
+            .await;
+            assert_eq!(answered[0]["answerId"], *rid);
             let discussion = api(
                 &url,
                 token,
