@@ -1,4 +1,4 @@
-import { buildPluginArchives, stageExtensions } from './plugin-archives.mjs'
+import { stageExtensions } from './stage-extensions.mjs'
 import { existsSync } from 'node:fs'
 import { cp, copyFile, readdir, mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { join, dirname, resolve } from 'node:path'
@@ -159,10 +159,6 @@ if (!process.argv.includes('--folder')) {
     for await (const chunk of createReadStream(target)) sum.update(chunk)
     hashes.push(sum.digest('hex') + '  ' + installer)
   }
-  hashes.push(...await buildPluginArchives(resolve('release'), {
-    nativeHost: resolve('release', name, 'resources/extensions/codex/plugins/kude/kude-host.exe'),
-    notices: resolve('release', name, 'RUST-NOTICES.txt'),
-  }))
   const prior = existsSync('release/SHA256SUMS.txt')
     ? (await readFile('release/SHA256SUMS.txt', 'utf8'))
         .split(/\r?\n/)

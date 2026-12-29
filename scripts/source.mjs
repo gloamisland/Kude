@@ -177,7 +177,7 @@ export const sources = [
   'plugins/README.md',
   'plugins/agents/deepseek-harness/README.md',
   'plugins/agents/deepseek-harness/package.json',
-  'scripts/plugin-archives.mjs',
+  'scripts/stage-extensions.mjs',
   'scripts/plugin-marketplace.mjs',
   'test/plugin-marketplace.test.mjs',
   'scripts/package-harness.mjs',

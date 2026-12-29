@@ -66,9 +66,10 @@ test('publish rechecks the tag and never promotes a partial or changed draft', (
     'example/demo',
     Buffer.from('untrusted comment: test\nRW' + 'A'.repeat(54)).toString('base64'),
   )
-  for (const host of ['codex', 'claude', 'deepseek-harness']) {
-    assert.ok(assets.includes('Kude-' + version + '-plugin-' + host + '.zip'))
-  }
+  assert.deepEqual(
+    assets.filter((name) => name.endsWith('.zip')).sort(),
+    ['relay', 'site', 'source', 'win-x64', 'win-x64-lite'].map((kind) => 'Kude-' + version + '-' + kind + '.zip').sort(),
+  )
   const sums = []
   for (const file of assets.filter((x) => /\.(zip|exe)$/.test(x))) {
     writeFileSync(join(dir, file), file)

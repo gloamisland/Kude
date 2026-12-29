@@ -4,7 +4,7 @@
 
 Windows 桌面网关已迁移到 Rust。标准版和 Lite 版都可直接安装，无需 Node.js。旧版用户请运行新版安装程序，选择原安装目录，保留已有项目与会话配置。
 
-在 Kude 的「Agent 插件」中安装 Codex、Claude Code 和 DeepSeek Harness 扩展，也可以从发布页单独下载各自的插件包。使用第三方 JavaScript 驱动或自托管中继时仍需 Node.js。
+在 Kude 的「Agent 插件」中安装或更新 Codex、Claude Code 和 DeepSeek Harness 扩展。使用第三方 JavaScript 驱动或自托管中继时仍需 Node.js。
 
 ## 0.78.0
 

@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { marketplace, harnessIndex } from '../scripts/plugin-marketplace.mjs'
-import { buildPluginArchives, pluginArchives } from '../scripts/plugin-archives.mjs'
+import { stageExtensions } from '../scripts/stage-extensions.mjs'
 
 test('one catalog contains both installable marketplaces and a pinned standalone Harness bundle', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'kude-plugins-'))
@@ -43,14 +43,16 @@ test('one catalog contains both installable marketplaces and a pinned standalone
   assert.throws(() => harnessIndex(root, 'file:///private'))
 })
 
-test('standalone packages preserve host manifests and ship only fresh files', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'kude-zips-'))
+test('desktop bundles the three installable extensions directly under resources', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'kude-bundled-'))
   t.after(() => rm(dir, { force: true, recursive: true, maxRetries: 3 }))
-  await writeFile(join(dir, 'unrelated.txt'), 'never include')
-  const hashes = await buildPluginArchives(dir)
-  assert.equal(hashes.length, 3)
-  assert.deepEqual(
-    hashes.map((line) => line.split('  ')[1]),
-    pluginArchives,
-  )
+  const extensions = join(dir, 'resources', 'extensions')
+  await stageExtensions(extensions)
+  assert.deepEqual((await readdir(extensions)).sort(), ['claude', 'codex', 'deepseek-harness'])
+  const json = async (...parts) => JSON.parse(await readFile(join(extensions, ...parts), 'utf8'))
+  for (const host of ['claude', 'codex']) {
+    const manifest = await json(host, 'plugins/kude', '.' + host + '-plugin', 'plugin.json')
+    assert.equal(manifest.name, 'kude')
+  }
+  assert.equal((await json('deepseek-harness', 'package.json')).main, './index.mjs')
 })

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { resolve } from 'node:path'
 import { once } from 'node:events'
-import { stageExtensions } from './plugin-archives.mjs'
+import { stageExtensions } from './stage-extensions.mjs'
 await stageExtensions(resolve('artifacts/dev-extensions'), resolve('src-tauri/target/release/kude-host.exe'))
 const child = spawn(resolve('src-tauri/target/release/kude.exe'), process.argv.slice(2), {
   stdio: 'inherit',

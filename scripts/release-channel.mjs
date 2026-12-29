@@ -1,4 +1,3 @@
-import { pluginArchives } from './plugin-archives.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
@@ -20,7 +19,7 @@ const archives = [
   'site.zip',
   'win-x64-setup.exe',
   'win-x64-lite-setup.exe',
-].map((x) => base + x).concat(pluginArchives)
+].map((x) => base + x)
 export const zip = archives[0]
 export const editions = [
   { file: zip, feed: 'latest.json' },

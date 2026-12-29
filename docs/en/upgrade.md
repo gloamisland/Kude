@@ -33,7 +33,7 @@ Save drafts and finish active operations before handoff. Installation directorie
 
 Installed builds with online updates enabled check GitHub Releases shortly after launch and every six hours. To check manually, choose **应用设置 → 版本与更新 → 检查更新**. Kude verifies the package signature and version before offering **重启更新**. Failed downloads or verification leave the current installation in place. Updates bypass the team relay.
 
-Install once if upgrading from 0.76.2 or earlier. Installed previews check after five seconds and every six hours. In 应用设置 → 版本与更新 you can also check immediately or switch to newer stable releases only.
+Installed previews check after five seconds and every six hours. In 应用设置 → 版本与更新 you can also check immediately or switch to newer stable releases only.
 
 Kude downloads the ZIP for your edition and verifies its signature and version. Choose 重启更新 to verify again, install in place and restart, or 暂不更新 to defer. Portable copies still require manual updates.
 

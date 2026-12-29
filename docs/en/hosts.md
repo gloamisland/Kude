@@ -26,7 +26,7 @@ Use [session discovery](current.md) for an existing conversation. For a terminal
 
 Reload the plugin in the host and check its version in **Agent plugins**. Choose **Update extension** when offered and reload again. Managed copies live in `agent-extensions` under the Kude data directory. The project switch controls the driver. To uninstall the extension, use the host’s plugin manager.
 
-If the host command is unavailable, choose **Open extension folder**. On older builds, extract the matching `plugin-*.zip` from Releases and follow `INSTALL.md`, or copy the corresponding folder under `resources/extensions` to a stable location. The native Codex and Claude Code extensions bundled with Windows run without Node.js on PATH. Their Windows x64 release ZIPs use the same native executable. Portable script builds from source require Node.js 22.12 or newer. Review [Claude Code permissions](claude-live.md) before enabling automatic project reads, questions and replies.
+If the host command is unavailable, choose **Open extension folder**. You can also copy the corresponding folder under `resources/extensions` to a stable location. The native Codex and Claude Code extensions bundled with Windows run without Node.js on PATH. Portable script builds from source require Node.js 22.12 or newer. Review [Claude Code permissions](claude-live.md) before enabling automatic project reads, questions and replies.
 
 ## DeepSeek Harness desktop extension
 

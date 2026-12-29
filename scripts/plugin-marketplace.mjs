@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { stageExtensions } from './plugin-archives.mjs'
+import { stageExtensions } from './stage-extensions.mjs'
 
 const read = async (file) => JSON.parse(await readFile(file, 'utf8'))
 export async function marketplace(output) {

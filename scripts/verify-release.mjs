@@ -1,4 +1,3 @@
-import { pluginArchives } from './plugin-archives.mjs'
 // Run from a trusted checkout. --try also verifies the packaged source using only npm's cache.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -307,6 +306,7 @@ async function verifyDirectory(folder, files, unpacked, kind) {
   assert.equal(found.length, files.size)
   if (kind.startsWith('win-x64')) {
     const extensions = join(folder, 'resources/extensions')
+    assert.deepEqual((await readdir(extensions)).sort(), ['claude', 'codex', 'deepseek-harness'])
     const codex = join(extensions, 'codex/plugins/kude')
     const manifest = JSON.parse(await readFile(join(codex, '.codex-plugin/plugin.json'), 'utf8'))
     assert.equal(manifest.interface.logo, './assets/icon.png')
@@ -317,10 +317,6 @@ async function verifyDirectory(folder, files, unpacked, kind) {
     assert.equal((await inbox(claude)).inbox.command,'${CLAUDE_PLUGIN_ROOT}/kude-host.exe')
     const hash=await digest(join(codex,'kude-host.exe'))
     assert.equal(hash,await digest(join(claude,'kude-host.exe')))
-    for(const host of ['claude','codex']){
-      const bytes=execFileSync(tar,['-xOf',join(release,base+'plugin-'+host+'.zip'),host+'/plugins/kude/kude-host.exe'],{windowsHide:true,maxBuffer:8*1024*1024})
-      assert.equal(createHash('sha256').update(bytes).digest('hex'),hash)
-    }
     const harness = join(extensions, 'deepseek-harness')
     assert.equal(JSON.parse(await readFile(join(harness, 'package.json'), 'utf8')).icon, './icon.svg')
     for (const [dir, icon, artwork] of [
@@ -377,8 +373,8 @@ async function verify(scratch) {
     assert.ok(match && !sums.has(match[2]), 'Invalid or duplicate checksum')
     sums.set(match[2], match[1].toLowerCase())
   }
-  assert.equal(sums.size, Object.keys(required).length + installers.length + pluginArchives.length)
-  for (const name of [...installers.map(suffix => base + suffix), ...pluginArchives]) {
+  assert.equal(sums.size, Object.keys(required).length + installers.length)
+  for (const name of installers.map(suffix => base + suffix)) {
     assert.equal(await digest(join(release, name)), sums.get(name), name)
   }
   for (const kind of Object.keys(required)) {

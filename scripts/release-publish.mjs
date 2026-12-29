@@ -1,4 +1,3 @@
-import { pluginArchives } from './plugin-archives.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -79,10 +78,9 @@ export function publish(run, dir, repo, sha, config) {
         '- 从 0.78.0 或更早版本升级，请运行新版安装程序并选择原安装目录。 / Upgrading from 0.78.0 or earlier requires a one-time manual install in the existing folder.',
         '- 自托管团队服务请下载 relay.zip。 / Download the relay ZIP for self-hosting.',
         'Windows 程序未签名，可能出现 SmartScreen 提示。请核对 SHA256SUMS。 / Windows binaries are unsigned. SmartScreen may warn. Check SHA256SUMS.',
+        ...(preview ? ['安装版自动检查并验证预览更新，确认后重启。便携版需手动更新。 / Installed previews check for signed updates automatically. Portable copies update manually.'] : []),
         '### Agent 插件 / Agent extensions',
-        '在 Kude 的「Agent 插件」中安装，或单独下载下方 ZIP 并按 INSTALL.md 操作。Codex 和 Claude Code 原生扩展适用于 Windows x64。 / Install from Agent plugins in Kude or follow INSTALL.md in the ZIP. Native Codex and Claude Code extensions target Windows x64.',
-        pluginArchives.map((file, i) => '[' + ['Codex', 'Claude Code', 'DeepSeek Harness'][i] + '](https://github.com/' + repo + '/releases/download/' + tag + '/' + file + ')').join(' · '),
-        ...(preview ? ['从 0.76.2 或更早版本升级时，请先安装一次。新版安装后自动检查并验证预览更新，确认后重启。便携版仍需手动更新。 / Install once if upgrading from 0.76.2 or earlier. Installed previews check for signed updates automatically. Portable copies update manually.'] : []),
+        '打开 Kude → Agent 插件，选择 Codex、Claude Code 或 DeepSeek Harness，点击「安装扩展」或「更新扩展」。 / Open Agent plugins in Kude, select your app, then choose Install extension or Update extension.',
       ].join('\n\n'),
       ...(preview ? ['--prerelease'] : []),
       ...assets.map((name) => join(dir, name)),

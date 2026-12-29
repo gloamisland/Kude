@@ -6,7 +6,7 @@
 
 The Windows desktop gateway now runs in Rust. Both the standard and Lite installers work without Node.js. To upgrade an older installation, run the new installer in the original directory to keep your projects and sessions.
 
-Install Codex, Claude Code and DeepSeek Harness extensions from Kude or download individual ZIPs from the release page. Third-party JavaScript drivers and the self-hosted relay still use Node.js.
+Install or update Codex, Claude Code and DeepSeek Harness extensions under **Agent plugins** in Kude. Third-party JavaScript drivers and the self-hosted relay still use Node.js.
 
 ## 0.78.0
 
