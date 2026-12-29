@@ -131,8 +131,18 @@ impl Service {
                             }
                             "registeredHost" => crate::registry::dispatch(p),
                             "discoverHost" => crate::agent::discover(p),
-                            "initializeStore" => crate::store::initialize(&handler.paths.home),
+                            "initializeStore" => crate::store::initialize(&handler.paths.home)
+                                .and_then(|_| {
+                                    crate::store::restore(
+                                        &handler.paths.home,
+                                        &handler.paths.legacy,
+                                    )
+                                }),
+                            "restoreProjects" => {
+                                crate::store::restore(&handler.paths.home, &handler.paths.legacy)
+                            }
                             "createLocal" => crate::store::create(&handler.paths.home, p),
+                            "prepareOutbox" => crate::outbox::prepare(&handler.paths.home, p),
                             "readMessages" => crate::messages::read(&handler.paths.home, p),
                             "seal" => value().and_then(vault::seal).map(Value::String),
                             "open" => value()
@@ -460,15 +470,76 @@ mod tests {
                 &a,
                 &ta,
                 "send",
-                json!({"projectId":id,"kind":"ask","spaceId":space,"to":target,"body":"检查 📨"}),
+                json!({"projectId":id,"kind":"ask","spaceId":space,"to":target,"body":"检查 📨","fileName":"notes.md","fileText":"文档 📝"}),
             )
             .await;
             until(&b, &tb, id, |s| {
+                s["messages"].as_array().unwrap().iter().any(|m| {
+                    m["id"] == sent["id"]
+                        && m["body"] == "检查 📨"
+                        && m["attachment"]["name"] == "notes.md"
+                })
+            })
+            .await;
+            until(&a, &ta, id, |s| {
                 s["messages"]
                     .as_array()
                     .unwrap()
                     .iter()
-                    .any(|m| m["id"] == sent["id"] && m["body"] == "检查 📨")
+                    .any(|m| m["id"] == sent["id"] && m["status"] == "delivered")
+            })
+            .await;
+            // A stopped device keeps its address. Reopening the same profile
+            // must restore the original credentials and drain the queued ask.
+            let prior = f.services.pop().unwrap();
+            let paths = prior.paths.clone();
+            tokio::task::spawn_blocking(move || prior.stop(false))
+                .await
+                .unwrap()
+                .unwrap();
+            until(&a, &ta, id, |s| {
+                s["agents"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["id"] == *target && m["gatewayOnline"] == false)
+            })
+            .await;
+            let queued = api(
+                &a,
+                &ta,
+                "send",
+                json!({"projectId":id,"kind":"ask","spaceId":space,"to":target,"body":"offline"}),
+            )
+            .await;
+            let (next, ready) = tokio::task::spawn_blocking(move || Service::launch(paths, None))
+                .await
+                .unwrap()
+                .unwrap();
+            f.services.push(next);
+            let b = format!("{}/api", ready["origin"].as_str().unwrap());
+            let tb = ready["url"]
+                .as_str()
+                .unwrap()
+                .split_once("#session=")
+                .unwrap()
+                .1
+                .to_owned();
+            let after = until(&b, &tb, id, |s| {
+                s["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["id"] == queued["id"])
+            })
+            .await;
+            assert_eq!(after["relay"]["memberId"], bs["relay"]["memberId"]);
+            until(&a, &ta, id, |s| {
+                s["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["id"] == queued["id"] && m["status"] == "delivered")
             })
             .await;
             api(

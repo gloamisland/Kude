@@ -15,6 +15,77 @@ pub fn initialize(home: &Path) -> Result<Value, String> {
         .map_err(|_| "无法初始化项目数据库，请检查数据目录权限与磁盘空间".into())
 }
 
+// A migrated installation can retain both the old sealed envelope and a
+// Windows copy. Never pass the legacy envelope to the Windows decoder.
+pub fn windows_copy(value: &Value) -> Option<&str> {
+    value["dpapi"]
+        .as_str()
+        .or_else(|| value["sealed"].as_str())
+        .filter(|v| v.starts_with("dpapi:"))
+}
+
+// Startup is a single private request regardless of the number of sessions.
+// The worker still needs the original envelopes for subsequent project saves.
+pub fn restore(home: &Path, legacy: &Path) -> Result<Value, String> {
+    const INVALID: &str = "无法读取本机项目数据";
+    let db = open(home).map_err(|_| INVALID)?;
+    let mut projects = Vec::new();
+    let mut protected = Vec::new();
+    for sql in [
+        "SELECT credential FROM pending_hosts",
+        "SELECT credential FROM pending_enrollments",
+    ] {
+        let mut stmt = db.prepare(sql).map_err(|_| INVALID)?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(|_| INVALID)?;
+        for row in rows {
+            let value: Value =
+                serde_json::from_str(&row.map_err(|_| INVALID)?).map_err(|_| INVALID)?;
+            if windows_copy(&value).is_none() {
+                return Ok(json!({"needsMigration":true}));
+            }
+        }
+    }
+    let mut stmt = db
+        .prepare("SELECT data FROM projects ORDER BY rowid")
+        .map_err(|_| INVALID)?;
+    let rows = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|_| INVALID)?;
+    for row in rows {
+        let mut p: Value = serde_json::from_str(&row.map_err(|_| INVALID)?).map_err(|_| INVALID)?;
+        let mut unlock = |slot: &mut Value| -> Result<bool, String> {
+            if slot.is_null() || slot == "" {
+                return Ok(true);
+            }
+            let Some(sealed) = windows_copy(slot) else {
+                return Ok(false);
+            };
+            let Ok(plain) = crate::vault::open(sealed, legacy) else {
+                return Err("CREDENTIAL_UNAVAILABLE".into());
+            };
+            let old = std::mem::replace(slot, Value::String(plain));
+            protected.push(json!([slot, old]));
+            Ok(true)
+        };
+        if let Some(token) = p.pointer_mut("/credentials/token") {
+            if !unlock(token)? {
+                return Ok(json!({"needsMigration":true}));
+            }
+        }
+        for agent in p["agents"].as_array_mut().ok_or(INVALID)? {
+            if let Some(key) = agent.get_mut("key") {
+                if !unlock(key)? {
+                    return Ok(json!({"needsMigration":true}));
+                }
+            }
+        }
+        projects.push(p);
+    }
+    Ok(json!({"projects":projects,"protected":protected}))
+}
+
 fn id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
@@ -83,5 +154,42 @@ fn durable_registration_is_idempotent() {
             .unwrap(),
         1
     );
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn restore_mixed_credentials() {
+    let home = std::env::temp_dir().join(id());
+    std::fs::create_dir(&home).unwrap();
+    initialize(&home).unwrap();
+    let a = crate::vault::seal("member").unwrap();
+    let b = crate::vault::seal("agent").unwrap();
+    let old = json!({"sealed":"b2xk","dpapi":a});
+    let p = json!({"id":"one","credentials":{"token":old},"agents":[{"key":{"sealed":b}},{"id":"other"}]});
+    let db = open(&home).unwrap();
+    db.execute("INSERT INTO projects VALUES ('one',?)", [p.to_string()])
+        .unwrap();
+    let state = restore(&home, &home).unwrap();
+    assert_eq!(state["projects"][0]["credentials"]["token"], "member");
+    assert_eq!(state["projects"][0]["agents"][0]["key"], "agent");
+    assert_eq!(state["protected"][0][1], old);
+    db.execute(
+        "INSERT INTO pending_hosts VALUES ('one','url',?)",
+        [json!("plaintext").to_string()],
+    )
+    .unwrap();
+    assert_eq!(
+        restore(&home, &home).unwrap(),
+        json!({"needsMigration":true})
+    );
+    db.execute("DELETE FROM pending_hosts", []).unwrap();
+    db.execute(
+        "UPDATE projects SET data=json_set(data,'$.credentials.token.dpapi','dpapi:ZmFrZQ==')",
+        [],
+    )
+    .unwrap();
+    assert_eq!(restore(&home, &home).unwrap_err(), "CREDENTIAL_UNAVAILABLE");
+    drop(db);
     std::fs::remove_dir_all(home).unwrap();
 }

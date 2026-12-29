@@ -121,8 +121,9 @@ export class Project {
     this.router = new Router(
       db,
       p,
-      () => this.link,
+      () => this.closed ? null : this.link,
       () => this.roster(),
+      this.changes.notify,
     )
     p.peers = p.peers.map((peer) => ({ ...peer, online: false, gatewayOnline: false }))
     if (p.credentials && p.connectionReplaced) {
@@ -368,7 +369,7 @@ export class Project {
       git: credentials?.git || null,
       invite: this.invite,
       members: this.members,
-      error: this.relayError,
+      error: this.relayError || this.router.outboxError,
     }
     return {
       revision: this.changeCount.get().n,

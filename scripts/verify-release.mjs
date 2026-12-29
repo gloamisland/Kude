@@ -31,6 +31,8 @@ const required = {
     'resources/app/gateway/tauri-service.mjs',
     'resources/app/gateway/schema.sql',
     'resources/app/gateway/message-rows.sql',
+    'resources/app/gateway/pending.sql',
+    'resources/app/gateway/receipts.sql',
     'resources/app/gateway/legacy-vault.mjs',
     'resources/app/gateway/legacy-vault.cjs',
     'resources/app/gateway/legacy-handoff.mjs',

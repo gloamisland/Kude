@@ -326,14 +326,23 @@ export async function openGateway({
     return { id: instance.project.id, ...(instance.project.demoSetup && { demoSetupPending: true }) }
   }
   try {
-    if (worker) await desktopStore('initializeStore')
+    let restored = worker && await desktopStore('initializeStore')
     db = new Store(dir, vault, worker)
     if (worker) {
+      db.useDesktopOutbox((params) => desktopStore('prepareOutbox', params))
       db.readMessages = (params) => desktopStore('readMessages', params)
       db.enrollment = (params) => desktopStore('enrollment', params)
+      if (restored.needsMigration) {
+        await vault.migrate(db)
+        restored = await desktopStore('restoreProjects')
+      }
+      if (restored.needsMigration) throw Error('无法恢复旧版项目凭据')
+      db.protectedValues = new Map(restored.protected)
+      for (const p of restored.projects) attach(p)
+    } else {
+      if (vault?.migrate) await vault.migrate(db)
+      for (const p of await db.projects()) attach(p)
     }
-    if (vault?.migrate) await vault.migrate(db)
-    for (const p of await db.projects()) attach(p)
     syncDrivers()
     if (!profiles.size && demo) await prepareDemo()
   } catch (error) {

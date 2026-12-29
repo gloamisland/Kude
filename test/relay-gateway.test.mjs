@@ -8,6 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { WebSocket } from 'ws'
 import { DatabaseSync } from 'node:sqlite'
 import { openGateway } from '../gateway/index.mjs'
+import { Router } from '../gateway/routing.mjs'
 import { Store } from '../gateway/db.mjs'
 import { createRelay } from '../relay/server.mjs'
 import {
@@ -1334,4 +1335,45 @@ test('三人同名会话经真实中继并行问答，第三人不可见私信�
   await until(async()=> (await alice.call('delivery_status',{id:q3.id})).status==='delivered','receipt')
   assert.equal((await inbox(returned)).filter(m=>m.id===q3.id).length,1)
   assert.deepEqual((await inbox(bob)).map(m=>m.id),[q1.id])
+})
+
+test('desktop outbox · pending reads respect cancellation, member changes and unrelated writes', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'kude-outbox-'))
+  const db = new Store(dir)
+  let active = true
+  t.after(() => {
+    active = false
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const sent = []
+  const c = { directoryReady: true, send: (packet) => !!sent.push(packet.message.id) }
+  const sender = { local: true, id: 'sender', spaceIds: ['s'] }
+  const peer = { id: 'target', gatewayOnline: true, spaceIds: ['s'], memberId: 'member' }
+  const second = { ...peer, id: 'other' }
+  const router = new Router(db, { id: 'p' }, () => active && c, () => [sender, peer, second])
+  const messages = ['cancel', 'send', 'reassign'].map((id) => {
+    const data = { id, from: sender.id, spaceId: 's' }
+    db.put('p', data)
+    db.deliver('p', id, peer.id, 'queued')
+    return { data: JSON.stringify(data), packet: { to: peer.id }, attempts: 0, delay: 2000 }
+  })
+  let release
+  db.useDesktopOutbox(() => new Promise(resolve => { release = resolve }))
+  router.flush()
+  db.db.prepare("UPDATE deliveries SET state='cancelled' WHERE id='cancel'").run()
+  db.put('another-project', { id: 'send' })
+  release({ messages: [...messages.slice(0, 2), { ...messages[1], packet: { to: second.id } }], receipts: [] })
+  await Promise.resolve()
+  assert.deepEqual(sent, ['send', 'send'])
+  router.flush()
+  peer.memberId = 'replacement'
+  release({ messages: messages.slice(2), receipts: [] })
+  await Promise.resolve()
+  assert.deepEqual(sent, ['send', 'send'])
+  router.flush()
+  c.directoryReady = false
+  release({ messages: messages.slice(2), receipts: [] })
+  await Promise.resolve()
+  assert.deepEqual(sent, ['send', 'send'])
 })

@@ -3,6 +3,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
+const pendingSQL = readFileSync(new URL('./pending.sql', import.meta.url), 'utf8')
+const receiptsSQL = readFileSync(new URL('./receipts.sql', import.meta.url), 'utf8')
 const messageRows = readFileSync(new URL('./message-rows.sql', import.meta.url), 'utf8')
 export function deliveryStatus(s) {
   if (s.queued) return 'queued'
@@ -123,6 +125,38 @@ export class Store {
       // Closing a connection rolls back any open schema transaction.
       db.close()
       throw error
+    }
+  }
+
+  // Desktop queue writes use this one connection. While Rust reads a WAL
+  // snapshot, invalidate only affected envelopes, not other busy projects.
+  // These temporary triggers never alter the shared on-disk schema.
+  useDesktopOutbox(prepare) {
+    const watching = new Map()
+    this.db.function('outbox_changed', (project, id) => {
+      for (const dirty of watching.get(project) || []) dirty.add(id)
+      return null
+    })
+    for (const table of ['messages', 'message_files', 'audiences', 'deliveries', 'delivery_meta', 'receipt_queue']) {
+      for (const action of ['INSERT', 'UPDATE', 'DELETE']) {
+        const row = action === 'DELETE' ? 'OLD' : 'NEW'
+        this.db.exec(`CREATE TEMP TRIGGER watch_${table}_${action} AFTER ${action} ON main.${table}
+          BEGIN SELECT outbox_changed(${row}.project, ${row}.id); END`)
+      }
+    }
+    this.prepareOutbox = prepare
+    this.watchOutbox = (project) => {
+      const dirty = new Set()
+      const active = watching.get(project) || new Set()
+      active.add(dirty)
+      watching.set(project, active)
+      return {
+        dirty,
+        close() {
+          if (!active.delete(dirty)) return
+          if (!active.size) watching.delete(project)
+        },
+      }
     }
   }
 
@@ -459,37 +493,7 @@ export class Store {
     // Order private answers (including a human taking over) together. In a
     // public thread different speakers and different recipients are independent.
     return this.db
-      .prepare(
-        `
-      WITH routes AS MATERIALIZED (
-        SELECT json_extract(r.value,'$[0]') AS endpoint,
-               json_extract(r.value,'$[1]') AS space,
-               json_extract(r.value,'$[2]') AS member
-        FROM json_each(?) r
-      )
-      SELECT d.id,d.target,m.data,coalesce(t.attempts,0) AS attempts
-      FROM deliveries d JOIN messages m USING(project,id)
-      LEFT JOIN delivery_meta t USING(project,id,target)
-      LEFT JOIN deliveries parent ON parent.project=d.project AND parent.target=d.target
-        AND parent.id=json_extract(m.data,'$.parentId')
-      JOIN routes peer ON d.target=peer.endpoint AND peer.space=json_extract(m.data,'$.spaceId')
-        AND peer.member IS NOT NULL
-      JOIN routes sender ON sender.endpoint=json_extract(m.data,'$.from') AND sender.space=peer.space
-        AND sender.member IS NULL
-      WHERE d.project=? AND d.state='queued'
-        AND (parent.state IS NULL OR parent.state IN ('delivered','read'))
-        AND (json_extract(m.data,'$.parentId') IS NULL OR (m.rowid,d.target) IN (
-          SELECT min(reply.rowid), q.target
-          FROM deliveries q INDEXED BY by_state JOIN messages reply USING(project,id)
-          WHERE q.project=? AND q.state='queued' AND json_extract(reply.data,'$.parentId') IS NOT NULL
-          GROUP BY q.target, json_extract(reply.data,'$.parentId'),
-            CASE WHEN json_extract(reply.data,'$.to')='*' THEN json_extract(reply.data,'$.from') END
-        ))
-        AND (json_extract(t.binding,'$.memberId') IS NULL OR peer.member=json_extract(t.binding,'$.memberId'))
-        AND (coalesce(t.nextAttemptAt,0)<=? OR t.nextAttemptAt>?)
-      ORDER BY CASE WHEN t.nextAttemptAt=-1 THEN 0 ELSE 1 END,
-        coalesce(nullif(t.lastAttemptAt,0),t.updatedAt,0),d.rowid LIMIT ?`,
-      )
+      .prepare(pendingSQL)
       .all(JSON.stringify(routes), pid, pid, now, now + 125000, limit)
   }
   attempted(pid, id, target, attempts, now, due) {
@@ -554,16 +558,7 @@ export class Store {
   }
   receipts(pid, routes, now, limit) {
     return this.db
-      .prepare(
-        `WITH routes AS MATERIALIZED (
-        SELECT json_extract(r.value,'$[0]') AS endpoint,json_extract(r.value,'$[1]') AS channel
-        FROM json_each(?) r)
-      SELECT q.*, json_extract(m.data,'$.acceptedBy') AS acceptedBy FROM receipt_queue q
-      JOIN messages m ON m.project=q.project AND m.id=q.id
-      JOIN routes recipient ON q.target=recipient.endpoint AND q.space=recipient.channel
-      JOIN routes sender ON q.source=sender.endpoint AND q.space=sender.channel
-      WHERE q.project=? AND (nextAt<=? OR nextAt>?) ORDER BY nextAt,q.rowid LIMIT ?`,
-      )
+      .prepare(receiptsSQL)
       .all(JSON.stringify(routes), pid, now, now + 125000, limit)
   }
   receiptAttempt(pid, id, from, attempts, next) {

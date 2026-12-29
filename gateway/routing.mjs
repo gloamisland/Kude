@@ -79,7 +79,8 @@ export function canAccept(m, human, addresses) {
 }
 
 export class Router {
-  constructor(store, project, relay, roster) {
+  constructor(store, project, relay, roster, onOutboxChange = () => {}) {
+    this.onOutboxChange = onOutboxChange
     this.db = store
     this.p = project
     this.relay = relay
@@ -584,18 +585,17 @@ export class Router {
       this.online = ready
     }
     if (!db.due(p.id, now)) return
-    const routes = []
-    const receiptOnly = []
-    let hasRemote = false
-    for (const a of this.roster()) {
-      if (a.sample || (!a.local && !a.gatewayOnline)) continue
-      if (!a.local) hasRemote = true
-      // A paused session cannot send or read. Its gateway can still accept a
-      // delivery and acknowledge durable storage, exactly as for local mail.
-      const allowed = a.local && a.paused ? receiptOnly : routes
-      for (const space of a.spaceIds) allowed.push([a.id, space, a.local ? null : a.memberId])
+    if (this.preparing) {
+      this.flushAgain = true
+      return
     }
-    if (!hasRemote) return
+    const plan = this.routePlan()
+    if (!plan) return
+    if (db.prepareOutbox) {
+      this.prepareBatch(c, plan, now)
+      return
+    }
+    const { routes, receiptOnly } = plan
     // Both queues have bounded work per pass; a receiver never waits for the
     // sender to become idle before it can acknowledge durable storage.
     for (const r of db.receipts(p.id, routes.concat(receiptOnly), now, 16)) {
@@ -632,6 +632,78 @@ export class Router {
       )
         break
       db.attempted(p.id, message.id, r.target, r.attempts + 1, now, now + retryDelay(r.attempts))
+    }
+  }
+  routePlan() {
+    const routes = []
+    const receiptOnly = []
+    let hasRemote = false
+    for (const a of this.roster()) {
+      if (a.sample || (!a.local && !a.gatewayOnline)) continue
+      if (!a.local) hasRemote = true
+      // A paused session cannot send or read. Its gateway can still accept a
+      // delivery and acknowledge durable storage, exactly as for local mail.
+      const allowed = a.local && a.paused ? receiptOnly : routes
+      for (const space of a.spaceIds) allowed.push([a.id, space, a.local ? null : a.memberId])
+    }
+    return hasRemote ? { routes, receiptOnly } : null
+  }
+  async prepareBatch(c, plan, now) {
+    const { db, p } = this
+    this.preparing = true
+    const watch = db.watchOutbox(p.id)
+    try {
+      let changed = false
+      const batch = await db.prepareOutbox({ project: p.id, now, ...plan })
+      if (c !== this.relay() || !c.directoryReady || c.status === 'unauthorized') return
+      // Never send an async snapshot after cancellation, a changed binding or
+      // a pause. No await is allowed between this check and the last send.
+      if (JSON.stringify(plan) !== JSON.stringify(this.routePlan())) {
+        this.flushAgain = true
+        return
+      }
+      // Stop watching before recording attempts. Multiple recipients can
+      // share one post ID and all of them belong to this same snapshot.
+      watch.close()
+      const sentAt = Date.now()
+      for (const { packet, attempts, delay } of batch.receipts) {
+        if (watch.dirty.has(packet.id)) {
+          this.flushAgain = true
+          continue
+        }
+        if (!c.send(packet)) break
+        changed = true
+        if (delay) db.receiptAttempt(p.id, packet.id, packet.from, attempts + 1, sentAt + delay)
+        else db.confirmReceipt(p.id, packet.id, packet.from, packet.to, packet.spaceId, packet.read)
+      }
+      for (const { packet, data, fileText, attempts, delay } of batch.messages) {
+        packet.message = JSON.parse(data)
+        if (watch.dirty.has(packet.message.id) || watch.dirty.has(packet.message.parentId)) {
+          this.flushAgain = true
+          continue
+        }
+        if (fileText !== undefined) packet.message.fileText = fileText
+        if (!c.send(packet)) break
+        changed = true
+        db.attempted(p.id, packet.message.id, packet.to, attempts + 1, sentAt, sentAt + delay)
+      }
+      changed ||= !!this.outboxError
+      this.outboxError = undefined
+      if (changed) this.onOutboxChange()
+    } catch {
+      if (c === this.relay() && !this.outboxError) {
+        this.outboxError = '待发送消息处理失败，将自动重试'
+        this.onOutboxChange()
+      }
+      this.flushAgain = false
+    } finally {
+      watch.close()
+      this.preparing = false
+      if (this.flushAgain) {
+        this.flushAgain = false
+        // Coalesce overlapping sends and back off under continuous writes.
+        setTimeout(() => this.flush(), 40).unref()
+      }
     }
   }
   receive(packet) {
