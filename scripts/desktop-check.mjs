@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 
 const { version } = JSON.parse(await readFile('package.json', 'utf8'))
+await promisify(execFile)(process.execPath, ['scripts/driver-check.mjs', process.argv[2] || 'release'], {windowsHide:true, timeout:15000})
 for (const edition of ['win-x64', 'win-x64-lite']) {
   const binary = resolve(process.argv[2] || 'release', 'Kude-' + version + '-' + edition, 'Kude.exe')
   const home = await mkdtemp(join(tmpdir(), 'kude-desktop-'))
@@ -22,7 +23,7 @@ for (const edition of ['win-x64', 'win-x64-lite']) {
   }
   // The full edition must work on a new Windows account. Do not let the
   // builder's Node installation hide missing desktop resources.
-  if (edition === 'win-x64') {
+  {
     for (const key of Object.keys(env)) if (/^path$/i.test(key)) delete env[key]
     const system = process.env.SystemRoot
     env.PATH = [system, join(system, 'System32'), join(system, 'System32', 'Wbem')].join(';')

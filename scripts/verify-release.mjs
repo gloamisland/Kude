@@ -22,27 +22,9 @@ const required = {
     'Kude.exe',
     'LICENSE',
     'KudeSetup.exe',
-    'resources/app/relay/resources.mjs',
-    'resources/runtime/NODE-LICENSE.txt',
     'UI-LICENSES.txt',
     'RUST-NOTICES.txt',
-    'resources/runtime/node.exe',
-    'resources/app/desktop/launcher.mjs',
-    'resources/app/desktop/handoff.mjs',
-    'resources/app/gateway/tauri-service.mjs',
-    'resources/app/gateway/schema.sql',
-    'resources/app/gateway/message-rows.sql',
-    'resources/app/gateway/operator.sql',
-    'resources/app/gateway/pending.sql',
-    'resources/app/gateway/receipts.sql',
-    'resources/app/gateway/legacy-vault.mjs',
-    'resources/app/gateway/legacy-vault.cjs',
-    'resources/app/gateway/legacy-handoff.mjs',
     'resources/app/dist/index.html',
-    'resources/app/gateway/bridge.mjs',
-    'resources/app/gateway/pi.js',
-    'resources/app/gateway/plugins.mjs',
-    'resources/app/sdk/index.mjs',
     'resources/extensions/codex/.agents/plugins/marketplace.json',
     'resources/extensions/codex/plugins/kude/.codex-plugin/plugin.json',
     'resources/extensions/codex/plugins/kude/.mcp.json',
@@ -65,26 +47,6 @@ const required = {
     'resources/extensions/deepseek-harness/package.json',
     'resources/extensions/deepseek-harness/sdk/host.mjs',
     'resources/extensions/deepseek-harness/sdk/client.mjs',
-    'resources/app/plugins/catalog.mjs',
-    'resources/app/plugins/kude/codex/plugin.json',
-    'resources/app/plugins/kude/codex/desktop.json',
-    'resources/app/plugins/kude/codex/driver.mjs',
-    'resources/app/plugins/kude/claude/plugin.json',
-    'resources/app/plugins/kude/claude/desktop.json',
-    'resources/app/plugins/kude/claude/driver.mjs',
-    'resources/app/plugins/kude/deepseek-harness/plugin.json',
-    'resources/app/sdk/host.mjs',
-    'resources/app/sdk/client.mjs',
-    'resources/app/sdk/template/driver.mjs',
-    'resources/app/gateway/driver-sdk.mjs',
-    'resources/app/gateway/plugin-runtime.mjs',
-    'resources/app/gateway/plugin-worker.mjs',
-    'resources/app/gateway/attachment.mjs',
-    'resources/app/gateway/citation.mjs',
-    'resources/app/gateway/discovery.mjs',
-    'resources/app/gateway/pairing.mjs',
-    'resources/app/gateway/claude-live.mjs',
-    'resources/app/gateway/codex-live.mjs',
     'README.en.md',
     'help/guide/en-current.html',
     'help/guide/current.html',
@@ -94,15 +56,7 @@ const required = {
     'help/guide/quickstart.html',
     'help/guide/lan.html',
     'help/guide/troubleshooting.html',
-    'resources/app/gateway/index.mjs',
-    'resources/app/gateway/overview.mjs',
-    'resources/app/gateway/notices.mjs',
-    'resources/app/gateway/notice-bridge.mjs',
     'help/guide/live.html',
-    'resources/app/knowledge/index.mjs',
-    'resources/app/knowledge/query.mjs',
-    'resources/app/node_modules/ws/index.js',
-    'resources/app/relay/client.mjs',
     'resources/app/package.json',
   ],
   relay: [
@@ -249,8 +203,8 @@ const required = {
   ],
 }
 required['win-x64-lite'] = [
-  ...required['win-x64'].filter((f) => !f.startsWith('resources/runtime/')),
-  'resources/runtime/system-node',
+  ...required['win-x64'],
+  'resources/app/lite-edition',
 ]
 const installers = ['win-x64-setup.exe', 'win-x64-lite-setup.exe']
 async function digest(file) {
@@ -276,16 +230,8 @@ function safeName(name, kind) {
   }
   if (kind === 'source' || kind === 'site')
     assert.doesNotMatch(name, /^(node_modules|release|artifacts|dist)(\/|$)/i)
-  if (kind.startsWith('win-x64') && (name === 'resources/app/plugins' || name.startsWith('resources/app/plugins/'))) {
-    // The required file list also defines the only allowed driver files and parent folders.
-    assert.ok(required[kind].some((file) => file === name || file.startsWith(name + '/')), 'Unexpected plugin path: ' + name)
-    return
-  }
   if (kind.startsWith('win-x64') && name.startsWith('resources/app/'))
-    assert.match(
-      name,
-      /^resources\/app\/(?:sdk(?:\/(?:host|client|index)\.mjs|\/template(?:\/driver\.mjs)?)?$|(desktop|dist|gateway|knowledge|relay|node_modules|package\.json)(\/|$))/,
-    )
+    assert.match(name, /^resources\/app\/(?:dist(?:\/.*)?|package\.json|lite-edition)$/)
   if (name.includes('node_modules/')) assert.match(name, /^(resources\/app\/)?node_modules\/ws(\/|$)/)
 }
 function entries(archive, kind) {
@@ -308,6 +254,7 @@ function entries(archive, kind) {
     assert.ok(name.startsWith(prefix), 'Wrong archive root: ' + path)
     const rel = name.slice(prefix.length)
     safeName(rel, kind)
+    if (kind.startsWith('win-x64')) assert.doesNotMatch(rel, /(^|\/)(node\.exe|system-node|tauri-service\.mjs|node_modules)(\/|$)/i)
     const key = rel.normalize('NFC').toLowerCase()
     assert.ok(!seen.has(key), 'Duplicate entry: ' + rel)
     seen.add(key)
@@ -319,9 +266,8 @@ function entries(archive, kind) {
       'start-lan.cmd',
       'resources/app/relay/server.mjs',
       'resources/app/relay/directory.mjs',
-      ...(kind.endsWith('-lite')
-        ? ['resources/runtime/node.exe', 'resources/runtime/node-license.txt']
-        : ['resources/runtime/system-node']),
+      'resources/runtime/node.exe', 'resources/runtime/node-license.txt', 'resources/runtime/system-node',
+      'resources/app/gateway/tauri-service.mjs',
       'electron.exe',
       'electron_wer.dll',
       'resources/app/desktop/main.mjs',

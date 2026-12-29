@@ -135,33 +135,6 @@ public sealed class Setup {
         return false;
     }
 
-    static string LocalNodeIssue() {
-        int highest=0;
-        bool found=false;
-        foreach(var item in (Environment.GetEnvironmentVariable("PATH")??"").Split(';')){
-            var dir=item.Trim('"');
-            if(!Regex.IsMatch(dir,@"^[a-zA-Z]:[\\/]"))continue;
-            try {
-                var node=Path.Combine(dir,"node.exe");
-                if(!File.Exists(node))continue;
-                found=true;
-                highest=Math.Max(highest,FileVersionInfo.GetVersionInfo(node).FileMajorPart);
-                if(highest>=24)return null;
-            } catch(IOException) {} catch(UnauthorizedAccessException) {} catch(ArgumentException) {}
-        }
-        var reason=highest>0
-            ? T("检测到 Node.js "+highest+"。","Found Node.js "+highest+". ")
-            : found ? T("无法确认 Node.js 版本。","Could not verify the Node.js version. ")
-                    : T("未在 PATH 中找到 Node.js。","Node.js was not found on PATH. ");
-        return reason+T("精简版需要 Node.js 24 或更高版本。可直接使用完整版，或配置好 PATH 后重新打开安装程序。",
-            "Lite needs Node.js 24 or later. Use the full installer or reopen Setup after updating PATH.");
-    }
-
-    static void CheckLocalNode() {
-        string issue=LocalNodeIssue();
-        if(issue!=null)throw new IOException(issue);
-    }
-
     static Dictionary<string,string> Inventory() {
         using(var reader=new StreamReader(App.GetManifestResourceStream("files.json")))
             return Json.Deserialize<Dictionary<string,string>>(reader.ReadToEnd());
@@ -215,8 +188,7 @@ public sealed class Setup {
         bool exists=Directory.Exists(target);
         string staging=exists?target:Path.Combine(root,".install-"+Guid.NewGuid().ToString("N"));
         var files=Inventory();
-        bool lite=files.ContainsKey(@"resources\runtime\system-node");
-        if(lite)CheckLocalNode();
+        bool lite=files.ContainsKey(@"resources\app\lite-edition");
         using(var payload=App.GetManifestResourceStream("payload.zip"))
         using(var archive=payload==null?null:new ZipArchive(payload,ZipArchiveMode.Read)){
             var prefix="Kude-"+VersionText+"-win-x64"+(lite?"-lite":"")+"/";
@@ -375,8 +347,7 @@ public sealed class Setup {
         }
     }
 
-    // Keep the small maintenance entry outside version folders. It can uninstall
-    // Lite even after Node has been removed and preserves the profile for reinstall.
+    // Keep maintenance outside version folders and preserve the profile on uninstall.
     string Maintenance { get { return Path.Combine(Path.GetDirectoryName(preference),"KudeMaintenance.exe"); } }
     void Register() {
         using(var key=Registry.CurrentUser.CreateSubKey(Registration)) {
@@ -583,7 +554,7 @@ public sealed class Setup {
         bool existing=File.Exists(Path.Combine(previous,"installed.json"));
         window.Title=existing?T("更新 Kude","Update Kude"):T("安装 Kude","Install Kude");
         ((TextBlock)window.FindName("Heading")).Text=window.Title;
-        ((TextBlock)window.FindName("Version")).Text="v"+VersionText+(Inventory().ContainsKey(@"resources\runtime\system-node")?T(" · 精简版"," · Lite"):"");
+        ((TextBlock)window.FindName("Version")).Text="v"+VersionText+(Inventory().ContainsKey(@"resources\app\lite-edition")?T(" · 精简版"," · Lite"):"");
         ((Label)window.FindName("Caption")).Content=T("安装位置","Install location");
         ((TextBlock)window.FindName("Hint")).Text=existingData||external
             ? T("本机数据继续保存在 ","Local data stays in ")+data
@@ -622,32 +593,6 @@ public sealed class Setup {
                 action=T("修复并打开","Repair and open");
                 confirm.Content=action;
                 window.Title=((TextBlock)window.FindName("Heading")).Text=T("修复 Kude","Repair Kude");
-            }
-        }
-        if(Inventory().ContainsKey(@"resources\runtime\system-node")){
-            string issue=LocalNodeIssue();
-            if(issue!=null){
-                var notice=(TextBlock)window.FindName("RuntimeNotice");
-                notice.Text=issue;
-                notice.Visibility=Visibility.Visible;
-                confirm.Content=T("获取完整版","Get full installer");
-                confirm.Click+=delegate {
-#if KUDE_PREVIEW
-                    string url="https://github.com/gloamisland/Kude/releases/download/preview-v"+VersionText+"/Kude-"+VersionText+"-win-x64-setup.exe";
-#elif KUDE_STABLE
-                    string url="https://github.com/gloamisland/Kude/releases/download/v"+VersionText+"/Kude-"+VersionText+"-win-x64-setup.exe";
-#else
-                    string url="https://github.com/gloamisland/Kude/releases";
-#endif
-                    try { Process.Start(new ProcessStartInfo(url){UseShellExecute=true}); }
-                    catch(System.ComponentModel.Win32Exception) {
-                        problem.Text=url;problem.Visibility=Visibility.Visible;
-                    }
-                };
-                field.IsReadOnly=true;
-                browse.Visibility=Visibility.Collapsed;
-                locate.Visibility=Visibility.Collapsed;
-                return window;
             }
         }
         field.TextChanged+=delegate { problem.Visibility=Visibility.Collapsed; };

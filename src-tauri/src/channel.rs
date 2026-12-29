@@ -350,15 +350,11 @@ fn unpack_verified(
             "KudeSetup.exe",
             "Kude.exe",
             "resources/app/dist/index.html",
-            if lite {
-                "resources/runtime/system-node"
-            } else {
-                "resources/runtime/node.exe"
-            },
-            "resources/app/gateway/tauri-service.mjs",
+            "resources/app/package.json",
         ]
         .iter()
         .all(|file| source.join(file).is_file())
+        || crate::runtime::is_lite(&source) != lite
         || window::read(&source.join("resources/app/package.json"))["version"] != expected
     {
         return Err(INSTALL.into());

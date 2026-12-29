@@ -1,5 +1,5 @@
 use crate::{
-    service, window,
+    window,
     window::{dispatch, read, write},
     Desktop, Paths, VERSION,
 };
@@ -74,15 +74,7 @@ pub fn acquire(paths: &Paths) -> Result<Option<Update>, String> {
     let owner = dir.join("desktop-owner.json");
     let old = read(&owner);
     if old["protocol"] == 1 && old["version"] == "0.65.0" && alive(&old["pid"]) {
-        let result = service::command(paths, "legacy-handoff.mjs")
-            .arg(VERSION)
-            .status()
-            .map_err(|_| "无法联系旧版客户端")?;
-        match result.code() {
-            Some(0) => {}
-            Some(2) => return Ok(None),
-            _ => return Err("无法自动切换，请保留旧版安装文件并在旧版退出后再启动。".into()),
-        }
+        return Err("请退出正在运行的旧版 Kude 后重试。".into());
     }
     let lock = match claim(dir) {
         Ok(v) => v,
@@ -360,16 +352,11 @@ fn registered(root: &Path) -> Result<Option<(String, std::path::PathBuf)>, &'sta
         "",
         "resources",
         "resources/app",
-        "resources/runtime",
-        "resources/app/gateway",
         "resources/app/dist",
     ];
-    let lite = crate::runtime::is_lite(&dir);
     let files = [
         "Kude.exe",
         "resources/app/package.json",
-        if lite { "resources/runtime/system-node" } else { "resources/runtime/node.exe" },
-        "resources/app/gateway/tauri-service.mjs",
         "resources/app/dist/index.html",
     ];
     for (part, is_file) in directories
@@ -386,9 +373,6 @@ fn registered(root: &Path) -> Result<Option<(String, std::path::PathBuf)>, &'sta
         if metadata.file_attributes() & 0x400 != 0 || metadata.is_file() != is_file {
             return Err(invalid);
         }
-    }
-    if lite && crate::runtime::system_node().is_err() {
-        return Err("精简版需要本机 Node.js 24 或更高版本。");
     }
     if read(&dir.join("resources/app/package.json"))["version"] != selected {
         return Err(invalid);
@@ -463,8 +447,6 @@ fn installed_release_requires_matching_complete_newer_build() {
     assert!(registered(&base).is_err());
     for file in [
         "Kude.exe",
-        "resources/runtime/node.exe",
-        "resources/app/gateway/tauri-service.mjs",
         "resources/app/dist/index.html",
     ] {
         let path = dir.join(file);

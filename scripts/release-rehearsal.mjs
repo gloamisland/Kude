@@ -73,6 +73,7 @@ try {
 } finally {
   rmSync(sandbox, { recursive: true, force: true, maxRetries: 3 })
 }
+run('scripts/desktop-check.mjs')
 npm('smoke')
 npm('smoke:handoff')
 console.log(

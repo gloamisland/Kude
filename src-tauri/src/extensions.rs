@@ -576,7 +576,6 @@ mod tests {
         let paths = Paths {
             root,
             home: home.clone(),
-            node: PathBuf::new(),
             app: PathBuf::new(),
             legacy: PathBuf::new(),
         };

@@ -126,19 +126,13 @@ class SetupTests {
         Check(!Directory.Exists(root)&&!Directory.Exists(alias),"Cancel wrote application data");
         Check(((TextBlock)New("new").CreateWindow().FindName("Hint")).Text.Contains("data"),"Missing data location hint");
         var path=Environment.GetEnvironmentVariable("PATH");
-        var badge=((TextBlock)New("new").CreateWindow().FindName("Version")).Text;
-        if(badge.Contains("Lite")||badge.Contains("精简")){
-            try {
-                Environment.SetEnvironmentVariable("PATH",null);
-                var missing=New("new").CreateWindow();
-                Check(((TextBlock)missing.FindName("RuntimeNotice")).Text.Contains("PATH"),"Missing PATH guidance");
-                Check(((TextBox)missing.FindName("Destination")).IsReadOnly,"Runtime failure offered path edit");
-                Check(System.Text.RegularExpressions.Regex.IsMatch(((Button)missing.FindName("Confirm")).Content.ToString(),"完整版|full installer"),"Missing full edition option");
-                Reject(()=>New("new").Install(selected));
-                Check(!Directory.Exists(selected),"Missing runtime created installation");
-            } finally {Environment.SetEnvironmentVariable("PATH",path);}
-        }
-        Dialog(New("new"),root,selected);
+        try {
+            Environment.SetEnvironmentVariable("PATH",null);
+            var offline=New("new").CreateWindow();
+            Check(!((TextBox)offline.FindName("Destination")).IsReadOnly,"Install requires PATH");
+            Dialog(New("new"),root,selected);
+            Check(!File.Exists(Path.Combine(selected,version,"resources","runtime","node.exe")),"Bundled Node runtime");
+        } finally {Environment.SetEnvironmentVariable("PATH",path);}
         Dialog(New("new"),selected,null);
         Check(File.Exists(Path.Combine(selected,version,"Kude.exe")),"Missing installed app");
         Check(File.Exists(Path.Combine(sandbox,"new","desktop","Kude.lnk")),"Missing desktop link");

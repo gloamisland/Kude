@@ -1,4 +1,4 @@
-import { activateDriver } from './driver-sdk.mjs'
+import { activateDriver, activateModule } from './driver-sdk.mjs'
 
 // One local process per installed driver. The driver is trusted, not sandboxed.
 // Only public session metadata crosses discovery. Revalidate before every delivery.
@@ -25,7 +25,7 @@ function metadata(entry) {
 }
 process.on('message', async ({ method, params, key, source, manifest }) => {
   if (method === 'init') {
-    driver = activateDriver(source, manifest)
+    driver = process.kudeModule ? activateModule(process.kudeModule, manifest) : activateDriver(source, manifest)
     driver.catch(() => {})
     return
   }

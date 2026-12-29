@@ -2,9 +2,6 @@ use crate::{native, vault, Paths};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
-    io::{BufRead, BufReader, Write},
-    os::windows::process::CommandExt,
-    process::{Child, ChildStdin, Command, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc, Arc, Mutex,
@@ -18,30 +15,15 @@ pub const IN_USE: &str = "另一个 Kude 实例或网关正在使用这个目录
 pub type Reply = Result<Value, String>;
 type Sender = mpsc::Sender<Reply>;
 pub struct Service {
-    child: Mutex<Child>,
+    engine: Mutex<Option<thread::JoinHandle<()>>>,
     listener: Mutex<Option<(tokio::task::JoinHandle<()>, crate::gateway::Profile)>>,
     requests: Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Reply>>>,
-    writer: Mutex<ChildStdin>,
+    writer: mpsc::Sender<Value>,
     pending: Mutex<HashMap<u64, Sender>>,
     serial: AtomicU64,
     revisions: tokio::sync::watch::Sender<u64>,
     pub stopping: AtomicBool,
     pub paths: Paths,
-}
-pub fn command(paths: &Paths, file: &str) -> Command {
-    let mut cmd = Command::new(&paths.node);
-    cmd.current_dir(&paths.app)
-        .arg(paths.app.join("gateway").join(file))
-        .env("TANDEM_HOME", &paths.home)
-        .env("TANDEM_LEGACY_PROFILE", &paths.legacy)
-        .env_remove("NODE_OPTIONS")
-        .env_remove("NODE_PATH")
-        .env_remove("NODE_USE_ENV_PROXY")
-        .env_remove("TANDEM_NODE")
-        .env_remove("ELECTRON_RUN_AS_NODE")
-        .env_remove("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
-        .creation_flags(0x08000000);
-    cmd
 }
 impl Service {
     pub fn start(paths: Paths, handle: AppHandle) -> Result<(Arc<Self>, Value), String> {
@@ -49,26 +31,30 @@ impl Service {
     }
     fn launch(paths: Paths, handle: Option<AppHandle>) -> Result<(Arc<Self>, Value), String> {
         let gateway = crate::gateway::Gateway::bind(&paths.home)?;
-        let mut child = command(&paths, "tauri-service.mjs")
-            .arg("--private-worker")
-            .arg(gateway.port().to_string())
-            .arg(gateway.instance.to_string())
-            .env(
-                "KUDE_MCP_BINARY",
-                std::env::current_exe().map_err(|e| e.to_string())?,
-            )
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| "无法启动本地网关，请完整解压客户端。")?;
-        let input = child.stdin.take().unwrap();
-        let output = child.stdout.take().unwrap();
+        let (writer, requests) = mpsc::channel();
+        let (events, output) = mpsc::channel();
+        let engine_paths = paths.clone();
+        let port = gateway.port();
+        let instance = gateway.instance.to_string();
+        let engine = thread::Builder::new()
+            .name("kude-gateway".into())
+            .stack_size(12 * 1024 * 1024)
+            .spawn(move || {
+                if let Err(error) =
+                    crate::engine::run(engine_paths, port, instance, requests, events.clone())
+                {
+                    if cfg!(test) {
+                        eprintln!("gateway startup: {error}")
+                    }
+                    let _ = events.send(json!({"event":"error","message":"无法启动本地网关。"}));
+                }
+            })
+            .map_err(|_| "无法启动本地网关")?;
         let svc = Arc::new(Self {
-            child: Mutex::new(child),
+            engine: Mutex::new(Some(engine)),
             requests: Mutex::new(HashMap::new()),
             listener: Mutex::new(None),
-            writer: Mutex::new(input),
+            writer,
             pending: Mutex::new(HashMap::new()),
             serial: AtomicU64::new(1),
             revisions: tokio::sync::watch::channel(0).0,
@@ -78,13 +64,15 @@ impl Service {
         let reader = svc.clone();
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
+            let mut drivers = crate::driver_process::Pool::default();
             let mut sockets = crate::relay_socket::Sockets::default();
             let mut started = false;
-            for line in BufReader::new(output).lines().map_while(Result::ok) {
-                let Ok(mut message) = serde_json::from_str::<Value>(&line) else {
-                    continue;
-                };
+            for mut message in output {
                 match message["event"].as_str() {
+                    Some("driver") => {
+                        drivers.handle(&reader.writer, &message);
+                        continue;
+                    }
                     Some("relaySocket") => {
                         sockets.handle(&reader, &message);
                         continue;
@@ -121,6 +109,9 @@ impl Service {
                         let p = &message["params"];
                         let value = || p["value"].as_str().ok_or("无效的凭据请求".to_string());
                         let reply = match message["method"].as_str().unwrap_or_default() {
+                            "command" | "pipe" | "loadedThread" => {
+                                crate::engine::io_task(message["method"].as_str().unwrap(), p)
+                            }
                             "enrollment" => crate::enrollment::prepare(
                                 &handler.paths.home,
                                 &handler.paths.legacy,
@@ -248,11 +239,8 @@ impl Service {
         rx.await.map_err(|_| "本机网关已关闭".to_string())?
     }
     pub(crate) fn send(&self, data: &Value) -> Result<(), String> {
-        let mut bytes = serde_json::to_vec(data).map_err(|_| "消息格式错误")?;
-        bytes.push(b'\n');
-        let mut out = self.writer.lock().unwrap();
-        out.write_all(&bytes)
-            .and_then(|_| out.flush())
+        self.writer
+            .send(data.clone())
             .map_err(|_| "本地网关不可用".into())
     }
     pub fn call(&self, method: &str, params: Value) -> Reply {
@@ -279,34 +267,35 @@ impl Service {
         };
         if !error.is_empty()
             && self
-                .child
+                .engine
                 .lock()
                 .unwrap()
-                .try_wait()
-                .ok()
-                .flatten()
-                .is_none()
+                .as_ref()
+                .is_some_and(|t| !t.is_finished())
         {
             self.stopping.store(false, Ordering::SeqCst);
             return Err(error);
         }
-        let _ = self.child.lock().unwrap().wait();
+        self.abort_startup();
         self.release_gateway();
         Ok(())
     }
     fn abort_startup(&self) {
         self.stopping.store(true, Ordering::SeqCst);
-        if let Ok(mut child) = self.child.lock() {
-            let _ = child.kill();
-            let _ = child.wait();
+        let _ = self.writer.send(Value::Null);
+        if let Some(t) = self.engine.lock().unwrap().take() {
+            let _ = t.join();
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
+    use std::{
+        io::{BufRead, BufReader},
+        process::{Child, Command, Stdio},
+    };
     async fn post(url: &str, token: &str, body: Value) -> (u16, Value) {
         let response = reqwest::Client::builder()
             .no_proxy()
@@ -370,7 +359,7 @@ mod tests {
         BufReader::new(f.relay.stdout.take().unwrap())
             .read_line(&mut line)
             .unwrap();
-        let (addr, node): (String, String) = serde_json::from_str(&line).unwrap();
+        let (addr, _node): (String, String) = serde_json::from_str(&line).unwrap();
         let mut launch = |sub: &str| {
             let home = f.dir.join(sub);
             std::fs::create_dir(&home).unwrap();
@@ -379,7 +368,6 @@ mod tests {
                 root: app.clone(),
                 home: home.clone(),
                 legacy: home,
-                node: node.clone().into(),
             };
             let (svc, ready) = Service::launch(paths, None).unwrap();
             f.services.push(svc);
@@ -588,20 +576,11 @@ mod tests {
             .to_owned();
         let home = std::env::temp_dir().join(format!("kude-native-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&home).unwrap();
-        let node = String::from_utf8(
-            Command::new("node")
-                .args(["-p", "process.execPath"])
-                .output()
-                .unwrap()
-                .stdout,
-        )
-        .unwrap();
         let paths = Paths {
             app: app.clone(),
             root: app,
             home: home.clone(),
             legacy: home.clone(),
-            node: node.trim().into(),
         };
         let endpoint = home.join("endpoint.json");
         std::fs::write(&endpoint, b"{}").unwrap();

@@ -17,6 +17,8 @@ mod inbound;
 mod native;
 mod runtime;
 mod service;
+mod engine;
+mod driver_process;
 mod store;
 mod tray;
 mod update;
@@ -39,7 +41,6 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 struct Paths {
     root: PathBuf,
     home: PathBuf,
-    node: PathBuf,
     app: PathBuf,
     legacy: PathBuf,
 }
@@ -104,7 +105,6 @@ impl Paths {
         };
         std::fs::create_dir_all(&home).map_err(|_| "无法打开项目数据目录")?;
         let mut app = root.join("resources/app");
-        let mut node = root.join("resources/runtime/node.exe");
         if !app.is_dir()
             && env::var_os("WORKSPACE_DEV").is_some()
             && root.ends_with("src-tauri/target/release")
@@ -118,22 +118,14 @@ impl Paths {
                 .unwrap()
                 .to_path_buf();
             app = root.clone();
-            node = env::var_os("WORKSPACE_DEV_NODE")
-                .ok_or("请使用 npm run desktop")?
-                .into();
-        } else if runtime::is_lite(&root) {
-            node = runtime::system_node()?;
         }
-        if !node.is_file()
-            || !app.join("gateway/tauri-service.mjs").is_file()
-            || !app.join("dist/index.html").is_file()
+        if !app.join("dist/index.html").is_file()
         {
             return Err("缺少 Kude 文件，请完整解压并保留 resources 目录。".into());
         }
         Ok(Self {
             root,
             home,
-            node,
             app,
             legacy,
         })
@@ -489,6 +481,9 @@ fn smoke() -> bool {
 fn main() {
     let mut args = env::args_os().skip(1);
     let mode = args.next();
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--driver-stdio")) {
+        std::process::exit(crate::driver_process::run())
+    }
     if mode.as_deref() == Some(std::ffi::OsStr::new("--session")) {
         let Some(file) = args.next() else { std::process::exit(2) };
         let Ok(words) = args.map(|s| s.into_string()).collect::<Result<Vec<_>, _>>() else { std::process::exit(2) };

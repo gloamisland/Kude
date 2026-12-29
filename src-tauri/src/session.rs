@@ -2,7 +2,7 @@
 //! Only the host environment supplies the native session identity.
 use super::*;
 #[path = "session_live.rs"]
-mod live;
+pub(crate) mod live;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

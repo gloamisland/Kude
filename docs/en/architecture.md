@@ -8,7 +8,7 @@ For incoming team messages, Rust checks current membership, original recipients,
 
 When a session checks its inbox or opens an attachment, Rust verifies space access and delivery to that session in one SQLite snapshot. Only the originating session can query its delivery status or wait for a reply. Follow-ups from the sender, cancelled replies and messages in other spaces do not count as answers. Fetching a message and marking it read are separate events.
 
-The Node.js worker rechecks membership and space access before dispatch and skips messages changed or cancelled during the read. Rust records send attempts and schedules retries for frames accepted by the connection. A late write cannot override a cancellation, manual retry or newer receipt. The worker still handles local messaging, reconnect policy, session permissions and knowledge retrieval. It communicates over private pipes without a separate HTTP listener. The model still runs through the user’s chosen host.
+The desktop gateway runs within the Rust process. Rust owns SQLite connections, local requests, relay connections, credentials, file access and Git subprocesses. The executable embeds QuickJS to run the remaining JavaScript collaboration rules, SQL queries, permission checks and reconnect policies. The desktop starts without Node.js. The separately deployed relay and standalone web gateway still use Node.js.
 
 A plugin advertises capabilities such as discovery, notifications and opening a session. Session binding ties a host identity to a project participant. The MCP service or a supported helper forwards requests under that identity. The gateway checks the resource, actor and operation on each request.
 

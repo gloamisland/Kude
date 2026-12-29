@@ -55,7 +55,7 @@ fn loopback(address: &str) -> bool {
             .is_ok_and(|port| port != 0 && v == port.to_string())
     })
 }
-async fn loaded(address: &str, id: &str) -> Option<()> {
+pub(crate) async fn loaded(address: &str, id: &str) -> Option<()> {
     if !loopback(address) {
         return None;
     }

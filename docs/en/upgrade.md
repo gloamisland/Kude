@@ -1,5 +1,7 @@
 # Install or update Kude 0.78.0
 
+Windows desktop builds from current source no longer require Node.js. The following instructions apply to the published 0.78.0 installers.
+
 ## Windows x64 preview
 
 Run `Kude-0.78.0-win-x64-setup.exe` directly. The full edition includes Node.js. To use Node.js 24+ on PATH, choose `Kude-0.78.0-win-x64-lite-setup.exe` instead. Lite checks for SQLite support at launch. Keep a compatible Node.js installation on PATH. Each edition downloads its own updates. Both require WebView2. Install Git separately for project knowledge.
