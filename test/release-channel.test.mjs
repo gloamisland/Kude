@@ -66,6 +66,9 @@ test('publish rechecks the tag and never promotes a partial or changed draft', (
     'example/demo',
     Buffer.from('untrusted comment: test\nRW' + 'A'.repeat(54)).toString('base64'),
   )
+  for (const host of ['codex', 'claude', 'deepseek-harness']) {
+    assert.ok(assets.includes('Kude-' + version + '-plugin-' + host + '.zip'))
+  }
   const sums = []
   for (const file of assets.filter((x) => /\.(zip|exe)$/.test(x))) {
     writeFileSync(join(dir, file), file)

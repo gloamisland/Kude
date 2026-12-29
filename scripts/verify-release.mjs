@@ -1,3 +1,4 @@
+import { pluginArchives } from './plugin-archives.mjs'
 // Run from a trusted checkout. --try also verifies the packaged source using only npm's cache.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -417,9 +418,8 @@ async function verify(scratch) {
     assert.ok(match && !sums.has(match[2]), 'Invalid or duplicate checksum')
     sums.set(match[2], match[1].toLowerCase())
   }
-  assert.equal(sums.size, Object.keys(required).length + installers.length)
-  for (const suffix of installers) {
-    const name = base + suffix
+  assert.equal(sums.size, Object.keys(required).length + installers.length + pluginArchives.length)
+  for (const name of [...installers.map(suffix => base + suffix), ...pluginArchives]) {
     assert.equal(await digest(join(release, name)), sums.get(name), name)
   }
   for (const kind of Object.keys(required)) {

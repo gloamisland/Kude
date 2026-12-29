@@ -27,6 +27,8 @@
     "web": "npm run build && node gateway/serve.mjs",
     "gateway": "node gateway/serve.mjs",
     "relay": "node relay/server.mjs",
+    "package:marketplace": "node scripts/plugin-marketplace.mjs",
+    "package:plugins": "node scripts/plugin-archives.mjs",
     "package:relay": "node scripts/package-relay.mjs",
     "test": "node --test test/*.test.mjs",
     "smoke": "node scripts/smoke.mjs",

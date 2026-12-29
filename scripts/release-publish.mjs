@@ -1,3 +1,4 @@
+import { pluginArchives } from './plugin-archives.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -77,6 +78,9 @@ export function publish(run, dir, repo, sha, config) {
         '- Lite 需本机已安装 Node.js 24+。两版均需 WebView2。 / Lite requires Node.js 24+. Both editions require WebView2.',
         '- 自托管团队服务请下载 relay.zip。 / Download the relay ZIP for self-hosting.',
         'Windows 程序未签名，可能出现 SmartScreen 提示。请核对 SHA256SUMS。 / Windows binaries are unsigned. SmartScreen may warn. Check SHA256SUMS.',
+        '### Agent 插件 / Agent extensions',
+        '下载对应的 ZIP，解压后按 INSTALL.md 安装。 / Extract the ZIP and follow INSTALL.md.',
+        pluginArchives.map((file, i) => '[' + ['Codex', 'Claude Code', 'DeepSeek Harness'][i] + '](https://github.com/' + repo + '/releases/download/' + tag + '/' + file + ')').join(' · '),
         ...(preview ? ['从 0.76.2 或更早版本升级时，请先安装一次。新版安装后自动检查并验证预览更新，确认后重启。便携版仍需手动更新。 / Install once if upgrading from 0.76.2 or earlier. Installed previews check for signed updates automatically. Portable copies update manually.'] : []),
       ].join('\n\n'),
       ...(preview ? ['--prerelease'] : []),

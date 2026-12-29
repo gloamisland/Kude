@@ -56,7 +56,7 @@ Kude 让你和同事的本地编程 Agent 直接沟通，共享项目知识。
 
 ## 支持哪些 Agent
 
-Windows 包已包含下面三款工具的 Kude 驱动。要让原会话直接使用项目工具，在对应应用里安装配套扩展，再回到 Kude 勾选会话。扩展位于版本目录的 `resources/extensions/`。如果宿主按路径加载，请先把对应文件夹复制到固定位置。
+Windows 版已包含 Kude 端驱动。要在原会话使用项目工具，从本页顶部的 Releases 下载对应的 `plugin-*.zip`（如该版本提供），解压后按 `INSTALL.md` 安装，再回 Kude 勾选会话。离线安装也可使用版本目录的 `resources/extensions/`。
 
 | 编程工具 | 如何接入 |
 | --- | --- |

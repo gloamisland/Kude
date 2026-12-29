@@ -3,7 +3,7 @@
 ## Connect an existing session
 
 1. **Check the Kude driver.** The Windows package includes drivers for the three hosts below. A driver finds sessions and routes notices. Seeing it in Kude does not confirm that the host extension is active.
-2. **Install the matching host extension.** Look under `resources/extensions` in the current version folder. Copy the whole extension to a stable location if the host loads it in place. Update separately installed extensions in the host and reload them after upgrades.
+2. **Install the matching host extension.** Extract the matching `Kude-VERSION-plugin-FOLDER.zip` from GitHub Releases and follow `INSTALL.md`. If the release has no separate plugins, use the folder below under `resources/extensions` in your Kude installation. Copy the whole extension to a stable location if the host loads it in place. Update separately installed extensions in the host and reload them after upgrades.
 3. **Select the conversation in Kude.** Check its title and working directory in [session discovery](current.md). Send a direct question. Check 协作动态 for retrieval by the session, beyond delivery to the device.
 
 | Host | Folder | What to check |

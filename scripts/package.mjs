@@ -1,3 +1,4 @@
+import { buildPluginArchives, stageExtensions } from './plugin-archives.mjs'
 import { existsSync } from 'node:fs'
 import { cp, copyFile, readdir, mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { join, dirname, resolve } from 'node:path'
@@ -106,8 +107,7 @@ try {
       JSON.stringify({ name: 'kude', version, type: 'module', license: 'MIT' }) + '\n',
     )
     for (const file of ['dist', 'node_modules/ws']) await copy(file, join(app, file))
-    for (const [script,folder] of [['codex','codex'],['claude','claude'],['harness','deepseek-harness']])
-      execFileSync(process.execPath,['scripts/package-'+script+'.mjs',join(out,'resources','extensions',folder)],{windowsHide:true})
+    await stageExtensions(join(out, 'resources', 'extensions'))
     await buildSite(join(work, site))
     await copy(join(work, site), join(out, 'help'))
     await copyPublic('skills/project-collaboration/SKILL.md', out)
@@ -173,6 +173,7 @@ if (!process.argv.includes('--folder')) {
     for await (const chunk of createReadStream(target)) sum.update(chunk)
     hashes.push(sum.digest('hex') + '  ' + installer)
   }
+  hashes.push(...await buildPluginArchives(resolve('release')))
   const prior = existsSync('release/SHA256SUMS.txt')
     ? (await readFile('release/SHA256SUMS.txt', 'utf8'))
         .split(/\r?\n/)

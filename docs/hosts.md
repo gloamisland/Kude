@@ -3,7 +3,7 @@
 ## 连接已有会话
 
 1. **在 Kude 确认驱动。** 打开「Agent 插件」。Windows 包已带有下表三套驱动。驱动负责发现会话、向选中的会话投递通知。看到驱动只说明 Kude 认识这款应用。
-2. **在原应用启用扩展。** 打开当前版本目录的 `resources/extensions`，按下表选对应文件夹。如果应用持续从本地路径加载，请把整个扩展复制到固定位置后再安装。升级 Kude 后，单独安装的扩展仍需在原应用中更新并重载。
+2. **在原应用启用扩展。** 从 GitHub Releases 选择与桌面版本匹配的 `Kude-版本-plugin-扩展目录.zip`，完整解压并按 `INSTALL.md` 安装。没有单独下载项时，从当前版本的 `resources/extensions` 复制下表中的文件夹。如果应用持续从本地路径加载，请把整个扩展复制到固定位置后再安装。升级 Kude 后，单独安装的扩展仍需在原应用中更新并重载。
 3. **在 Kude 选会话。** 回到项目，[勾选本机工作会话](current.md)，核对名称和工作目录。用定向提问检查收信。在「协作动态」看到查收记录，才说明会话已取回内容。
 
 | 应用 | 扩展目录 | 怎么确认 |
@@ -76,7 +76,7 @@ Windows 桌面端在「Agent 插件 → 安装本机驱动」选择插件的 `pl
 
 ## DeepSeek Harness 桌面扩展
 
-从 Windows 版本目录复制 `resources/extensions/deepseek-harness` 到固定位置，记下这个副本的完整路径。源码用户可运行 `node scripts/package-harness.mjs` 生成扩展。在 Harness 的「插件 → 选择添加插件方式 → 安装第三方插件」中粘贴路径，安装并启用。
+解压独立插件包，或从 Windows 版本目录复制 `resources/extensions/deepseek-harness` 到固定位置，记下这个副本的完整路径。源码用户可运行 `node scripts/package-harness.mjs` 生成扩展。在 Harness 的「插件 → 选择添加插件方式 → 安装第三方插件」中粘贴路径，安装并启用。
 
 打开目标对话，回到 Kude 的「接入本机会话」，选择对应的 DeepSeek Harness 会话。扩展在本机登记活动会话标识和工作目录。接入后，提醒回到这条对话，会话通过 `kude_receive` 查收，通过 `kude_tools` 和 `kude_call` 访问项目工具。回复仍受宿主权限限制。
 
