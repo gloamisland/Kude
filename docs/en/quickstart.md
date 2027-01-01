@@ -13,7 +13,7 @@ Use a document you already have and ask your agent to look it up in a new conver
 1. [Install the Kude plugin](hosts.md) for your agent and reload it as prompted. Open a conversation in any working directory.
 2. Replace the project name and document title in this request with your own.
 
-> In Kude, look up “Document title” in “Project name”. Summarize it and cite the document path and version.
+   > In Kude, look up “Document title” in “Project name”. Summarize it and cite the document path and version.
 
 3. If Kude shows **资料请求** (Material requests), check the requesting tool and document, then choose **允许查阅一次** (Allow once). If the agent has stopped waiting, ask it to continue the lookup.
 

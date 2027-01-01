@@ -155,15 +155,47 @@ const photo = viewer.querySelector('img')
 const caption = viewer.querySelector('p')
 const credit = viewer.querySelector('small')
 const steps = [
-  [0,"从工作台打开项目资料库，查看团队共享的文档。","Open the project library from the workspace."],
-  [5.85,"Alex 的 Agent 查阅了 Sam 维护的《发布检查清单》。","Alex’s agent reads the release checklist maintained by Sam."],
-  [10.1,"清单里还没有升级验证步骤。Alex 在协作空间发起讨论。","The checklist doesn’t cover upgrades. Alex starts a discussion in the project space."],
-  [15.1,"Alex 的会话向 Sam 的会话询问升级后需要核对的数据。","Alex’s session asks Sam’s session what to check after an upgrade."],
-  [19,"答复回到提问的会话，Alex 可以在原对话中继续工作。","The answer returns to Alex’s original session."],
-  [22.9,"Alex 把结论分享给参与讨论的成员，Max 补充了验证结果。","Alex shares the answer with the group. Max confirms the result."],
-  [30,"Sam 把确认过的步骤补进原文，保存为新版本。","Sam adds the verified steps to the checklist and saves a new revision."],
-  [37.5,"打开历史版本，对比本次更新前后的内容。","Compare the current checklist with a previous revision."],
-  [45.4,"Jo 的会话查阅了新版清单，工作台里可以看到这次查阅记录。","Jo’s session reads the updated checklist. The activity appears in the workspace."],
+  [
+    0,
+    'Alex 在「电商平台项目」的资料库里查找团队已有的规则。',
+    'Alex opens the E-commerce Platform project to find the team’s existing rules.',
+  ],
+  [
+    6.17,
+    'Alex 的「订单结算」会话查阅了 Sam 维护的《优惠计算规则》。',
+    'Alex’s Checkout session reads the discount rules maintained by Sam.',
+  ],
+  [
+    10.76,
+    '文档里没有写明先后顺序。Alex 在「优惠叠加需求」空间里发起讨论。',
+    'The document leaves a question open. Alex raises it in the Discount Stacking space.',
+  ],
+  [
+    16.35,
+    'Alex 的会话向同一空间里 Sam 的「营销活动」会话核实细节。',
+    'Alex’s agent checks the details with Sam’s Promotions session in the same space.',
+  ],
+  [
+    20.21,
+    '答复回到提问的会话，Alex 可以在原对话里继续工作。',
+    'The answer goes back to Alex’s original session.',
+  ],
+  [
+    24.12,
+    'Alex 在讨论中分享结论，Max 补充了需要考虑的另一种情况。',
+    'Alex shares the answer with the group. Max points out another case to consider.',
+  ],
+  [
+    30.76,
+    'Sam 将确认过的结论写回原文，保存为新版本。',
+    'Sam updates the shared document and saves a new revision.',
+  ],
+  [39.77, '对比历史版本，查看这次讨论补充了哪些内容。', 'Compare revisions to see what the team added.'],
+  [
+    47.69,
+    'Jo 的「回归验证」会话已查阅新版文档，工作台里可以看到这次查阅记录。',
+    'Jo’s Regression Testing session reads the new version. The activity appears in the workspace.',
+  ],
 ]
 video.ontimeupdate = () => {
   const step = steps.findLast((s) => s[0] <= video.currentTime) || steps[0]
@@ -181,7 +213,7 @@ document.querySelector('.demo').onclick = (event) => {
   event.preventDefault()
   video.src = event.currentTarget.href
   video.ontimeupdate()
-  openViewer(label('从讨论到更新项目资料', 'From discussion to an updated project document'), true)
+  openViewer(label('协作演示 · 从需求讨论到项目文档', 'Demo · From discussion to shared documentation'), true)
   video.play().catch(() => {}) // Native controls remain available if autoplay is blocked.
 }
 for (const button of document.querySelectorAll('.zoom'))
