@@ -23,10 +23,6 @@ test('桌面桥只在已配置在线渠道时查询，失败后可重试，准�
     const installHost = (online) => {
       const real = window.setTimeout
       window.setTimeout = (callback, ms, ...args) => {
-        if (ms === 15000) {
-          window.cleanup = callback
-          return 0
-        }
         if (ms === 5000) {
           window.autoCheck = callback
           return 0
@@ -70,14 +66,8 @@ test('桌面桥只在已配置在线渠道时查询，失败后可重试，准�
       await page.evaluate(() => {
         document.documentElement.dataset.workspaceUpdateReady = 'busy'
       })
-      assert.equal(await page.evaluate(() => !!window.cleanup), false)
-      await page.evaluate(() => (document.documentElement.dataset.workspaceUpdateReady = 'ready'))
-      await page.waitForFunction(() => !!window.cleanup)
-      await page.evaluate(() => {
-        window.cleanup()
-        document.documentElement.dataset.workspaceUpdateReady = 'busy'
-      })
-      assert.equal(await page.evaluate(() => calls.filter(([a]) => a === 'prune-versions').length), 1)
+      await page.waitForFunction(() => typeof window.autoCheck === 'function')
+      assert.equal(await page.evaluate(() => calls.some(([a]) => a === 'prune-versions')), false)
       await page.evaluate(() => window.autoCheck())
       await page.locator('html[data-update-error="无法检查更新"]').waitFor()
       await page.getByText('检查更新').click()
