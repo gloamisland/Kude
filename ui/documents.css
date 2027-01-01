@@ -576,6 +576,23 @@
 .discussDoc > p {
   margin: 5px 0 10px;
 }
+.field.docManualCopy {
+  margin: 8px var(--dialog-inset) 4px;
+  font-size: 13px;
+}
+.field.docManualCopy textarea {
+  min-height: 64px;
+  line-height: 1.6;
+  resize: none;
+}
+@media (max-width: 510px) {
+  .docPeek ~ .footer {
+    flex-wrap: wrap;
+  }
+  .docPeek ~ .footer .grow {
+    display: none;
+  }
+}
 .docPeek {
   overflow-wrap: anywhere;
 }

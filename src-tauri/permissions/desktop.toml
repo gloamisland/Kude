@@ -6,4 +6,4 @@ commands.allow = ["desktop_action"]
 [[permission]]
 identifier = "reminder-ui"
 description = "Local notification panel controls"
-commands.allow = ["island_event", "island_review", "island_activity", "island_reply"]
+commands.allow = ["notch_event", "notch_review", "notch_activity", "notch_reply"]

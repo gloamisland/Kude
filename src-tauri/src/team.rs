@@ -87,6 +87,11 @@ struct Request {
 }
 enum Job {
     Library,
+    AgentLibrary {
+        reading: bool,
+        started: Instant,
+        visible: bool,
+    },
     Discussion {
         slot: String,
         lease: String,
@@ -247,8 +252,67 @@ pub fn status(c: &Core, pid: &str) -> Value {
     info
 }
 
+// Attach progress to the live relay request. Never expose the query or a
+// requested path before the gateway has actually returned that document.
+pub(crate) fn agent_library(c: &mut Core, d: &Value) -> Reply {
+    let result = action(c, "library", d).ok_or("资料库不可用")?;
+    let ticket = d["_request"].as_u64().unwrap_or_default();
+    if let Some(req) = c.team.requests.get_mut(&ticket) {
+        if matches!(req.job, Job::Library) {
+            req.job = Job::AgentLibrary {
+                reading: d["op"] == "read",
+                started: Instant::now(),
+                visible: false,
+            };
+        }
+    }
+    result
+}
+
+pub(crate) fn cancel_notch_read(c: &mut Core) {
+    let ticket = c.request_id;
+    if matches!(c.team.requests.get(&ticket).map(|r| &r.job), Some(Job::Library)) {
+        c.team.requests.remove(&ticket);
+    }
+}
+
+pub(crate) fn cancel_agent_library(c: &mut Core, ticket: u64) {
+    if let Some(Request {
+        job: Job::AgentLibrary { visible, .. },
+        ..
+    }) = c.team.requests.get(&ticket)
+    {
+        let redraw = *visible;
+        c.team.requests.remove(&ticket);
+        if redraw {
+            c.notify()
+        }
+    }
+}
+
+pub(crate) fn library_progress(c: &Core, pid: &str) -> Option<&'static str> {
+    let mut progress = None;
+    for req in c.team.requests.values().filter(|r| r.pid == pid) {
+        if let Job::AgentLibrary {
+            visible: true,
+            reading,
+            ..
+        } = req.job
+        {
+            if reading {
+                return Some("reading");
+            }
+            progress = Some("searching");
+        }
+    }
+    progress
+}
+
 pub fn tick(c: &mut Core) {
     materials::tick(c);
+    if reveal_library_work(&mut c.team, Instant::now()) {
+        c.notify()
+    }
     let ids: Vec<String> = c
         .projects
         .iter()
@@ -258,6 +322,62 @@ pub fn tick(c: &mut Core) {
     for pid in ids {
         socket::tick(c, &pid);
     }
+}
+
+fn reveal_library_work(team: &mut Team, now: Instant) -> bool {
+    let mut redraw = false;
+    for req in team.requests.values_mut() {
+        if let Job::AgentLibrary {
+            started, visible, ..
+        } = &mut req.job
+        {
+            if !*visible && now.saturating_duration_since(*started).as_millis() >= 400 {
+                *visible = true;
+                redraw = true;
+            }
+        }
+    }
+    redraw
+}
+
+#[test]
+fn only_slow_agent_requests_pulse_once() {
+    use std::time::Duration;
+    let mut team = Team::default();
+    let started = Instant::now();
+    for (id, job) in [
+        Job::Library,
+        Job::AgentLibrary {
+            reading: true,
+            started,
+            visible: false,
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        team.requests.insert(
+            id as u64,
+            Request {
+                pid: "p".into(),
+                job,
+                rx: mpsc::channel().1,
+            },
+        );
+    }
+    assert!(!reveal_library_work(
+        &mut team,
+        started + Duration::from_millis(399)
+    ));
+    assert!(reveal_library_work(
+        &mut team,
+        started + Duration::from_millis(400)
+    ));
+    assert!(!reveal_library_work(
+        &mut team,
+        started + Duration::from_secs(1)
+    ));
+    assert!(matches!(team.requests[&0].job, Job::Library));
 }
 
 pub fn event(c: &mut Core, frame: &Value) {
@@ -525,7 +645,10 @@ fn finish(c: &mut Core, ticket: u64, pid: &str, job: Job, result: Reply) -> Repl
                 .ok_or("原会话已断开")?;
             crate::sessions::discussion::assign(c, pid, &previous, &input)
         }
-        Job::Library => {
+        Job::Library | Job::AgentLibrary { .. } => {
+            if matches!(job, Job::AgentLibrary { visible: true, .. }) {
+                c.notify();
+            }
             if c.revoked(pid) {
                 return Err("当前项目不可访问".into());
             }

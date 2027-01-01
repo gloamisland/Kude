@@ -114,6 +114,17 @@ function useSessions(spaceId, active, restore = false) {
         const data = restore
           ? await request('discoverReconnect', {})
           : await request('discoverSessions', { spaceId })
+        // A known session without a live target still belongs in the reconnect list.
+        if (
+          !Array.isArray(data?.sessions) ||
+          data.sessions.some(
+            (row) =>
+              !row ||
+              (restore && !Array.isArray(row.spaces)) ||
+              (typeof row.key !== 'string' && !(restore && row.key == null)),
+          )
+        )
+          throw new Error('会话列表不完整。')
         if (!stopped) set({ data, loading: false })
       } catch (error) {
         if (!stopped) set((old) => ({ ...old, error: error.message, loading: false, manual: false }))
@@ -303,6 +314,8 @@ function LocalChoices({ result, selected, toggle, relink, filters, opened, dismi
     [data, plugins, relink],
   )
   const directories = useMemo(() => directoryLabels(data?.sessions || []), [data])
+  // Keep filters stable while typing. A selected host can disappear during a rescan.
+  const choices = hosts.filter((host) => !host || host === filter || rows.some((r) => hostOf(r) === host))
   const normalized = (s) => s.toLowerCase().replaceAll('\\', '/')
   const terms = normalized(query)
     .trim()
@@ -361,20 +374,22 @@ function LocalChoices({ result, selected, toggle, relink, filters, opened, dismi
       )}
       {!!rows.length && !relink && (
         <div className="sessionSearch">
-          <div className="agentModes" onKeyDown={stepButtons} role="group" aria-label="筛选客户端">
-            {hosts.map((host) => (
-              <button
-                type="button"
-                key={host || ''}
-                title={host || '全部'}
-                onClick={() => choose(host)}
-                aria-pressed={filter === host}
-              >
-                <span className="ell">{host || '全部'}</span>
-                <small>{!host ? matches.length : matches.filter((r) => hostOf(r) === host).length}</small>
-              </button>
-            ))}
-          </div>
+          {(choices.length > 2 || filter) && (
+            <div className="agentModes" onKeyDown={stepButtons} role="group" aria-label="筛选客户端">
+              {choices.map((host) => (
+                <button
+                  type="button"
+                  key={host || ''}
+                  title={host || '全部'}
+                  onClick={() => choose(host)}
+                  aria-pressed={filter === host}
+                >
+                  <span className="ell">{host || '全部'}</span>
+                  <small>{!host ? matches.length : matches.filter((r) => hostOf(r) === host).length}</small>
+                </button>
+              ))}
+            </div>
+          )}
           <div className="searchbox">
             <Search size={14} />
             <input

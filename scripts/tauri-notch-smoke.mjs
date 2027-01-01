@@ -17,7 +17,7 @@ const version = JSON.parse(await readFile('package.json', 'utf8')).version
 const executable = resolve(
   process.argv[2] || 'release/Kude-' + version + '-win-x64/Kude.exe',
 )
-const home = await mkdtemp(join(tmpdir(), 'workspace-tauri-island-'))
+const home = await mkdtemp(join(tmpdir(), 'workspace-tauri-notch-'))
 const reserve = createServer()
 reserve.listen(0, '127.0.0.1')
 await once(reserve, 'listening')
@@ -30,8 +30,8 @@ const args = [
   '--disable-background-timer-throttling',
 ]
 if (process.env.GITHUB_ACTIONS) args.push('--disable-gpu')
-if (['1', '1.25', '1.5', '2'].includes(process.env.ISLAND_TEST_SCALE))
-  args.push('--force-device-scale-factor=' + process.env.ISLAND_TEST_SCALE)
+if (['1', '1.25', '1.5', '2'].includes(process.env.NOTCH_TEST_SCALE))
+  args.push('--force-device-scale-factor=' + process.env.NOTCH_TEST_SCALE)
 let browser,
   child,
   stage = '启动'
@@ -50,7 +50,7 @@ const pages = () =>
     .contexts()
     .flatMap((ctx) => ctx.pages())
     .filter((p) => !p.isClosed())
-const openIslands = () => pages().filter((p) => new URL(p.url()).hostname === 'tauri.localhost')
+const openNotches = () => pages().filter((p) => new URL(p.url()).hostname === 'tauri.localhost')
 // Exercise the actual hidden Win32 button in the test process. The Rust
 // drawing test separately checks bitmap pixels without capturing the desktop.
 const activateNativeButton = async () => {
@@ -86,7 +86,7 @@ public static class CompactProbe {
         GetClassName(hwnd,cls,256);
         GetWindowText(hwnd,title,256);
         if(cls.ToString().Equals("Button",StringComparison.OrdinalIgnoreCase) &&
-           title.ToString().StartsWith("展开协作待办") && title.ToString().Contains("待处理 3")) button=hwnd;
+           title.ToString().StartsWith("展开悬浮窗") && title.ToString().Contains("待处理 3")) button=hwnd;
         return true;
       },IntPtr.Zero);
     }
@@ -121,14 +121,14 @@ public static class CompactProbe {
 const capture = async (page, name) => {
   await delay(350)
   await page.screenshot({
-    path: 'artifacts/tauri-island-' + name + '.png',
+    path: 'artifacts/tauri-notch-' + name + '.png',
     omitBackground: true,
     timeout: 4000,
   })
 }
 try {
   await mkdir('artifacts', { recursive: true })
-  await writeFile(join(home, 'island.json'), JSON.stringify({ enabled: true }))
+  await writeFile(join(home, 'notch.json'), JSON.stringify({ enabled: true }))
   child = spawn(executable, [], {
     windowsHide: true,
     cwd: dirname(executable),
@@ -184,7 +184,7 @@ try {
       document.documentElement.dataset.attention = String(values.reduce((a, b) => a + b, 0))
     }, values)
   const button = main.getByRole('button', { name: '悬浮窗', exact: true })
-  assert.equal(await main.locator('[data-desktop-action="locate-island"]').count(), 0)
+  assert.equal(await main.locator('[data-desktop-action="locate-notch"]').count(), 0)
   const setVisible = async (on) => {
     if ((await button.getAttribute('aria-pressed')) !== String(on)) await button.click()
     await until(async () => (await button.getAttribute('aria-pressed')) === String(on))
@@ -193,29 +193,29 @@ try {
   await until(async () => (await button.getAttribute('aria-pressed')) === 'true')
   await count([1, 0, 2, 0])
   await delay(180)
-  assert.equal(openIslands().length, 0)
-  const webviewOnly = process.env.ISLAND_TEST_WEBVIEW_ONLY === '1'
+  assert.equal(openNotches().length, 0)
+  const webviewOnly = process.env.NOTCH_TEST_WEBVIEW_ONLY === '1'
   if (webviewOnly) await button.press('ArrowDown')
   else await activateNativeButton()
-  const island = await until(() => openIslands()[0])
-  island.setDefaultTimeout(8000)
-  island.on('pageerror', (err) => errors.push(err.name))
-  await island.emulateMedia({ reducedMotion: 'no-preference' })
-  const shell = island.locator('main')
+  const notch = await until(() => openNotches()[0])
+  notch.setDefaultTimeout(8000)
+  notch.on('pageerror', (err) => errors.push(err.name))
+  await notch.emulateMedia({ reducedMotion: 'no-preference' })
+  const shell = notch.locator('main')
   await shell.waitFor()
   const leave = () => shell.dispatchEvent('mouseleave'),
     enter = async () => {
       // Move into the actual folded hit area. The last click may be far
       // outside it and a real pointer leave supersedes a synthetic hover.
-      const box = await island.locator('.compact').boundingBox()
-      await island.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      const box = await notch.locator('.compact').boundingBox()
+      await notch.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
       await shell.dispatchEvent('mouseenter')
     }
 
   const checkSize = async (height) => {
     // Activity and review cards fit their contents. The native clip must match
     // the actual rendered panel, including after a reply or a layout change.
-    await island.waitForFunction(
+    await notch.waitForFunction(
       (height) => {
         const root = document.querySelector('main')
         if (!root) return false
@@ -257,25 +257,25 @@ try {
   stage = '定位并收起'
   await button.press('ArrowDown')
   await checkSize('content')
-  await island.keyboard.press('Escape')
+  await notch.keyboard.press('Escape')
   await checkSize(30)
   stage = '数字和实际占用区域'
   let lastWidth = 0
   for (const n of [1, 10, 100, 1000]) {
     await count([n, 0, 0, 0])
-    const name = '展开协作待办，待决策 ' + (n === 1000 ? '999+' : n)
-    const strip = island.getByRole('button', { name, exact: true })
+    const name = '展开悬浮窗，待决策 ' + (n === 1000 ? '999+' : n)
+    const strip = notch.getByRole('button', { name, exact: true })
     await strip.waitFor()
     await checkSize(30)
     const box = await strip.boundingBox()
     assert.ok(box.width > lastWidth && Math.abs(box.x + box.width / 2 - 200) < 1)
     lastWidth = box.width
-    if (n === 1000) await capture(island, 'large-counter')
+    if (n === 1000) await capture(notch, 'large-counter')
   }
   await count([1, 0, 2, 0])
-  await island.getByRole('button', { name: '展开协作待办，待处理 3' }).waitFor()
-  await capture(island, 'closed')
-  console.log('PASS · Tauri island on, locate, compact and count')
+  await notch.getByRole('button', { name: '展开悬浮窗，待处理 3' }).waitFor()
+  await capture(notch, 'closed')
+  console.log('PASS · Tauri notch on, locate, compact and count')
   stage = '悬停展开'
   await enter()
   await leave()
@@ -283,24 +283,24 @@ try {
   await checkSize(30)
   await enter()
   await checkSize('content')
-  assert.deepEqual(await island.locator('section strong:visible').allTextContents(), ['1', '2'])
+  assert.deepEqual(await notch.locator('section strong:visible').allTextContents(), ['1', '2'])
   await count([1, 2, 3, 1])
   await checkSize(320)
-  assert.deepEqual(await island.locator('section strong:visible').allTextContents(), ['1', '2', '3', '1'])
-  await capture(island, 'full')
+  assert.deepEqual(await notch.locator('section strong:visible').allTextContents(), ['1', '2', '3', '1'])
+  await capture(notch, 'full')
   stage = '拖动定位、恢复默认位置'
-  const dragBox = await island.locator('header h1').boundingBox()
-  await island.mouse.move(dragBox.x + 8, dragBox.y + 12)
-  await island.mouse.down()
-  await island.mouse.move(dragBox.x + 58, dragBox.y + 52, { steps: 6 })
-  await island.mouse.up()
+  const dragBox = await notch.locator('header h1').boundingBox()
+  await notch.mouse.move(dragBox.x + 8, dragBox.y + 12)
+  await notch.mouse.down()
+  await notch.mouse.move(dragBox.x + 58, dragBox.y + 52, { steps: 6 })
+  await notch.mouse.up()
   const position = async () =>
-    JSON.parse(await readFile(join(home, 'island-position.json'), 'utf8').catch(() => 'null'))
+    JSON.parse(await readFile(join(home, 'notch-position.json'), 'utf8').catch(() => 'null'))
   await until(async () => (await position())?.y > 0)
-  await island.locator('main.floating').waitFor()
-  await capture(island, 'moved')
-  assert.equal(await island.locator('.reset, [aria-label="恢复默认位置"]').count(), 0)
-  assert.equal(await main.locator('[data-desktop-action="reset-island"]').count(), 0)
+  await notch.locator('main.floating').waitFor()
+  await capture(notch, 'moved')
+  assert.equal(await notch.locator('.reset, [aria-label="恢复默认位置"]').count(), 0)
+  assert.equal(await main.locator('[data-desktop-action="reset-notch"]').count(), 0)
   await main.getByRole('button', { name: '应用设置', exact: true }).click()
   const preferences = main.getByRole('dialog')
   await preferences.getByRole('button', { name: '恢复默认位置' }).click()
@@ -308,30 +308,30 @@ try {
   await main.keyboard.press('Escape')
   await button.press('ArrowDown')
   await until(async () => (await position()) === null)
-  await island.locator('main:not(.floating)').waitFor()
+  await notch.locator('main:not(.floating)').waitFor()
   console.log('PASS · drag header, persist anchor, round floating corners and reset')
   stage = '连续计数、变更方向和无障碍说明'
   await count([3, 2, 3, 1])
-  await island.waitForFunction(() => document.querySelector('output').textContent === '9')
+  await notch.waitForFunction(() => document.querySelector('output').textContent === '9')
   await count([1, 2, 3, 1])
-  await island.waitForFunction(() => document.querySelector('output').textContent === '7')
+  await notch.waitForFunction(() => document.querySelector('output').textContent === '7')
   assert.match(await shell.locator('.reader').textContent(), /需要你决策 1 项/)
   stage = '固定与取消固定'
-  await island.getByRole('button', { name: '固定展开' }).click()
+  await notch.getByRole('button', { name: '固定展开' }).click()
   await leave()
   await delay(640)
   await checkSize(320)
-  const pinned = island.getByRole('button', { name: '取消固定' })
+  const pinned = notch.getByRole('button', { name: '取消固定' })
   assert.equal(await pinned.getAttribute('aria-pressed'), 'true')
   await pinned.getByText('已固定').waitFor()
-  await capture(island, 'pinned')
-  await island.getByRole('button', { name: /等你回复/ }).click()
+  await capture(notch, 'pinned')
+  await notch.getByRole('button', { name: /等你回复/ }).click()
   await main.waitForFunction(() => window.__testCategories.includes(2))
   await leave()
   await delay(400)
   assert.equal(await pinned.getAttribute('aria-pressed'), 'true')
   await checkSize(320)
-  await island.getByRole('button', { name: '取消固定' }).click()
+  await notch.getByRole('button', { name: '取消固定' }).click()
   await leave()
   await delay(100)
   await enter()
@@ -362,7 +362,7 @@ try {
       }),
   )
   assert.ok(
-    widthAtReturn > (await island.locator('.compact').evaluate((el) => el.offsetWidth)) &&
+    widthAtReturn > (await notch.locator('.compact').evaluate((el) => el.offsetWidth)) &&
       widthAtReturn < 391,
   )
   await checkSize(320)
@@ -373,7 +373,7 @@ try {
   await enter()
   await checkSize(320)
   stage = '知识变更按钮'
-  await island.getByRole('button', { name: /知识变更/ }).click()
+  await notch.getByRole('button', { name: /知识变更/ }).click()
   stage = '知识变更主窗口回执'
   await main.waitForFunction(() => window.__testCategories.includes(3))
   stage = '分类跳转后收起'
@@ -381,12 +381,12 @@ try {
   stage = '从主窗口用键盘定位、方向键切换、Esc 收起'
   await button.press('ArrowDown')
   await checkSize(320)
-  await island.waitForFunction(() => document.activeElement === document.querySelector('section button'))
-  await island.keyboard.press('ArrowDown')
-  assert.match(await island.evaluate(() => document.activeElement.getAttribute('aria-label')), /待审阅/)
-  await island.keyboard.press('End')
+  await notch.waitForFunction(() => document.activeElement === document.querySelector('section button'))
+  await notch.keyboard.press('ArrowDown')
+  assert.match(await notch.evaluate(() => document.activeElement.getAttribute('aria-label')), /待审阅/)
+  await notch.keyboard.press('End')
   assert.equal(
-    await island.evaluate(
+    await notch.evaluate(
       () => document.activeElement === document.querySelector('footer button:last-child'),
     ),
     true,
@@ -403,20 +403,20 @@ try {
       { once: true },
     ),
   )
-  await island.keyboard.press('Escape')
+  await notch.keyboard.press('Escape')
   await checkSize(30)
-  assert.equal(await island.locator('.compact').getAttribute('aria-expanded'), 'false')
+  assert.equal(await notch.locator('.compact').getAttribute('aria-expanded'), 'false')
   console.log('PASS · keyboard invocation, traversal, escape and accessibility states')
   stage = '减少动效与空状态'
-  await island.emulateMedia({ reducedMotion: 'reduce' })
+  await notch.emulateMedia({ reducedMotion: 'reduce' })
   await count([0, 0, 0, 0])
   await enter()
   await checkSize('content')
-  await island.locator('main.instant.expanded').waitFor()
-  await island.getByText('当前项目还没有接入会话').waitFor()
-  assert.equal(await island.evaluate(() => document.getAnimations().length), 0)
-  await capture(island, 'empty')
-  await island.getByRole('button', { name: '接入会话' }).click()
+  await notch.locator('main.instant.expanded').waitFor()
+  await notch.getByText('当前项目还没有接入会话').waitFor()
+  assert.equal(await notch.evaluate(() => document.getAnimations().length), 0)
+  await capture(notch, 'empty')
+  await notch.getByRole('button', { name: '接入会话' }).click()
   await main.getByRole('dialog').waitFor()
   await main.keyboard.press('Escape')
   await main.getByRole('dialog').waitFor({ state: 'detached' })
@@ -460,16 +460,16 @@ try {
   await main.locator('html[data-reminder-activity="1"]').waitFor()
   await enter()
   await checkSize('content')
-  const feed = island.locator('.flow')
+  const feed = notch.locator('.flow')
   await feed.locator('[data-tone="waiting"] [data-symbol="waiting"]').waitFor()
-  await capture(island, 'waiting')
+  await capture(notch, 'waiting')
   assert.ok((await feed.innerText()).includes('成员接口'))
   assert.equal(await feed.getByText(filename).count(), 0)
   await peer.call('read_attachment', { spaceId, id: ask.id })
   await feed.getByText(filename).waitFor()
   await feed.locator('[data-symbol="attachment"]').waitFor()
   await checkSize('content')
-  await capture(island, 'attachment')
+  await capture(notch, 'attachment')
   assert.ok(!(await feed.innerText()).includes(privateText))
   await peer.call('reply_if_open', { id: ask.id, body: '原邀请已生效。' })
   await feed.locator('[data-tone="waiting"]').waitFor({ state: 'detached' })
@@ -490,25 +490,25 @@ try {
   await enter()
   const row = feed.locator('button[data-tone="attention"]').filter({ hasText:'等你决定' })
   await row.waitFor()
-  assert.equal(await island.getByText(question).count(), 0)
+  assert.equal(await notch.getByText(question).count(), 0)
   await checkSize('content')
-  await island.locator('section.inline.represented').waitFor({state:'attached'})
-  assert.equal(await island.locator('section.inline').isVisible(),false)
+  await notch.locator('section.inline.represented').waitFor({state:'attached'})
+  assert.equal(await notch.locator('section.inline').isVisible(),false)
   await feed.getByText(filename).waitFor()
   assert.equal(await row.evaluate((el) => getComputedStyle(el).opacity), '1')
-  await island.locator('header .project-name').filter({ hasText: '开发者平台' }).waitFor()
-  await capture(island, 'activity')
-  await island.getByRole('button', { name: '显示问答预览' }).click()
+  await notch.locator('header .project-name').filter({ hasText: '开发者平台' }).waitFor()
+  await capture(notch, 'activity')
+  await notch.getByRole('button', { name: '显示问答预览' }).click()
   await feed.locator('.question').filter({ hasText: '重试后如何处理' }).waitFor()
   await feed.locator('.answer').filter({ hasText: '原邀请已生效' }).waitFor()
   assert.ok(!(await feed.innerText()).includes(privateText))
   await checkSize('content')
   assert.ok(await feed.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
-  await capture(island, 'preview')
-  await island.getByRole('button', { name: '隐藏问答预览' }).click()
+  await capture(notch, 'preview')
+  await notch.getByRole('button', { name: '隐藏问答预览' }).click()
   await feed.locator('.answer').waitFor({ state: 'detached' })
   await checkSize('content')
-  await island.getByRole('button', { name: '查看原讨论' }).waitFor()
+  await notch.getByRole('button', { name: '查看原讨论' }).waitFor()
   const iconEffects = () =>
     feed.evaluate((list) =>
       ['decision', 'attachment', 'fetched'].map((kind) => {
@@ -521,8 +521,8 @@ try {
       }),
     )
   assert.deepEqual(await iconEffects(), [[], [], []])
-  await island.emulateMedia({ reducedMotion: 'no-preference' })
-  await island.waitForFunction(() => !matchMedia('(prefers-reduced-motion: reduce)').matches)
+  await notch.emulateMedia({ reducedMotion: 'no-preference' })
+  await notch.waitForFunction(() => !matchMedia('(prefers-reduced-motion: reduce)').matches)
   const hoverEffects = await iconEffects()
   assert.ok(hoverEffects.every((e) => e.length === 1 && e[0][0] <= 500 && e[0][1] === 1))
   await delay(650)
@@ -532,17 +532,17 @@ try {
       .evaluateAll((icons) => icons.some((g) => g.getAnimations({ subtree: true }).length)),
     false,
   )
-  await island.emulateMedia({ reducedMotion: 'reduce' })
+  await notch.emulateMedia({ reducedMotion: 'reduce' })
   console.log('PASS · distinct status symbols, one-shot hover, reduced motion, no idle loops')
-  await island.locator('.flow [data-tone="attention"]').click()
-  await island.locator('article').waitFor()
-  await island.getByText(question).waitFor()
+  await notch.locator('.flow [data-tone="attention"]').click()
+  await notch.locator('article').waitFor()
+  await notch.getByText(question).waitFor()
   await checkSize('content')
-  await capture(island, 'review')
+  await capture(notch, 'review')
   stage = '从决策收起时反向悬停，保持原文'
-  await island.emulateMedia({ reducedMotion: 'no-preference' })
+  await notch.emulateMedia({ reducedMotion: 'no-preference' })
   await leave()
-  const reversal = await island.waitForFunction(() => {
+  const reversal = await notch.waitForFunction(() => {
     const el = document.querySelector('main.moving:not(.expanded)')
     if (!el) return false
     const before = el.querySelector('.document').hidden
@@ -551,36 +551,36 @@ try {
   })
   assert.equal(await reversal.jsonValue(), 'retained')
   await checkSize('content')
-  await island.getByText(question).waitFor()
-  await island.emulateMedia({ reducedMotion: 'reduce' })
+  await notch.getByText(question).waitFor()
+  await notch.emulateMedia({ reducedMotion: 'reduce' })
   console.log('PASS · reversed fold keeps decision content and focus')
-  assert.equal(await island.locator('.rail').isVisible(), false)
-  assert.equal(await island.locator('article').evaluate((el) => getComputedStyle(el).scrollbarWidth), 'none')
+  assert.equal(await notch.locator('.rail').isVisible(), false)
+  assert.equal(await notch.locator('article').evaluate((el) => getComputedStyle(el).scrollbarWidth), 'none')
   assert.equal(
-    await island.locator('.yes').evaluate((el) => getComputedStyle(el).backgroundColor),
+    await notch.locator('.yes').evaluate((el) => getComputedStyle(el).backgroundColor),
     'rgb(237, 237, 238)',
   )
-  const b = (name) => island.getByRole('button', { name, exact: true })
+  const b = (name) => notch.getByRole('button', { name, exact: true })
   await b('通过').click()
   await b('取消').click()
   assert.ok((await action('state')).openItems.some((m) => m.kind === 'decision'))
   await b('通过').click()
   await b('确认通过').click()
-  await island.locator('.success').filter({ hasText: '已通过' }).waitFor()
+  await notch.locator('.success').filter({ hasText: '已通过' }).waitFor()
   await main.locator('html[data-attention="0"]').waitFor()
   const inbox = await call('check_inbox', { spaceId })
   assert.equal(inbox.filter((m) => m.body === '已批准').length, 1)
-  await island.locator('main.reviewing').waitFor({ state: 'detached' })
+  await notch.locator('main.reviewing').waitFor({ state: 'detached' })
   await enter()
   await checkSize('content')
   await call('request_decision', { spaceId, body: '是否对所有成员同时开放？' })
   await row.click()
   await b('驳回').click()
   await b('确认驳回').click()
-  await island.locator('.success').filter({ hasText: '已驳回' }).waitFor()
+  await notch.locator('.success').filter({ hasText: '已驳回' }).waitFor()
   assert.equal((await call('check_inbox', { spaceId })).filter((m) => m.body === '已驳回').length, 1)
   assert.equal(await main.evaluate(() => window.__testCategories.length), countsAtStart)
-  await island.locator('main.reviewing').waitFor({ state: 'detached' })
+  await notch.locator('main.reviewing').waitFor({ state: 'detached' })
   await enter()
   await call('request_decision', {
     spaceId,
@@ -595,34 +595,34 @@ try {
   await row.click()
   await b('继续阅读 ↓').waitFor()
   assert.equal(await b('通过').count(), 0)
-  await capture(island, 'review-long')
-  const rail = island.locator('.rail'),
-    thumb = island.locator('.thumb')
+  await capture(notch, 'review-long')
+  const rail = notch.locator('.rail'),
+    thumb = notch.locator('.thumb')
   const thumbBox = await thumb.boundingBox(),
     track = await rail.boundingBox()
   assert.ok(thumbBox.width <= 5 && thumbBox.height < track.height)
-  assert.ok(await island.locator('article').evaluate((el) => el.scrollWidth <= el.clientWidth))
-  await island.mouse.move(thumbBox.x + 1, thumbBox.y + 3)
-  await island.mouse.down()
-  await island.mouse.move(thumbBox.x + 1, track.y + track.height - 1, { steps: 6 })
-  await island.mouse.up()
+  assert.ok(await notch.locator('article').evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await notch.mouse.move(thumbBox.x + 1, thumbBox.y + 3)
+  await notch.mouse.down()
+  await notch.mouse.move(thumbBox.x + 1, track.y + track.height - 1, { steps: 6 })
+  await notch.mouse.up()
   await b('通过').waitFor()
-  await capture(island, 'review-bottom')
-  await island.locator('article').evaluate((el) => (el.scrollTop = 0))
+  await capture(notch, 'review-bottom')
+  await notch.locator('article').evaluate((el) => (el.scrollTop = 0))
   await b('继续阅读 ↓').click()
-  assert.ok(await island.locator('article').evaluate((el) => el.scrollTop > 0))
-  await island.locator('article').evaluate((el) => (el.scrollTop = el.scrollHeight))
+  assert.ok(await notch.locator('article').evaluate((el) => el.scrollTop > 0))
+  await notch.locator('article').evaluate((el) => (el.scrollTop = el.scrollHeight))
   await b('驳回').click()
   await b('确认驳回').click()
-  await island.locator('.success').filter({ hasText: '已驳回' }).waitFor()
-  await island.locator('main.reviewing').waitFor({ state: 'detached' })
+  await notch.locator('.success').filter({ hasText: '已驳回' }).waitFor()
+  await notch.locator('main.reviewing').waitFor({ state: 'detached' })
   await enter()
   await call('request_decision', { spaceId, body: '需要复核。'.repeat(135) })
   await row.click()
-  await island.getByText(/需要查看更多上下文/).waitFor()
+  await notch.getByText(/需要查看更多上下文/).waitFor()
   assert.equal(await b('通过').count(), 0)
   const longRequest = (await action('state')).openItems.find((m) => m.kind === 'decision')
-  await b('在 Kude 查看 ↗').click()
+  await b('在 Kude 中查看').click()
   await main.waitForFunction((id) => window.__testCategories.at(-1)?.decision === id, longRequest.id)
   await main.locator('.inboxWorkspace').waitFor()
   await checkSize(30)
@@ -636,14 +636,14 @@ try {
   console.log('PASS · private review, cancel, approve, reject, MCP receipts, long content fallback')
   stage = '空闲后释放渲染器，仅键盘定位重新加载'
   await delay(4300)
-  assert.equal(island.isClosed(), false, 'A brief pause must keep the same surface')
+  assert.equal(notch.isClosed(), false, 'A brief pause must keep the same surface')
   await enter()
   await checkSize('content')
   await leave()
   await checkSize(30)
-  await until(() => island.isClosed() && !openIslands().length, 25000)
+  await until(() => notch.isClosed() && !openNotches().length, 25000)
   await button.press('ArrowDown')
-  const located = await until(() => openIslands()[0])
+  const located = await until(() => openNotches()[0])
   await located.locator('main.expanded').waitFor({ timeout: 6000 })
   await located.waitForFunction(
     () => document.activeElement?.matches('section:not(.represented) button, .flow button[data-tone="attention"]'),
@@ -658,16 +658,16 @@ try {
   await setVisible(false)
   await until(() => located.isClosed())
   await setVisible(true)
-  const recreated = await until(() => openIslands()[0])
+  const recreated = await until(() => openNotches()[0])
   await recreated.locator('main').waitFor()
   await setVisible(false)
-  await until(() => recreated.isClosed() && !openIslands().length)
+  await until(() => recreated.isClosed() && !openNotches().length)
   assert.deepEqual(errors, [])
   console.log('PASS · original inbox category, reduced motion, empty state and toggle lifecycle')
 } catch (e) {
   // A Playwright trace or full URL can include the ephemeral sign-in fragment.
   console.error(
-    'Tauri island · ' +
+    'Tauri notch · ' +
       stage +
       ' · ' +
       String(e.stderr || e.message)
@@ -675,7 +675,7 @@ try {
         .slice(0, 340),
   )
   if (browser) {
-    for (const p of openIslands()) {
+    for (const p of openNotches()) {
       const info = await p
         .evaluate(() => ({
           w: innerWidth,

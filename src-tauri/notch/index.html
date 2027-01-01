@@ -7,7 +7,7 @@
       content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'"
     />
     <link rel="stylesheet" href="./theme.css" />
-    <script type="module" src="./island.js"></script>
+    <script type="module" src="./notch.js"></script>
     <title>协作提醒</title>
     <style>
       * {
@@ -111,8 +111,11 @@
         inset: 0 auto auto 0;
         height: 30px;
         width: max-content;
-        padding-inline: 23px;
-        gap: 10px;
+        /* Same shoulder, inset and gaps as the native strip. */
+        padding-inline: 17px;
+        gap: 7px;
+        justify-content: center;
+        max-width: 306px;
         transition: background 110ms;
       }
       .compact:hover {
@@ -138,29 +141,20 @@
         color: #dddee1;
         font-weight: 500;
         white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+
       }
       .compact .signal {
-        width: 14px;
-        height: 14px;
-        color: #9999a4;
-        stroke-width: 1.5;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        border: 1.5px solid #9999a4;
+        flex: none;
       }
-      .signal > * {
-        display: none;
-      }
-      [data-tone='online'] .bars,
-      [data-tone='waiting'] .clock,
-      [data-tone='quiet'] .quiet {
-        display: inline;
-      }
-      .signal .bars {
-        color: #92d7bc;
-        stroke-width: 2.2;
-      }
-      .signal .clock {
-        color: #cccbd6;
-        stroke-width: 1.35;
-      }
+      .signal[data-symbol="online"] { border: 0; background: #85d4b3 }
+      .signal[data-symbol="disconnected"] { border: 0; background: #f2a18b }
       .compact .counter {
         display: inline-flex;
         align-items: center;
@@ -175,8 +169,42 @@
         font-variant-numeric: tabular-nums;
         flex: none;
       }
-      .compact b, .compact .brand { flex: none; }
+      .compact .brand { flex: none; }
+      .project-name[data-operation]::after {
+        content: attr(data-operation);
+        font-size: 12px;
+        margin-left: 10px;
+        color: #b4b6bd;
+      }
+      @keyframes ink-sweep {
+        from { background-position: 100% center }
+        to { background-position: 0% center }
+      }
+      @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+        main.busy:not(.reviewing) .mark > g,
+        main.reviewing:has(.operation) .mark > g {
+          animation: brand-turn 1560ms linear infinite;
+        }
+        main:not(.expanded) .compact b.sweep,
+        main.busy:not(.expanded) .compact b,
+        main.busy.expanded:not(.reviewing) .project-name[data-operation]::after,
+        main .operation {
+          background: linear-gradient(103deg,#aaaeb6 35%,#c6cbd4 43%,#fff 50%,#c6cbd4 57%,#aaaeb6 65%) 100% center / 250% 100%;
+          background-clip: text;
+          color: transparent;
+          animation: ink-sweep 1560ms linear infinite;
+        }
+        main:not(.expanded):not(.busy) .compact b.sweep {
+          animation: ink-sweep 1120ms linear 1;
+        }
+      }
+      /* Only the shoulders sit outside the visible panel. Share the same
+         inner edge across the list, detail view, composer and action row. */
+      main.floating { --shoulder: 0px }
       .panel {
+        --gutter: 16px;
+        --edge: calc(var(--gutter) + var(--shoulder, 11px));
+        --row-inset: 12px;
         position: absolute;
         width: 400px;
         left: 0;
@@ -412,7 +440,7 @@
       }
       footer {
         height: 42px;
-        margin: 6px 17px 0 20px;
+        margin: 6px var(--edge) 0;
         border-top: 1px solid var(--hairline);
         gap: 5px;
         color: var(--quiet);
@@ -442,21 +470,6 @@
         will-change: opacity, transform;
       }
       /* A fixed header and action shelf leave the full middle area for text. */
-      .reviewing.expanded .mark,
-      .reviewing header .brand {
-        visibility: hidden;
-      }
-      .reviewing header .brand {
-        display: none;
-      }
-      .reviewing header {
-        padding: 0 12px 0 13px;
-        gap: 3px;
-      }
-      .reviewing h1 {
-        margin: 0 1px 0 2px;
-        font-size: 13px;
-      }
       .reviewing .pin {
         margin-left: 0;
       }
@@ -470,6 +483,12 @@
         transform: rotate(-40deg);
       }
       header .all {
+        margin-left: auto;
+        width: auto;
+        padding: 0 8px 0 4px;
+        gap: 2px;
+        font-size: 12px;
+        white-space: nowrap;
         border-radius: 9px;
         color: var(--ink);
       }
@@ -480,7 +499,6 @@
       .reviewNav {
         display: flex;
         align-items: center;
-        margin-left: auto;
         gap: 1px;
         font-size: 11.5px;
         color: var(--quiet);
@@ -608,14 +626,8 @@
         text-align: center;
         color: var(--quiet);
       }
-      .result .brand-motion {
-        width: 20px;
-        height: 20px;
-        vertical-align: middle;
-        margin: -2px 7px 0 0;
-      }
       @media (prefers-reduced-motion: no-preference) {
-        .result:has(.brand-motion) {
+        .result:has(.operation) {
           animation: checking 140ms ease-out 180ms backwards;
         }
         @keyframes checking {
@@ -627,14 +639,14 @@
       .replyBox {
         position: relative;
         flex:none;
-        margin:7px 14px 14px;
-        padding:12px 13px 10px;
-        border-radius:16px;
-        background:#1d1e23;
+        margin: 8px var(--edge) var(--gutter);
+        padding: 12px;
+        border-radius: 16px;
+        background: #ffffff0b;
         box-shadow:inset 0 0 0 1px #ffffff12;
         transition:background 180ms,box-shadow 180ms;
       }
-      .replyBox:focus-within {background:#202127;box-shadow:inset 0 0 0 1px #ffffff24}
+      .replyBox:focus-within {background:#ffffff10;box-shadow:inset 0 0 0 1px #ffffff28}
       .replyBox textarea {
         display:block; width:100%; border:0; outline:none; background:transparent; color:#f3f3f6;
         font:inherit; font-size:13.5px; line-height:20px; padding:0; resize:none;
@@ -642,23 +654,16 @@
         user-select:text;
       }
       .replyBox textarea::placeholder {color:#979aa4}
-      .replyBox small {display:flex;align-items:center;min-height:30px;font-size:11.5px;color:#adb0bb;padding-right:40px;margin-top:9px}
-      .panel:has(.replyBox:not([hidden])) .choice {
-        position:absolute;
-        inset:0;
-        border:0;
-        margin:0;
-        padding:0;
-        pointer-events:none;
-      }
-      .panel:has(.replyBox:not([hidden])) .choice button {pointer-events:auto;position:absolute}
-      .panel:has(.replyBox:not([hidden])) .sendReply {right:23px;bottom:23px}
-      .panel .choice .sendReply {
+      .replyBox small {display:flex;align-items:center;min-height:32px;font-size:11.5px;color:#adb0bb;padding-right:40px;margin-top:9px}
+      .panel:has(.replyBox:not([hidden])) .choice {display:none}
+      .replyBox .sendReply {
+        position:absolute; right:12px; bottom:12px;
+        transition:background 140ms, transform 140ms var(--ease);
         width:32px;min-height:32px;padding:0;border-radius:50%;
         color:#111216;background:#f5f5f7;
       }
-      .choice .sendReply svg {width:18px;height:18px;stroke-width:2.1}
-      .choice .sendReply:hover:enabled {background:#fff;transform:translateY(-1px)}
+      .replyBox .sendReply svg {width:18px;height:18px;stroke-width:2.1}
+      .replyBox .sendReply:hover:enabled {background:#fff;transform:translateY(-1px)}
       .choice {
         margin: 4px 16px 0;
         padding: 12px 2px 15px;
@@ -700,18 +705,12 @@
         color: var(--quiet);
         background: transparent;
         padding-inline: 9px;
-        margin-left: -6px;
+        margin-left: -9px;
       }
       .choice .full:hover:enabled,
       .choice .back:hover:enabled {
         color: var(--ink);
         background: #ffffff0d;
-      }
-      .choice .full svg {
-        transition: transform 170ms var(--ease);
-      }
-      .choice .full:hover svg {
-        transform: translate(1px, -1px);
       }
       .choice .yes,
       .choice .no {
@@ -743,25 +742,23 @@
           padding: 0 8px;
           min-width: 0 !important;
         }
-        .choice .full span {
-          display: none;
-        }
         .reviewNav button {
           width: 21px;
         }
+        .reviewing .all { padding-inline: 3px }
         .reviewing header {
           gap: 0;
-          padding-inline: 5px;
+          padding-right: 5px;
         }
       }
       /* The symbol follows the event across feed and detail. */
       .flow {
-        flex:1;min-height:0;margin:0 18px;overflow:auto;scrollbar-width:none;
+        flex:1;min-height:0;margin:0 calc(var(--edge) - var(--row-inset));overflow:auto;scrollbar-width:none;
         overscroll-behavior:contain;position:relative;overflow-anchor:none;
       }
       .moving .flow {overflow:hidden}
       .flow > button {
-        position:relative;width:100%;min-height:50px;gap:11px;padding:6px 12px;
+        position:relative;width:100%;min-height:50px;gap:11px;padding:6px var(--row-inset);
         border-radius:13px;justify-content:flex-start;
         transition:background 140ms,scale 150ms var(--ease);
       }
@@ -787,12 +784,12 @@
       }
       .identity .eventGlyph,.flow > button:first-of-type .eventGlyph {width:20px;height:20px}
       .flow > button:has(+ button[data-linked])::after {
-        content:"";position:absolute;left:28.5px;top:calc(50% + 13px);height:calc(50% - 13px);
+        content:"";position:absolute;left:calc(var(--row-inset) + 16.5px);top:calc(50% + 13px);height:calc(50% - 13px);
         width:1px;background:#ffffff18;pointer-events:none;
       }
       .flow > button:first-of-type:has(+ button[data-linked])::after {top:calc(50% + 21px);height:calc(50% - 21px)}
       .flow > button[data-linked]::before {
-        content:"";position:absolute;left:28.5px;top:0;height:calc(50% - 13px);
+        content:"";position:absolute;left:calc(var(--row-inset) + 16.5px);top:0;height:calc(50% - 13px);
         width:1px;background:#ffffff18;pointer-events:none;
       }
       .copy {min-width:0;flex:1}
@@ -837,25 +834,45 @@
       .flow > button:active .quick {scale:.95}
       .flow button:not(.task,[data-quick="true"],[data-decide="true"]) .quick,
       .flow button:is([data-quick="true"],[data-decide="true"],:has(.answer),:first-of-type) :is(time,.jump) {display:none}
-      .flow .placeholder {display:grid;place-items:center;color:var(--quiet);height:100%}
+      /* Network delay must not expose a blank panel. Reserve the same
+         geometry as the real rows without displaying cached content. */
+      .flow .placeholder { height:100%; overflow:hidden; pointer-events:none }
+      .placeholder .skeleton {
+        display:flex; align-items:center; gap:11px;
+        height:50px; padding-inline:var(--row-inset);
+      }
+      .skeleton:first-child { height:70px }
+      .skeleton::before {
+        content:""; width:34px; height:34px; border-radius:50%;
+        background:radial-gradient(circle,#ffffff12 7px,transparent 8px);
+      }
+      .skeleton:first-child::before { background:#ffffff0d }
+      .skeleton::after {
+        content:""; width:40%; height:9px; border-radius:5px;
+        background:#ffffff14; transform:translateY(-9px);
+        box-shadow:0 18px #ffffff0b;
+      }
+      .skeleton:nth-child(even)::after {width:55%}
       .task-only .panel footer,.task-only .placeholder {display:none}
       .flow .task .quick {font-size:12px;padding-inline:10px}
       .flow .task .quick::after {
         content:"";width:5px;height:5px;border-top:1.5px solid;border-right:1.5px solid;transform:rotate(45deg);margin-right:1px
       }
 
-      .panel header {padding:0 21px 0 29px;height:42px}
-      .panel header h1 {font-size:12.5px;color:#c7c7d1}
+      .panel header {
+        padding:0 calc(var(--edge) - 9px) 0 var(--edge);
+        height:42px;
+      }
+      .panel header h1 {font-size:12.5px;color:#c7c7d1;min-width:0;overflow:hidden;text-overflow:ellipsis}
       .panel header button {color:#b1b1be}
       .panel header button:hover {color:white;background:#ffffff17}
       .panel header button:active {scale:.92}
       .panel header .preview[aria-pressed="true"] {color:white}
       .panel header .pin[aria-pressed="true"] {color:var(--amber)}
-      .panel header .all {margin-left:-6px}
       .panel header .brand {width:18px}
-      .panel .document {margin:0 19px}
-      .panel article {padding:0 9px 8px}
-      .identity {display:flex;align-items:center;min-height:64px;gap:13px}
+      .panel .document {margin:0 calc(var(--edge) - 10px)}
+      .panel article {padding:0 10px 8px}
+      .identity {display:flex;align-items:center;min-height:64px;gap:11px}
       .identity .who {flex:1;min-width:0}
       .identity .byline {margin:0}
       .identity .sender {font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -868,7 +885,6 @@
       .identity .stamp:empty {display:none}
       .flow .route .owner, .identity .owner {margin-right:3px}
       .flow > button:first-of-type .owner,.identity .owner {color:#b4b3bd}
-      .flow > button:first-of-type {padding-right:12px}
       .flow .copy .route bdi {letter-spacing:.015em}
       .flow .copy .route i {color:#9696a2}
       /* Only a verified read shares the question's rail. Keep document
@@ -889,19 +905,12 @@
       .panel article .identity {min-height:70px}
       .panel article .identity .source {margin-top:3px;font-size:12.5px}
       .panel article .identity .sender {font-size:16px;line-height:22px}
-      .panel:has(.sendReply:not([hidden])) .choice .full {right:87px}
       .flow {mask-image:linear-gradient(to bottom,#000 calc(100% - var(--fade,0px)),transparent)}
       .flow.more {--fade:14px}
       .reviewing article .result {padding-right:4px}
-      .panel .replyBox {margin:6px 22px 18px;background:#ffffff0b;border-radius:17px;padding:12px 14px 9px}
-      .panel .replyBox:focus-within {background:#ffffff10;box-shadow:inset 0 0 0 1px #ffffff28}
       .replyBox textarea {caret-color:#f6d29a}
-      .panel:has(.replyBox:not([hidden])) .choice .sendReply {right:32px;bottom:27px}
-      .choice .sendReply:disabled {opacity:.34}
-      .panel .choice {margin-inline:23px}
-      .panel:has(.replyBox:not([hidden])) .choice {margin:0}
-      .panel:has(.replyBox:not([hidden])) .choice .full {top:7px;right:87px;width:28px;height:28px}
-      .panel:has(.replyBox:not([hidden])) .full span {display:none}
+      .replyBox .sendReply:disabled {opacity:.34}
+      .panel .choice {margin-inline:var(--edge);padding:12px 0 var(--gutter)}
       .panel:has(.result.success) .choice {display:none}
       .panel article .result.success {display:flex;align-items:center;gap:8px;color:#8fe1bc;margin:12px 0 0}
       .panel article:has([data-tone="declined"]) .result.success {color:#f0a2a2}
@@ -911,12 +920,20 @@
       .reviewing .flow {display:none}
       .reviewing .choice button {border-radius:18px}
       .reviewing .choice button.full {border-radius:8px}
-      .reviewing .choice .sendReply {border-radius:50%}
-      .reviewing .choice .full span {font-size:12px}
-      @media(prefers-reduced-motion:no-preference) {
-        .compact:hover .signal .bars {animation:listen .55s ease-out;transform-origin:center}
-        @keyframes listen {35%{transform:scaleY(.52)}65%{transform:scaleY(1.1)}}
+      .panel .choice .reuse {background:var(--solid);color:var(--onSolid);gap:6px;min-width:9.5em}
+      .panel .choice .reuse:hover:enabled {background:white}
+      .panel .choice .reuse svg {width:14px;height:14px}
+      .panel.reading article .body {font-size:13.5px;line-height:1.7;overflow-wrap:anywhere}
+      .panel.reading .identity .sender {font-size:15px}
+      .panel.reading article .context {user-select:text;white-space:pre-wrap;overflow-wrap:anywhere}
+      .identity .full {
+        flex:none; margin-right:-7px; padding:0 7px; min-height:30px;
+        font-size:12px; color:#bdd5f5; border-radius:8px;
+        transition:background 140ms, color 140ms;
       }
+      .identity .full:hover:enabled {background:#ffffff12;color:white}
+      .identity .full:disabled {opacity:.5}
+      .choice .full {font-size:12px}
       .activity-mode section {
         scrollbar-width: none;
         flex: none;
@@ -1041,7 +1058,7 @@
         font-size:12px;background:none;box-shadow:none;margin-right:-6px;padding-inline:6px
       }
       .activity-mode footer button:last-child:not([data-action="offers"]):hover {background:#ffffff0c}
-      .activity-mode footer {border:0;margin:0 30px;height:40px;padding-bottom:4px}
+      .activity-mode footer {border:0;margin:0 var(--edge);height:40px;padding-bottom:4px}
       .activity-mode footer button:last-child:not([data-action="offers"]) {color:#cbcad2}
       .activity-mode footer button {font-weight:400}
       .activity-mode .pin[aria-pressed="true"] {width:29px}
@@ -1063,8 +1080,9 @@
         display: none;
       }
       @media (max-width: 300px) {
+        .panel {--row-inset:6px}
         .flow > button {
-          padding: 0 6px;
+          padding-block: 0;
           gap: 6px;
         }
         .flow time {
@@ -1075,7 +1093,6 @@
         }
       }
       .activity-mode output,
-      .moving .flow .placeholder,
       .reviewing output {
         display: none;
       }
@@ -1150,27 +1167,23 @@
       <button
         type="button"
         class="compact"
-        aria-label="展开协作待办"
+        aria-label="展开悬浮窗"
         aria-controls="panel"
         aria-expanded="false"
       >
         <i class="brand" aria-hidden="true"></i><b>协作</b>
         <strong class="counter" hidden></strong>
-        <svg class="signal" data-tone="quiet" viewBox="0 0 14 14" aria-hidden="true">
-          <circle class="quiet" cx="7" cy="7" r="3.1" />
-          <path class="bars" d="M3 5.4v3.2M7 2.6v8.8M11 4.4v5.2" />
-          <g class="clock"><circle cx="7" cy="7" r="5.7" /><path d="M7 4.1V7l2.3 1.4" /></g>
-        </svg>
+        <i class="signal" data-symbol="quiet" aria-hidden="true"></i>
       </button>
       <span class="reader" role="status" aria-atomic="true"></span>
       <div class="panel" id="panel" role="region" aria-labelledby="heading" inert>
         <header title="按住标题拖动，松手后记住位置">
           <i class="brand" aria-hidden="true"></i>
-          <button class="all" type="button" aria-label="返回列表" title="返回" hidden>
-            <svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" /></svg>
-          </button>
           <h1 id="heading" class="project-name">协作待办</h1>
           <output aria-hidden="true" hidden></output>
+          <button class="all" type="button" aria-label="返回列表" title="返回列表" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>返回
+          </button>
           <div class="reviewNav" hidden>
             <button aria-label="上一项" class="prev" title="上一项">
               <svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" /></svg>
@@ -1225,7 +1238,7 @@
           </p>
         </section>
         <div class="flow" role="group" aria-label="协作动态" hidden>
-          <div class="placeholder" hidden>正在加载协作动态…</div>
+          <div class="placeholder" role="status" aria-label="正在加载动态" hidden></div>
         </div>
         <template id="event">
           <button type="button">
@@ -1256,11 +1269,13 @@
         <div class="replyBox" hidden>
           <textarea rows="2" maxlength="600" placeholder="输入回复…" aria-label="回复原提问者"></textarea>
           <small role="status"></small>
+          <button class="sendReply" aria-label="发送回复" title="发送回复 (Ctrl + Enter)" hidden><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
         </div>
         <div class="choice" hidden>
-          <button class="full" aria-label="在 Kude 查看 ↗" title="在 Kude 查看">
-            <span>在 Kude 中打开</span>
-            <svg viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11" /></svg>
+          <button type="button" class="full">在 Kude 中查看</button>
+          <button type="button" class="reuse" title="复制给 Agent 的查阅指令，仅含项目、路径和版本，不复制正文" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></svg>
+            <span aria-live="polite">复制查阅指令</span>
           </button>
           <button class="read" aria-label="继续阅读 ↓" hidden>
             继续阅读<svg viewBox="0 0 24 24"><path d="M12 4v15m-6-6 6 6 6-6" /></svg>
@@ -1268,7 +1283,6 @@
           <button class="back" hidden>取消</button>
           <button class="no">驳回</button>
           <button class="yes">通过</button>
-          <button class="sendReply" aria-label="发送回复" title="发送回复 (Ctrl + Enter)" hidden><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
         </div>
         <footer>
           <svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6Z M9 12l2 2 4-4" /></svg>

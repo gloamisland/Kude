@@ -95,8 +95,9 @@ pub fn acquire(paths: &Paths) -> Result<Option<Update>, String> {
                 return Ok(None);
             }
             let id = random();
+            let (reveal, save) = crate::notch::launch_flags(std::env::args());
             let data = json!({"nonce":old["nonce"],"id":id,"pid":std::process::id(),"version":VERSION,"expires":now()+300,
-               "reveal":std::env::args().any(|a|a=="--island"||a=="--enable-island"),"save":std::env::args().any(|a|a=="--enable-island")});
+               "reveal":reveal,"save":save});
             if !write(&dir.join("desktop-request.json"), data) {
                 return Err("无法联系正在运行的 Kude".into());
             }
@@ -241,7 +242,7 @@ impl Update {
                     window::show(&app);
                     if v["reveal"] == true {
                         let _ = crate::tray::toggle(&app, true, v["save"] == true);
-                        crate::island::reveal(&app)
+                        crate::notch::reveal(&app)
                     }
                     continue;
                 }

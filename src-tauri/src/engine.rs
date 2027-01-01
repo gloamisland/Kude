@@ -64,6 +64,15 @@ pub fn registration(op: &str, d: &Value) -> Result<Option<Value>, String> {
         json!({"key":hash(json!([key]).to_string().as_bytes()),"input":hash(json!(data).to_string().as_bytes())}),
     ))
 }
+// Only the last successful read per project. Never persisted or sent to peers.
+pub struct LibraryRead {
+    pub seq: u64,
+    pub path: String,
+    pub version: u64,
+    pub at: u64,
+    pub direct: bool,
+    pub team: bool,
+}
 pub struct Core {
     pub paths: Paths,
     pub port: u16,
@@ -77,7 +86,7 @@ pub struct Core {
     pub app: Option<tauri::AppHandle>,
     pub revision: u64,
     // Session-local signal for the desktop. Never included in the relay roster.
-    pub library_reads: HashMap<String, u64>,
+    pub library_reads: HashMap<String, LibraryRead>,
     // Private desktop drafts. Never part of a project snapshot sent to peers.
     pub handoffs: HashMap<(String, String), Value>,
     pub review: Value,
@@ -137,6 +146,16 @@ impl Core {
         self.projects.get(pid).is_none_or(|p| {
             p["accessBlocked"] == true || team::status(self, pid)["status"] == "unauthorized"
         })
+    }
+    pub fn note_document(&mut self, pid: &str, doc: &Value, direct: bool) {
+        let Some(p) = self.projects.get(pid) else { return };
+        let Some(path) = doc["path"].as_str().filter(|s| !s.is_empty()) else { return };
+        self.library_reads.insert(pid.to_owned(), LibraryRead {
+            seq: self.library_reads.get(pid).map_or(1, |r| r.seq + 1),
+            path: path.to_owned(), version: doc["version"].as_u64().unwrap_or_default(),
+            team: !p["credentials"].is_null(), direct, at: now(),
+        });
+        self.notify();
     }
     pub fn notify(&mut self) {
         for p in self
@@ -258,8 +277,8 @@ impl Core {
                     ""
                 })),
                 "openDesktop" => operations::open_desktop(self, p),
-                "islandActivity" | "islandDecision" | "islandReply" => {
-                    crate::activity::island(self, method, p)
+                "notchActivity" | "notchDecision" | "notchReply" => {
+                    crate::activity::notch(self, method, p)
                 }
                 _ => Err("不支持的操作".into()),
             }
@@ -367,6 +386,7 @@ pub fn run(
                         .is_some_and(|r| r.q["method"] != "workspace")
                     {
                         pending.remove(&id);
+                        team::cancel_agent_library(&mut c, id);
                         sessions::cancel(&mut c, id);
                         c.waiting.remove(&id);
                         c.jobs.remove(&id);
@@ -410,6 +430,7 @@ pub fn run(
             if res.as_ref().err().is_some_and(|e| e == "@wait") {
                 sessions::cancel(&mut c, id);
             }
+            team::cancel_agent_library(&mut c, id);
             c.waiting.remove(&id);
             c.jobs.remove(&id);
             let stop = r.q["method"] == "shutdown" && res.as_ref().is_ok_and(|v| v == "");

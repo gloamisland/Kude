@@ -38,7 +38,7 @@ await promisify(execFile)(process.execPath, ['scripts/driver-check.mjs', process
     env.PATH = [system, join(system, 'System32'), join(system, 'System32', 'Wbem')].join(';')
   }
   delete env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
-  const client = spawn(binary, ['--island'], { env, windowsHide: true, stdio: 'ignore' })
+  const client = spawn(binary, ['--notch'], { env, windowsHide: true, stdio: 'ignore' })
   const closed = once(client, 'exit')
   const wait = (ms) => Promise.race([closed, delay(ms, null, { ref: false })])
   try {

@@ -26,7 +26,7 @@
 }
 
 /* A5 repeats after a third-turn. Only rotate the strokes, leaving the
-   island's outer positioning and scaling on its own layer. */
+   notch's outer positioning and scaling on its own layer. */
 .brand-motion > g,
 svg.mark > g {
   transform-box: view-box;

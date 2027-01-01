@@ -845,7 +845,7 @@ export async function openGateway({
     await track(() => target.adapter.openSession({ signal: target.controller.signal, openProtocol }))
   }
   // Only return the current project's recent metadata, never message bodies or local session paths.
-  async function islandActivity({ projectId, previewText = false }) {
+  async function notchActivity({ projectId, previewText = false }) {
     const entry = profiles.get(current)
     const available = () =>
       !closed &&
@@ -952,7 +952,7 @@ export async function openGateway({
   }
   // Private desktop pipe only. A read creates one short-lived receipt bound to
   // the exact pending request. The panel can submit only the receipt, never an arbitrary message ID.
-  async function islandDecision({ projectId, ticket, approved, index = 0, messageId }) {
+  async function notchDecision({ projectId, ticket, approved, index = 0, messageId }) {
     const entry = profiles.get(current)
     const p = entry?.project
     requireValue(
@@ -1026,7 +1026,7 @@ export async function openGateway({
     close,
     openDesktop,
     updateBlocker,
-    islandActivity,
-    islandDecision,
+    notchActivity,
+    notchDecision,
   }
 }

@@ -2,6 +2,15 @@
 
 [Install or update](upgrade.md) · [Desktop and Island](desktop.md)
 
+## 0.81.0
+
+- Select a document in the desktop overlay to preview the version your Agent read. Copy a prompt to reuse that version in another session without sending the document text.
+- Switch between documents without losing your reading position or outline. Copy a prompt for a specific version from a discussion or workbench preview.
+- The collapsed overlay shows document titles and pending actions. Expand it to reply, handle decisions or open a draft for review. Existing visibility and position settings carry over.
+- Updated the website demos and both language editions of the docs to cover collecting, sharing and reusing project knowledge.
+
+If upgrading from 0.79.0 or earlier, back up your data, quit Kude from the tray and run setup once in your existing folder.
+
 ## 0.80.0
 
 Windows now uses a single installer. **If you are upgrading from 0.79.0 or earlier, quit Kude from the tray and run the new setup once in your existing installation folder.** Back up your data first. Do not delete the old folder.

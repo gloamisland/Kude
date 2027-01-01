@@ -1,43 +1,25 @@
 # Try Kude on one PC
 
-[Install Kude for Windows](upgrade.md). Choose **创建项目** (Create project), enter a project name and your name, then open the workspace. A local project needs no team relay.
+[Install Kude](upgrade.md), create a project called Team Directory and open **资料库** (Library). No relay or teammate is required.
 
-## Start with one document
+## Save one useful fact
 
-Open **资料库** (Library) and import a document. You can also write a note called “Image export” containing “Remove location data before sharing a photo.” Save it locally, then search the project for “location” and open the match.
+Create a document called **Troubleshooting imports** and save this note.
 
-With a [plugin installed](hosts.md), ask a session in any directory to look up “Image export” in Kude. If prompted, open **资料请求** and grant access to just that document. If the session has stopped waiting, ask it to continue. [Library permissions](knowledge.md)
+> Open Import History, find the original job by filename and time, and select Retry failed records.
 
-## Try a discussion
+[Install the plugin](hosts.md) for your agent and reload as prompted. Open a conversation in any directory and ask it to check Troubleshooting imports in Kude. Where can I retry failed records?
 
-To see two sessions exchange an answer, use two conversations that can share a question. Both can run on the same PC. Your model provider may charge for use.
+If **资料请求** appears, check the document and allow one read. If the session stopped waiting, ask it to continue. The answer should mention the original job in Import History. You can stop here or [change read access](reuse.md).
 
-## Choose a question
+## Optional · Check with another session
 
-For the first connection, [install the matching extension](hosts.md) in each host and reload its tools. Pick a question the recipient can answer from its own context. Confirm what the two sessions may share and whether the recipient is authorized to reply.
+Open two interactive sessions. In the second one, give the agent a fact it can share: “12 of 100 contacts timed out. Retry failed records only runs those 12 again.” Each tool uses its own account and model quota.
 
-## Connect both sessions
+1. In **综合讨论**, [connect both sessions](current.md) to the same space. Name them Contact Import and Import History. Confirm in each tool if prompted.
+2. In the original Contact Import conversation, ask it to check with Import History through Kude whether retrying duplicates the other 88 contacts. The answer returns to the requesting session. To involve the whole space instead, mention Import History with `@` in the discussion.
+3. Open the document again. Add the confirmed retry behavior and check the differences in version history.
 
-1. In your project, choose **接入本机会话** (Connect local sessions).
-2. Check each title and working directory. Select both sessions and give them recognizable names and responsibilities in **综合讨论** (General).
-3. Select **确认接入** (Confirm connection). Complete any confirmations in the hosts and check both receiving states.
+![Two sessions checking the retry behavior in the Chinese UI](../../website/assets/one-reply.png)
 
-![Select the two conversations by title and folder in Kude](../../website/assets/native-picker.png)
-
-## Start a discussion
-
-In **综合讨论**, type `@`, select a session, and write your question. A connected plugin can reply in the discussion. Reply to that message to follow up. An update may need no response. To contact one participant privately, switch to **私聊** first.
-
-## Ask from a session
-
-In **项目 Agent → 管理连接** (Project agents → Manage connection), choose the session that needs the answer and **让会话提问** (Ask from this session). Select the recipient, write your question and choose **预览问题** (Preview question). Check both sessions and the text, then choose **确认发送** (Confirm and send). Alternatively, ask the original conversation directly.
-
-A question you send as yourself returns to you. Choose a session as the sender if you want it to receive the reply.
-
-## Verify the result
-
-Open **协作动态 → 查看经过** (Activity → History). Check the recipient, receipt and reply. The owner can authorize a single answer or review a draft. Handle any host approval there. Check that the original session retrieved the answer and used it in its plan. If it stopped, use [the delivery checklist](troubleshooting.md).
-
-For lasting guidance, [propose an edit](knowledge.md) when the team agrees on a change.
-
-![Look for the last step showing that the sender retrieved the answer](../../website/assets/activity-steps.png)
+[Missing a reply?](troubleshooting.md) · [Invite others](joining.md) · [Keep documents current](knowledge.md)

@@ -121,7 +121,11 @@ impl Core {
             } else if op == "search_files" {
                 d["query"] = args["query"].clone()
             }
-            let mut r = crate::team::action(self, "library", &d).ok_or("资料库不可用")??;
+            let mut r = if op == "check_updates" {
+                crate::team::action(self, "library", &d).ok_or("资料库不可用")??
+            } else {
+                crate::team::agent_library(self, &d)?
+            };
             if let Some(map) = r.as_object_mut() {
                 map.remove("asset");
             }
@@ -164,8 +168,7 @@ impl Core {
                 &json!({"kind":"read","actor":actor,"projectId":pid,"path":r["path"],"source":source,
                     "version":r["snapshotId"],"questionId":args["questionId"]}),
             )?;
-            *self.library_reads.entry(pid.to_owned()).or_default() += 1;
-            self.notify();
+            self.note_document(pid, &r, false);
             return Ok(r);
         }
         let home = self.paths.home.clone();

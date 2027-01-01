@@ -1499,7 +1499,7 @@ function Message({ m, thread, parent, replies, showThread, contiguous, quoted, c
           {from?.removed && <small>已移除</small>}
           {direct && !decision && (
             <span className="address" title={'仅发给 ' + target.title}>
-              <MessageCircle size={12} />
+              <ArrowRight size={14} aria-hidden />
               <span className="messageIdentity">{target.content}</span>
             </span>
           )}

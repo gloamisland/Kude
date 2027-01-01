@@ -20,7 +20,7 @@ const docs = {
 }
 
 export function makeDemo(db) {
-  const p = newProject('开发者平台', '林溪')
+  const p = newProject('开发者平台', 'Alex')
   p.demo = true
   p.demoScenario = 'api-key-rotation'
   p.demoSetup = true
@@ -50,10 +50,10 @@ export function makeDemo(db) {
     })
     return id
   }
-  const front = agent('控制台', '密钥轮换页面和状态提示', 'Codex', '林溪', true, rotation, dashboard)
-  const back = agent('密钥服务', '密钥轮换接口与停用逻辑', 'Claude Code', '陈远', true, rotation, hooks)
-  const qa = agent('回归测试', '验证新旧密钥的可用时间', 'Codex', '顾遥', false, rotation, hooks)
-  agent('设计评审', '趋势图和异常状态展示', 'Claude Code', '苏禾', true, dashboard)
+  const front = agent('控制台', '密钥轮换页面和状态提示', 'Codex', 'Alex', true, rotation, dashboard)
+  const back = agent('密钥服务', '密钥轮换接口与停用逻辑', 'Claude Code', 'Sam', true, rotation, hooks)
+  const qa = agent('回归测试', '验证新旧密钥的可用时间', 'Codex', 'Jo', false, rotation, hooks)
+  agent('设计评审', '趋势图和异常状态展示', 'Claude Code', 'Max', true, dashboard)
   const ago = (m) => Date.now() - m * 60000
   const post = (from, body, time, to = '*', kind = 'post', parentId = null) => {
     const id = guid()

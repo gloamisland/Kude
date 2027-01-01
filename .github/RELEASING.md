@@ -26,7 +26,7 @@ Before merging documentation changes, review the pages by audience.
 
 Hosted runners start the packaged desktop app, verify single-instance behavior, require a renderer-confirmed idle handoff and exercise a portable client over WSS. They do not require a WebView2 debug listener.
 
-Before tagging, build the same revision on a Windows desktop with WebView2. Run `npm run smoke:handoff`, `npm run smoke:island`, `npm run smoke` and `npm run smoke:team -- --packaged`. Record the results on the PR. These interactive checks require a temporary WebView2 profile with a working loopback CDP endpoint. A hosted handoff check alone does not cover the UI interactions.
+Before tagging, build the same revision on a Windows desktop with WebView2. Run `npm run smoke:handoff`, `npm run smoke:notch`, `npm run smoke` and `npm run smoke:team -- --packaged`. Record the results on the PR. These interactive checks require a temporary WebView2 profile with a working loopback CDP endpoint. A hosted handoff check alone does not cover the UI interactions.
 
 ## Choose a channel
 

@@ -38,6 +38,29 @@ async function until(check, label) {
   }
 }
 const opts = { port: 0, dbPath: ':memory:' }
+test('relay · restart notifies peers and all shutdown callers wait for the port', async (t) => {
+  const relay = await createRelay(opts)
+  t.after(() => relay.close())
+  const creds = await make(relay.url)
+  const ws = new WebSocket(relay.url.replace('http', 'ws') + '/v1/connect', {
+    headers: { Authorization: 'Bearer ' + creds.token },
+  })
+  t.after(() => ws.terminate())
+  await once(ws, 'open')
+  const closed = once(ws, 'close', { signal: AbortSignal.timeout(4000) })
+  const port = Number(new URL(relay.url).port)
+  await assert.rejects(createRelay({ ...opts, port }), { code: 'EADDRINUSE' })
+  const done = relay.close()
+  assert.equal(relay.close(), done)
+  const [code, reason] = await closed
+  assert.equal(code, 1012)
+  assert.equal(String(reason), 'service_restart')
+  await done
+  const next = await createRelay({ ...opts, port })
+  t.after(() => next.close())
+  assert.equal((await fetch(next.url + '/readyz')).status, 200)
+})
+
 test('relay · wide listeners fail closed without TLS or explicit proxy isolation', async () => {
   const wide = { ...opts, host: '0.0.0.0', adminKey: 'test-only' }
   await assert.rejects(createRelay(wide), /TLS/)

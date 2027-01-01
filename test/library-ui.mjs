@@ -29,12 +29,12 @@ test('团队资料库 · 创建、编辑冲突、历史恢复与窄窗口阅读'
       }),
     )
   const [a, b] = users
-  const { id: projectId } = await a.action('createProject', { name: '创作空间', owner: '林溪' })
+  const { id: projectId } = await a.action('createProject', { name: '创作空间', owner: 'Alex' })
   const path = '设计规范/编辑器快捷键'
   const act = (g, op, data = {}) => g.action('library', { projectId, path, op, ...data })
   await act(a, 'save', { expectedTeam: false, base: 0, content: '本机笔记' })
   const { invite } = await a.action('hostProject', { projectId, url: relay.url })
-  await b.action('joinProject', { url: relay.url, owner: '苏禾', invite })
+  await b.action('joinProject', { url: relay.url, owner: 'Sam', invite })
   assert.equal((await act(b, 'list')).items.length, 0)
   browser = await chromium.launch({ channel: process.env.WORKSPACE_BROWSER || 'msedge', headless: true })
   const page = await browser.newPage({
@@ -366,7 +366,7 @@ test('团队资料库 · 创建、编辑冲突、历史恢复与窄窗口阅读'
     await page.getByLabel('文档正文').waitFor()
     await click('保存并共享')
     await page.getByRole('cell', { name: '平板, 电脑' }).waitFor()
-    const alt = await a.action('createProject', { name: '用户研究', owner: '林溪' })
+    const alt = await a.action('createProject', { name: '用户研究', owner: 'Alex' })
     await offerMaterial(
       'codex',
       {

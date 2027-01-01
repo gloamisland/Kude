@@ -13,7 +13,7 @@ mod enrollment;
 mod extensions;
 mod gateway;
 mod inbound;
-mod island;
+mod notch;
 mod knowledge;
 mod mcp;
 mod messages;
@@ -290,10 +290,10 @@ async fn desktop_action(
         "drag" => {
             let _ = window.start_dragging();
         }
-        "island" => tray::toggle(app, !island::enabled(app), true)?,
-        "reset-island" => return Ok(Value::Bool(island::reset_position(app))),
-        "locate-island" if data["keyboard"] == true => island::focus(app),
-        "locate-island" => island::reveal(app),
+        "notch" => tray::toggle(app, !notch::enabled(app), true)?,
+        "reset-notch" => return Ok(Value::Bool(notch::reset_position(app))),
+        "locate-notch" if data["keyboard"] == true => notch::focus(app),
+        "locate-notch" => notch::reveal(app),
         "attention" => {
             let n = data["count"].as_u64().unwrap_or(0).min(1000) as u32;
             let values = data["values"]
@@ -303,8 +303,8 @@ async fn desktop_action(
                 .take(4)
                 .map(|v| v.as_u64().unwrap_or_default().min(1000) as u32)
                 .collect::<Vec<_>>();
-            island::project(app, data["projectId"].as_str().unwrap_or_default());
-            island::refresh_activity(
+            notch::project(app, data["projectId"].as_str().unwrap_or_default());
+            notch::refresh_activity(
                 app,
                 data["revision"].as_u64().unwrap_or(0),
                 data["activityRows"].as_u64().unwrap_or(0).min(4) as u8,
@@ -525,11 +525,8 @@ fn initialize(
     if !smoke() {
         window::show(&handle);
     }
-    let persist = env::args().any(|a| a == "--enable-island");
-    if persist
-        || env::args().any(|a| a == "--island")
-        || window::read(&paths.home.join("island.json"))["enabled"] == true
-    {
+    let (reveal, persist) = notch::launch_flags(env::args());
+    if reveal || notch::saved_enabled(&paths.home) {
         tray::toggle(&handle, true, persist)?;
     }
     app.state::<Desktop>().update.publish(handle);
@@ -546,13 +543,13 @@ fn run() -> Result<(), String> {
     tauri::webview_version()
         .map_err(|_| "无法启动界面。请先安装或修复 Microsoft Edge WebView2 运行时。")?;
     let app = tauri::Builder::default()
-        .manage(island::Island::default())
+        .manage(notch::Notch::default())
         .invoke_handler(tauri::generate_handler![
             desktop_action,
-            island::island_review,
-            island::island_reply,
-            island::island_activity,
-            island::island_event
+            notch::notch_review,
+            notch::notch_reply,
+            notch::notch_activity,
+            notch::notch_event
         ])
         .setup(move |app| {
             if let Err(error) = initialize(app, paths, owner) {

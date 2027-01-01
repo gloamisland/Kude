@@ -27,7 +27,7 @@ test('工作台 · 本机收藏、阅读定位、交接摘要审核与暂停原�
     await g.close()
     cleanup()
   })
-  const { id: projectId } = await g.action('createProject', { name: '桌面编辑器', owner: '苏禾' })
+  const { id: projectId } = await g.action('createProject', { name: '桌面编辑器', owner: 'Sam' })
   const act = (op, data = {}) => g.action(op, { ...data, projectId })
   const spaceId = (await act('state')).spaces[0].id
   const extra = await act('createSpace', { name: '导出与分享' })
@@ -100,6 +100,15 @@ test('工作台 · 本机收藏、阅读定位、交接摘要审核与暂停原�
     await asset.focus()
     await page.keyboard.press('Space')
     await page.locator('.docPeek').waitFor()
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (text) => { window.copied = text } },
+      })
+    })
+    await button('复制查阅指令').click()
+    await button('已复制').waitFor()
+    assert.match(await page.evaluate(() => window.copied), / · v1$/)
     await page.keyboard.press('Escape')
     await page.locator('.docPeek').waitFor({ state: 'hidden' })
     await act('appearance', { key: 'theme', value: 'light' })
@@ -134,6 +143,14 @@ test('工作台 · 本机收藏、阅读定位、交接摘要审核与暂停原�
     await page.setViewportSize({ width: 1320, height: 850 })
     await page.keyboard.press('Escape')
     await page.locator('.docIndex').waitFor()
+    const leaf = (title) => page.locator('.docIndex .docLeaf').filter({ hasText: title })
+    await leaf('文本样式').click()
+    await page.locator('.docSheet .kb-markdown').waitFor()
+    assert.equal(await page.locator('.docSheet').evaluate((s) => s.scrollTop), 0)
+    await leaf('键盘导航').click()
+    await page.locator('.docOutline [aria-current]').waitFor()
+    assert.ok(await page.locator('.docSheet').evaluate((s) => s.scrollTop > 0))
+    await shot('resume')
     await page.reload()
     await page.locator('.homeFilter button').last().click()
     await page.locator('.homeAsset').first().waitFor()
@@ -157,14 +174,14 @@ test('工作台 · 本机收藏、阅读定位、交接摘要审核与暂停原�
     const card = page.locator('.homeFollow button').filter({ hasText: '确认交接' })
     await card.waitFor()
     await page.waitForFunction(() => document.documentElement.dataset.reminderSignal === 'handoff:1')
-    const island = (projectId, action) =>
+    const notch = (projectId, action) =>
       page.evaluate((detail) => window.dispatchEvent(new CustomEvent('workspace:offers', { detail })), {
         projectId,
         action,
       })
-    await island('other', 'handoff')
+    await notch('other', 'handoff')
     assert.equal(await page.locator('.transferTask').count(), 0)
-    await island(projectId, 'handoff')
+    await notch(projectId, 'handoff')
     assert.equal(await page.locator('.transferTask textarea').inputValue(), '只在本机核对')
     await button('结束本次交接').click()
     await card.waitFor({ state: 'hidden' })
@@ -266,7 +283,17 @@ test('工作台 · 本机收藏、阅读定位、交接摘要审核与暂停原�
     await visit(projectId, activity)
     await button('查阅时 v1').waitFor()
     assert.match(await page.locator('.docPeek').innerText(), /搜索与定位/)
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async () => { throw new Error('offline') } },
+      })
+    })
+    await button('复制查阅指令').click()
+    const manual = page.locator('.docManualCopy textarea')
+    assert.match(await manual.inputValue(), /设计\/文本样式 · v1$/)
     await button('看改动').click()
+    assert.equal(await manual.count(), 0)
+    assert.equal(await button('复制查阅指令').count(), 0)
     await page
       .locator('.docPeek')
       .getByText(/跳到下一处匹配/)
@@ -275,6 +302,9 @@ test('工作台 · 本机收藏、阅读定位、交接摘要审核与暂停原�
     await shot('revisions')
     await button('最新 v2').click()
     assert.doesNotMatch(await page.locator('.docPeek').innerText(), /按空格预览/)
+    await button('复制查阅指令').click()
+    assert.match(await manual.inputValue(), /设计\/文本样式 · v2$/)
+    await shot('manual-copy')
     await page.keyboard.press('Escape')
     await page.locator('.nav [title="新建空间"]').first().click()
     const field = page.getByRole('dialog').getByRole('textbox').first()
@@ -293,7 +323,7 @@ test('工作台 · 本机收藏、阅读定位、交接摘要审核与暂停原�
       .getByText(/已完成键盘导航。请核对焦点顺序/)
       .first()
       .waitFor()
-    // A second draft can arrive while Island is open. The deep link should
+    // A second draft can arrive while Notch is open. The deep link should
     // keep the draft the person chose and never silently open the newer one.
     const propose = (path, content) =>
       b.call('propose_change', {
@@ -316,7 +346,7 @@ test('工作台 · 本机收藏、阅读定位、交接摘要审核与暂停原�
     assert.equal(await page.getByLabel('文档正文').count(), 0)
     await openDraft(selected.id)
     assert.equal(await page.getByLabel('文档正文').inputValue(), '保留选区')
-    await shot('island-draft')
+    await shot('notch-draft')
     await page.keyboard.press('Escape')
     // A decision can be approved without a comment. Keep the request visible
     // while writing up the conclusion, without including it in the saved version.

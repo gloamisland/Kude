@@ -9,7 +9,7 @@ function mark(size) {
 </g>`
 }
 
-// The two island shells run without React and cannot load external images.
+// The two notch shells run without React and cannot load external images.
 async function embed(file, selector, size) {
   const html = await readFile(file, 'utf8')
   const slot = html.match(selector)
@@ -68,7 +68,7 @@ try {
   await writeFile('src-tauri/icons/compact.png', await render(64, mask))
   await writeFile('website/assets/mark.svg', tile(16) + '\n')
   await embed('website/index.html', /^( *)(<symbol id="mark"[^>]*>)[^]*?(<\/symbol>)/m, 32)
-  for (const file of ['src-tauri/island/index.html', 'desktop/island.html']) {
+  for (const file of ['src-tauri/notch/index.html', 'desktop/notch.html']) {
     await embed(file, /^( *)(<svg class="brand mark"[^>]*>)[^]*?(<\/svg>)/m, 16)
   }
 } finally {

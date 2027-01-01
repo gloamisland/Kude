@@ -50,8 +50,10 @@ test('投递详情可逐条核对待发补充，再返回原消息决定是否�
   const { page, errors } = await workspacePage(browser, a)
   await page.goto(a.url)
   await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
-  await page.locator('.hubBar').getByTitle('待办与跟进', { exact: true }).click()
-  await page.locator('.inboxTabs button').filter({ hasText: '投递队列' }).click()
+  await page.evaluate((projectId) => {
+    window.dispatchEvent(new CustomEvent('workspace:offers', { detail: { projectId, action: 'queued' } }))
+  }, projectId)
+  await page.locator('.inboxTabs button[aria-pressed=true]').filter({ hasText: '投递队列' }).waitFor()
   await page.locator('.inboxRows button.task').filter({ hasText: body }).click()
   await page
     .locator('.inboxPreview')

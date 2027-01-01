@@ -136,8 +136,8 @@ function closeInput() {
 }
 async function command({ method, params = {} }) {
   if (!gateway || stopping) throw Error('网关暂不可用')
-  if (method === 'islandActivity') return gateway.islandActivity(params)
-  if (method === 'islandDecision') return gateway.islandDecision(params)
+  if (method === 'notchActivity') return gateway.notchActivity(params)
+  if (method === 'notchDecision') return gateway.notchDecision(params)
   if (method === 'blocker') return gateway.updateBlocker()
   if (method === 'openDesktop') {
     await gateway.openDesktop(params.projectId, params.pluginId)

@@ -1,6 +1,8 @@
-# 安装与更新 Kude 0.80.0
+# 安装与更新 Kude 0.81.0
 
-[下载 Windows x64 预览版](https://github.com/gloamisland/Kude/releases)。首次安装选 `Kude-0.80.0-win-x64-setup.exe`。电脑需要 WebView2，无需另装 Node.js。项目资料库也无需 Git。
+[下载 Windows x64 预览版](https://github.com/gloamisland/Kude/releases)。首次安装选 `Kude-0.81.0-win-x64-setup.exe`。无需另装 Node.js 或 Git。
+
+如果启动时提示缺少 WebView2，请从 [微软官网下载 WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)，安装后重新打开 Kude。
 
 **从按版本分目录安装的旧版升级**　请保存草稿，从托盘退出 Kude，再手动运行新版安装程序一次。安装器会沿用登记的位置。旧更新器无法识别新版的文件结构。无需卸载或移动数据。使用 0.65.0 或更早版本时，请先看本页末尾的迁移说明。
 

@@ -25,10 +25,10 @@ try {
   relay = await createRelay({ host: '127.0.0.1', port: 0, dbPath: ':memory:' })
   sender = await open('front')
   recipient = await open('back')
-  const { id: projectId } = await sender.action('createProject', { name: '团队管理', owner: '林溪' })
+  const { id: projectId } = await sender.action('createProject', { name: '团队管理', owner: 'Alex' })
   const { id: spaceId } = await sender.action('createSpace', { projectId, name: '接受邀请' })
   const { invite } = await sender.action('hostProject', { projectId, url: relay.url })
-  await recipient.action('joinProject', { url: relay.url, invite, owner: '陈远' })
+  await recipient.action('joinProject', { url: relay.url, invite, owner: 'Sam' })
   const state = (g) => g.action('state', { projectId })
   await observe(
     async () =>

@@ -56,8 +56,8 @@
     function update(s) {
       root.dataset.workspaceVersion = s.version
       root.dataset.gatewayControls = 'true'
-      root.dataset.islandEnabled = String(s.island)
-      root.dataset.islandSaved = String(s.saved)
+      root.dataset.notchEnabled = String(s.notch)
+      root.dataset.notchSaved = String(s.saved)
       root.dataset.desktopPlugins = s.desktopPlugins.join(',')
       const button = controls.children[1]
       button.title = s.maximized ? '向下还原' : '最大化'
@@ -166,11 +166,11 @@
               if (button.isConnected) button.disabled = false
             }, 1500)
           }
-        } else if (desktopAction === 'reset-island') {
+        } else if (desktopAction === 'reset-notch') {
           button.disabled = true
-          const ok = await invoke('reset-island').catch(() => false)
+          const ok = await invoke('reset-notch').catch(() => false)
           button.disabled = false
-          if (button.isConnected) dispatch('island-reset', ok)
+          if (button.isConnected) dispatch('notch-reset', ok)
         } else if (desktopAction === 'plugin-new') {
           const ok = await invoke('plugin-new', { projectId, pluginId }).catch(() => false)
           if (button.isConnected) dispatch(ok ? 'chat-open' : 'chat-failed')
@@ -181,9 +181,9 @@
     document.addEventListener('keydown', (event) => {
       if (!event.isTrusted || event.repeat || event.key !== 'ArrowDown' || event.isComposing ||
           event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.defaultPrevented) return
-      if (!event.target.matches?.('.topReminder button[data-desktop-action="island"][aria-pressed="true"]')) return
+      if (!event.target.matches?.('.topReminder button[data-desktop-action="notch"][aria-pressed="true"]')) return
       event.preventDefault()
-      invoke('locate-island', { keyboard: true }).catch(() => {})
+      invoke('locate-notch', { keyboard: true }).catch(() => {})
     })
     document.addEventListener(
       'mousedown',

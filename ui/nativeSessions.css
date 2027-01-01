@@ -67,6 +67,7 @@ dialog.sessionPicker {
 .sessionPicker .footer .link,
 .automaticPanel + .footer .link,
 .joinedSessions .link {
+  min-height: 28px;
   font-size: 12px;
 }
 .sessionTarget,
@@ -141,16 +142,18 @@ dialog.sessionPicker {
   padding-block: 5px;
   color: var(--muted);
 }
+.sessionSearch .searchbox:only-child {
+  width: 100%;
+}
 .sessionSearch .searchbox .iconBtn {
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
 }
 .sessionSearch .agentModes {
   gap: 2px;
   max-width: 100%;
   max-height: 96px;
   overflow: auto;
-  margin-inline-start: -6px;
 }
 .sessionSearch .agentModes button {
   max-width: min(100%, 186px);
@@ -677,7 +680,6 @@ dialog.sessionPicker {
   .sessionPicker .modalBody,
   .sessionPicker .footer,
   .joinedSessions .footer {
-    padding-inline: 12px;
     gap: 9px;
   }
   .sessionRow {
@@ -729,6 +731,11 @@ dialog.sessionPicker {
   }
   .sessionPrivacy svg {
     margin-top: 3px;
+  }
+}
+@media (max-width: 470px) {
+  .sessionTarget .spacePicker > span {
+    display: none;
   }
 }
 @media (max-width: 365px) {

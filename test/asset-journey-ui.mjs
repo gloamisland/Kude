@@ -18,8 +18,8 @@ test('项目搜索 → 定位原文 → 带版本引用到空间 → 返回阅�
     await g.close()
     cleanup()
   })
-  await g.action('createProject', { name: '其他项目', owner: '苏禾' })
-  const { id: projectId } = await g.action('createProject', { name: '影像工作室', owner: '苏禾' })
+  await g.action('createProject', { name: '其他项目', owner: 'Sam' })
+  const { id: projectId } = await g.action('createProject', { name: '影像工作室', owner: 'Sam' })
   const act = (op, data = {}) => g.action(op, { ...data, projectId })
   const room = (await act('state')).spaces[0]
   await act('createSpace', { name: '客户端' })

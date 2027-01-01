@@ -72,7 +72,7 @@ test('Kude 导航与总览邀请，搜索在切换悬浮窗和侧栏后保持居
         root.toggleAttribute('data-window-controls-overlay', enabled)
         if (enabled) root.dataset.workspaceVersion = '0.0.0-test'
         else delete root.dataset.workspaceVersion
-        root.dataset.islandEnabled = String(active)
+        root.dataset.notchEnabled = String(active)
         window.dispatchEvent(new Event('workspace:desktop'))
       },
       [enabled, active],
@@ -322,9 +322,39 @@ test('Kude 导航与总览邀请，搜索在切换悬浮窗和侧栏后保持居
   const feed = page.locator('.activityFeed')
   await api.call('search_files', { query: 'rules' })
   assert.equal((await g.action('state')).knowledge.libraryReads, 0)
+  assert.equal((await g.action('state')).knowledge.lastDocument, undefined)
   assert.equal((await api.call('read_file', { path: 'rules.md', version: 1 })).content, doc.content)
   assert.equal((await g.action('state')).knowledge.libraryReads, 1)
+  assert.equal((await g.action('state')).knowledge.lastDocument, 'rules.md')
+  await page.locator('html[data-reminder-signal="read:1:rules"]').waitFor()
+  await desktop(true, true)
+  await button('应用设置').click()
+  const privacy = page.getByRole('checkbox', {name:'收起时隐藏文档名'})
+  await privacy.check()
+  await page.locator('html[data-reminder-signal="read:1"]').waitFor()
+  assert.equal(await page.evaluate(() => localStorage.getItem('kude.hideCompactDocument')), '1')
+  await privacy.uncheck()
+  await page.locator('html[data-reminder-signal="read:1:rules"]').waitFor()
+  await page.keyboard.press('Escape')
+  await desktop(false)
   await feed.getByText('rules.md').waitFor()
+  // A burst of reads must not flash every intermediate name on the desktop.
+  await page.evaluate(() => {
+    const root = document.documentElement
+    window.readSignals = []
+    window.readObserver = new MutationObserver(() => window.readSignals.push(root.dataset.reminderSignal))
+    window.readObserver.observe(root, { attributes: true, attributeFilter: ['data-reminder-signal'] })
+  })
+  for (const path of ['背景.md', '故障处理/重试步骤.md']) {
+    await g.action('library', { ...doc, op: 'save', path })
+    await api.call('read_file', { path, version: 1 })
+  }
+  await page.locator('html[data-reminder-signal="read:1:重试步骤"]').waitFor()
+  const signals = await page.evaluate(() => {
+    window.readObserver.disconnect()
+    return window.readSignals
+  })
+  assert.ok(!signals.includes('read:1:背景'))
   await page.locator('html[data-reminder-activity="1"][data-reminder-revision]').waitFor()
   const question = await front.call('ask', { spaceId, to: api.id, body: '是否自动重试？' })
   await feed.getByText('是否自动重试？').waitFor()
@@ -337,9 +367,10 @@ test('Kude 导航与总览邀请，搜索在切换悬浮窗和侧栏后保持居
   await snap('activity-mobile')
   await fit(1220)
   await page.getByRole('button', { name: /^查阅资料/ }).click()
-  assert.equal(await feed.locator('article').count(), 1)
-  await feed.getByText('rules.md').waitFor()
-  await feed.getByRole('button', { name: '打开当时的版本' }).click()
+  // The strip coalesces notifications, never the underlying activity log.
+  assert.equal(await feed.locator('article').count(), 3)
+  for (const title of ['rules.md', '背景.md', '重试步骤.md']) await feed.getByText(title).first().waitFor()
+  await feed.locator('article').filter({hasText:'rules.md'}).getByRole('button', { name: '打开当时的版本' }).click()
   await page.getByRole('dialog').waitFor()
   await page.keyboard.press('Escape')
   await requestActivity({ projectId, messageId: question.id })

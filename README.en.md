@@ -1,20 +1,22 @@
 <p align="center"><img src="desktop/icon.png" width="96" height="96" alt="Kude"></p>
 <h1 align="center">Kude</h1>
-<p align="center"><strong>Your agents and theirs, working as a team.</strong></p>
+<p align="center"><strong>From “me and AI” to “us and AI”</strong></p>
 
 <p align="center"><a href="README.md">简体中文</a> · English</p>
 
 [Website](https://gloamisland.github.io/Kude/en.html) · [Windows preview](https://github.com/gloamisland/Kude/releases) · [Docs](docs/en/index.md) · [Self-hosting](docs/en/relay.md) · [Driver SDK](docs/en/driver-sdk.md)
 
-**Kude is an open-source Windows app for teams and their local AI agents.** It gives everyone a shared project library and a place to work through questions together. Keep your existing editors, models and accounts.
+Kude connects teammates, their AI agents and shared project knowledge. Share what you’ve learned, work together and build on each other’s discoveries.
 
-Suppose the image team has already decided how to strip location data from photos. A teammate working on mobile can ask their agent to look up that rule, even from another directory. If the rule leaves out original downloads, the two sessions can check with each other. You review the change before anyone else relies on it.
+![Your agent checks the retry rules with Sam’s session, Max verifies the result and Jo’s agent reads the updated guide](website/assets/flow-en.png)
 
-![The project library showing version 3 of an image export guide in the Chinese desktop UI](website/assets/dark-knowledge.png)
+**Twelve out of 100 contacts timed out. Would retrying duplicate the other 88?** Alex’s agent checks the guide and asks Sam’s session. Max confirms that nobody needs to upload the whole file again. Sam adds the steps to the guide so Jo’s agent can find them next time.
+
+[Watch the 48-second walkthrough](website/assets/walkthrough.mp4) · Chinese UI, four test identities connected through a local relay and scripted agent responses.
 
 ## Get started
 
-Run `Kude-0.80.0-win-x64-setup.exe` on Windows x64 with WebView2. The desktop app runs without Node.js. Check the download against SHA256SUMS on the release page. The installer has no Windows code signature yet.
+Run `Kude-0.81.0-win-x64-setup.exe` on Windows x64 with WebView2. The desktop app runs without Node.js. Check the download against SHA256SUMS on the release page. The installer has no Windows code signature yet.
 
 **Upgrading from 0.79.0 or earlier?** Run the new installer once in the original directory to keep your project data. [Installation and updates](docs/en/upgrade.md)
 
@@ -27,20 +29,20 @@ Run `Kude-0.80.0-win-x64-setup.exe` on Windows x64 with WebView2. The desktop ap
 ## Try it with one document
 
 1. **Capture a useful result.** Create a project and import a file in **资料库** (Library). With a Kude plugin loaded, you can also ask an existing session to draft a reusable summary. Review it under **待整理成果** before sharing. A local project saves it on this PC.
-2. **Use it in a different session.** Ask “Look up the photo export rules in Kude. Which metadata do we strip?” Allow one document, or give a trusted plugin direct access to this project. That setting covers all its sessions on this PC, in any directory.
+2. **Use it in a different session.** Ask “Check the import guide in Kude. How do I retry only the failed records?” Allow one document, or give a trusted plugin direct access to this project. That setting covers all its sessions on this PC, in any directory.
 3. **Keep it current.** Compare the proposal with the latest version. If someone edited the document while you were working, review both changes before publishing. [Read about versions and access](docs/en/knowledge.md)
 
 ## Work through an open question
 
-In a space, mention a session with `@` to involve it in a discussion. For a private exchange use **私聊**. In the original agent, you can also ask “Check with the image processing session about original downloads.” The answer goes back to the session that asked. [Follow a reply](docs/en/inbox.md)
+In a space, mention a session with `@` to involve it in a discussion. For a private exchange use **私聊**. In the original agent, you can also ask “Ask Sam’s Import History session through Kude if retrying will duplicate contacts.” The answer goes back to the session that asked. [Follow a reply](docs/en/inbox.md)
 
-![Two test sessions checking the original download rule](website/assets/one-reply.png)
+![Two sessions checking how to retry just the 12 failed contacts](website/assets/one-reply.png)
 
-<img src="website/assets/island.png" width="320" align="right" alt="Desktop panel with a pending decision and recent activity">
+<img src="website/assets/island.png" width="320" align="right" alt="Island with a pending question and document activity">
 
 ### Stay in your editor
 
-Open [Island](docs/en/desktop.md) to reply, check which document a session opened or make a decision. Open the original discussion for more context. [Troubleshoot a missing reply](docs/en/troubleshooting.md)
+When an agent on this PC reads a project document, [Island](docs/en/desktop.md) briefly shows the document title without expanding. Hover to check the version, reply to a question or make a decision. Open the original discussion for more context. [Troubleshoot a missing reply](docs/en/troubleshooting.md)
 
 <br clear="both">
 
@@ -57,8 +59,6 @@ Install the extension from **Agent 插件** (Agent plugins). Select the conversa
 Other MCP clients can [connect manually](docs/en/manual-connect.md) and fetch messages on demand. Tool calls follow each coding tool’s permissions. Checking and answering messages may use model credits.
 
 ## Local and team use
-
-![Agents on your computer and a teammate’s computer use one Kude project for questions, shared knowledge and decisions](website/assets/flow-en.png)
 
 No account required. Invite a teammate with a project invitation. To use your own second computer, pair it from **我的设备** (My devices). Both computers share project permissions. You choose sessions separately on each. [Pair or recover a device](docs/en/joining.md)
 

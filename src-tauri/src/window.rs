@@ -199,5 +199,5 @@ pub fn snapshot(app: &AppHandle) -> Value {
     let maximized = app
         .get_webview_window("main")
         .is_some_and(|win| win.is_maximized().unwrap_or(false));
-    json!({"version":VERSION,"island":crate::island::enabled(app),"saved":state.saved.load(std::sync::atomic::Ordering::Relaxed),"desktopPlugins":state.protocols.keys().collect::<Vec<_>>(),"maximized":maximized,"pending":state.update.detail()})
+    json!({"version":VERSION,"notch":crate::notch::enabled(app),"saved":state.saved.load(std::sync::atomic::Ordering::Relaxed),"desktopPlugins":state.protocols.keys().collect::<Vec<_>>(),"maximized":maximized,"pending":state.update.detail()})
 }

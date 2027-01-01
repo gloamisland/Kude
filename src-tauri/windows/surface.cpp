@@ -14,7 +14,7 @@
 namespace {
 using namespace Gdiplus;
 constexpr int width=464, gutter=26, bodyWidth=width-2*gutter;
-// Dark surface, elevated, ink, secondary and solid from src-tauri/island/theme.css.
+// Dark surface, elevated, ink, secondary and solid from src-tauri/notch/theme.css.
 constexpr DWORD bg=0xff1d1d1f, field=0xff27272a, ink=0xfff0f0f1, muted=0xffbbbbbf, accent=0xffededee;
 enum Page { Install, Update, Remove, Finished, Removed, Busy, Failed };
 enum Role { Window, Panel, Main, Cancel, Browse, Check, Close, Progress, Input, Error, Folder };

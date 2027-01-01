@@ -67,16 +67,16 @@ fn ask(c: &mut Core, from: &str, body: &str) -> Value {
     .unwrap()
 }
 #[test]
-fn island_reply_is_addressed_once_to_the_question_sender_and_respects_other_surfaces() {
+fn notch_reply_is_addressed_once_to_the_question_sender_and_respects_other_surfaces() {
     let mut f = fixture();
     let c = f.core.as_mut().unwrap();
     let send = |c: &mut Core| {
         c.route("p","send",json!({"actor":"reader","message":{"kind":"ask","spaceId":"s","to":"me","body":"Ready?"}})).unwrap()["id"].clone()
     };
     let call = |c: &mut Core, id: &Value, ticket: &Value| {
-        crate::activity::island(
+        crate::activity::notch(
             c,
-            "islandReply",
+            "notchReply",
             &json!({"projectId":"p","messageId":id,"ticket":ticket,"text":if ticket.is_string(){json!("Confirmed")}else{Value::Null}}),
         )
     };
@@ -85,9 +85,9 @@ fn island_reply_is_addressed_once_to_the_question_sender_and_respects_other_surf
     let id = send(c);
     let q = call(c, &id, &Value::Null).unwrap();
     assert_eq!(q["body"], "Ready?");
-    assert!(crate::activity::island(
+    assert!(crate::activity::notch(
         c,
-        "islandDecision",
+        "notchDecision",
         &json!({"projectId":"p","ticket":q["ticket"],"approved":true})
     )
     .is_err());
@@ -114,7 +114,8 @@ fn island_reply_is_addressed_once_to_the_question_sender_and_respects_other_surf
 // The local library, activity, replies and decisions all use the desktop core.
 #[test]
 #[ignore = "requires headless Edge"]
-fn island_renderer() {
+fn notch_renderer() {
+    let website = std::env::var("KUDE_SITE_NOTCH").as_deref() == Ok("1");
     use std::io::{BufRead, BufReader, Write};
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
@@ -122,10 +123,16 @@ fn island_renderer() {
     let c = fixture.core.as_mut().unwrap();
     let p = c.projects.get_mut("p").unwrap();
     p["name"] = json!("影像工作室");
-    p["owner"] = json!("林溪");
+    p["owner"] = json!("Alex");
     p["spaces"][0]["name"] = json!("相册分享");
     p["agents"][0]["name"] = json!("图像处理");
     p["agents"][1]["name"] = json!("分享页");
+    if website {
+        p["name"] = json!("团队通讯录");
+        p["spaces"][0]["name"] = json!("综合讨论");
+        p["agents"][0]["name"] = json!("联系人导入");
+        p["agents"][1]["name"] = json!("文档整理");
+    }
     c.db.execute("UPDATE projects SET data=? WHERE id='p'", [p.to_string()])
         .unwrap();
     frame(c, "attach", json!({})).unwrap();
@@ -138,32 +145,58 @@ fn island_renderer() {
     )
     .unwrap()
     .unwrap();
-    let sizing = "设计/相册缩略图.md";
+    let sizing = if website { "导入与导出/导入失败怎么办.md" } else { "设计/相册缩略图.md" };
+    let text = if website {
+        "打开原任务，查看失败的记录。".to_owned()
+    } else {
+        "预览图使用长边缩放。\n".repeat(160)
+    };
     crate::team::action(
         c,
         "library",
         &json!({"projectId":"p","op":"save","path":sizing,
-        "expectedTeam":false,"base":0,"content":"预览图使用长边缩放。"}),
+        "expectedTeam":false,"base":0,"content":text}),
     )
     .unwrap()
     .unwrap();
-    frame(
-        c,
-        "call",
-        json!({"name":"read_file","args":{"path":sizing,"version":1}}),
-    )
-    .unwrap();
-    let reads = |c: &mut Core| {
-        crate::activity::island(c, "islandActivity", &json!({"projectId":"p"})).unwrap()
+    let read_document = |c: &mut Core| {
+        frame(c, "call", json!({"name":"read_file","args":{"path":sizing,"version":1}})).unwrap();
     };
-    assert_eq!(reads(c)["items"][0]["file"], "相册缩略图.md");
-    c.projects.get_mut("p").unwrap()["credentials"] = json!({});
-    assert_eq!(reads(c)["items"], json!([]));
-    c.projects.get_mut("p").unwrap()["credentials"] = Value::Null;
+    let reads = |c: &mut Core| {
+        crate::activity::notch(c, "notchActivity", &json!({"projectId":"p"})).unwrap()
+    };
+    if !website {
+        read_document(c);
+        assert_eq!(reads(c)["items"][0]["file"], "相册缩略图.md");
+        let card = reads(c)["items"][0].clone();
+        assert!(card.get("excerpt").is_none() && card.get("path").is_none());
+        let mut query = json!({"projectId":"p","reading":{"scope":"p","key":card["key"],
+            "version":card["version"], "path":path}});
+        let read = |c: &mut Core, d: &Value| crate::activity::notch(c, "notchActivity", d);
+        crate::team::action(c, "library", &json!({
+            "projectId":"p","op":"save","path":sizing,
+            "expectedTeam":false,"base":1,"content":"新版内容不应出现在旧版查阅记录中。"
+        })).unwrap().unwrap();
+        let preview = read(c, &query).unwrap();
+        assert_eq!(preview["excerpt"], text.chars().take(1400).collect::<String>());
+        assert_eq!(preview["truncated"], true);
+        assert_eq!(preview["version"], 1);
+        assert_eq!(preview["path"], sizing);
+        query["reading"]["scope"] = json!("other");
+        assert!(read(c, &query).is_err());
+        query["reading"]["scope"] = json!("p");
+        query["reading"]["version"] = json!("2");
+        assert!(read(c, &query).is_err());
+        query["reading"]["version"] = card["version"].clone();
+        c.projects.get_mut("p").unwrap()["credentials"] = json!({});
+        assert!(read(c, &query).is_err());
+        assert_eq!(reads(c)["items"], json!([]));
+        c.projects.get_mut("p").unwrap()["credentials"] = Value::Null;
+    }
     let mut child = Command::new("node")
         .creation_flags(0x08000000)
         .current_dir(PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap())
-        .arg("test/island-renderer.mjs")
+        .arg("test/notch-renderer.mjs")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -176,6 +209,15 @@ fn island_renderer() {
         let req: Value = serde_json::from_str(&line.unwrap()).unwrap();
         let action = name(&req["action"]);
         let value = match action {
+            "readDocument" if website => {
+                read_document(c);
+                reads(c)["items"][0]["file"].clone()
+            }
+            "summary" if website => crate::notch::recording_summary(
+                name(&req["data"]["signal"]),
+                req["data"]["count"].as_u64().unwrap_or_default() as u32,
+                list(&reads(c)["items"]).len() as u8,
+            ),
             "pair" => {
                 question = ask(c, "writer", "分享的照片会带上定位吗？");
                 question["id"].clone()
@@ -216,7 +258,8 @@ fn island_renderer() {
                 )
                 .unwrap(),
             "question" => {
-                sent = c.route("p","send",json!({"actor":"writer","message":{"kind":"ask","spaceId":"s","to":"me","body":"分享页需要显示具体的拍摄时间吗？"}})).unwrap();
+                let body = if website { "把只重试失败记录的步骤补进原文档吗？" } else { "分享页需要显示具体的拍摄时间吗？" };
+                sent = c.route("p","send",json!({"actor":"writer","message":{"kind":"ask","spaceId":"s","to":"me","body":body}})).unwrap();
                 sent["id"].clone()
             }
             "decision" => {
@@ -241,9 +284,9 @@ fn island_renderer() {
                     .unwrap();
                 assert!(reads(c).get("draft").is_none());
                 let draft = |c: &mut Core| {
-                    crate::activity::island(
+                    crate::activity::notch(
                         c,
-                        "islandActivity",
+                        "notchActivity",
                         &json!({"projectId":"p","draftHint":true}),
                     )
                     .unwrap()["draft"]
@@ -269,8 +312,8 @@ fn island_renderer() {
                 assert_eq!(draft["content"], "隐藏拍摄位置和具体时间，只保留日期。");
                 json!(true)
             }
-            "islandActivity" | "islandReply" | "islandDecision" => {
-                crate::activity::island(c, action, &req["data"]).unwrap()
+            "notchActivity" | "notchReply" | "notchDecision" => {
+                crate::activity::notch(c, action, &req["data"]).unwrap()
             }
             _ => panic!("unexpected renderer request"),
         };
@@ -287,6 +330,10 @@ fn island_renderer() {
     let reply = c.message("p", &reply_id).unwrap();
     assert_eq!(reply["from"], "me");
     assert_eq!(reply["to"], "writer");
+    if website {
+        assert_eq!(reply["body"], "可以，记得说明不用重新上传整个文件。");
+        return;
+    }
     assert_eq!(reply["body"], "只显示日期，具体时间也隐藏吧。");
     assert_eq!(
         c.message("p", name(&decision["id"])).unwrap()["status"],
@@ -305,7 +352,7 @@ fn frame(c: &mut Core, op: &str, params: Value) -> Reply {
     )
 }
 #[test]
-fn island_read_context_requires_a_delivered_question_for_this_session() {
+fn notch_read_context_requires_a_delivered_question_for_this_session() {
     let mut f = fixture();
     let c = f.core.as_mut().unwrap();
     frame(c, "attach", json!({})).unwrap();
@@ -386,7 +433,7 @@ fn mcp_reads_only_the_exact_quoted_revision_and_checks_freshness() {
         read(c, json!({"path":path,"version":1})).unwrap()["content"],
         "之前讨论的文字"
     );
-    assert_eq!(c.library_reads.get("p"), Some(&1));
+    assert_eq!(c.library_reads.get("p").map(|r| r.seq), Some(1));
     assert!(read(c, json!({"path":path,"version":1,"expectedSnapshot":"2"})).is_err());
     for version in [
         json!(0),
@@ -398,12 +445,12 @@ fn mcp_reads_only_the_exact_quoted_revision_and_checks_freshness() {
     ] {
         assert!(read(c, json!({"path":path,"version":version})).is_err());
     }
-    assert_eq!(c.library_reads.get("p"), Some(&1));
+    assert_eq!(c.library_reads.get("p").map(|r| r.seq), Some(1));
     assert_eq!(
         read(c, json!({"path":path})).unwrap()["content"],
         "已经更新"
     );
-    assert_eq!(c.library_reads.get("p"), Some(&2));
+    assert_eq!(c.library_reads.get("p").map(|r| r.seq), Some(2));
 }
 
 #[test]
@@ -532,6 +579,15 @@ fn unbound_read_prefers_an_explicit_path_and_revocation_clears_unclaimed_content
     let first = redeem(get(c));
     assert_eq!(first["document"]["content"], "最新版", "{first}");
     assert!(first["readerScopes"].is_null());
+    let activity = crate::activity::notch(c, "notchActivity", &json!({"projectId":"p"})).unwrap();
+    let latest = &activity["items"][0];
+    assert_eq!(latest["actorName"], "本机 Agent");
+    assert_eq!(latest["file"], "guide.md");
+    assert_eq!(latest["version"], "1");
+    let routes = crate::activity::collaboration(c, "p", &json!({})).unwrap();
+    let target = list(&routes["items"]).iter().find(|row| row["key"] == latest["key"]).unwrap();
+    assert_eq!(target["path"], "guide.md");
+    assert!(latest.get("path").is_none() && latest.get("content").is_none());
     std::thread::sleep(std::time::Duration::from_millis(1050));
     let outstanding = get(c);
     let dir = crate::offers::directory(&f.home, false).unwrap().unwrap();
@@ -651,8 +707,8 @@ fn discussion_renderer() {
             writeln!(input, "{}", asked["id"]).unwrap();
             continue;
         }
-        if matches!(name(&request["action"]), "islandActivity" | "islandReply") {
-            let result = crate::activity::island(c, name(&request["action"]), &request["data"]);
+        if matches!(name(&request["action"]), "notchActivity" | "notchReply") {
+            let result = crate::activity::notch(c, name(&request["action"]), &request["data"]);
             let reply = match result {
                 Ok(v) => json!({"value":v}),
                 Err(e) => json!({"error":e}),

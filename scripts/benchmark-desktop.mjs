@@ -31,7 +31,7 @@ const { values: options } = parseArgs({
     runs: { type: 'string', default: '6' },
     fresh: { type: 'string', default: '3' },
     only: { type: 'string' },
-    island: { type: 'boolean', default: false },
+    notch: { type: 'boolean', default: false },
     project: { type: 'boolean', default: false },
     out: { type: 'string' },
     electron: { type: 'string', default: 'release/AgentWorkspace-0.65.0-win-x64' },
@@ -46,7 +46,7 @@ assert.ok(Number.isInteger(settle) && settle >= 1000 && settle <= 60000)
 assert.ok(Number.isInteger(retries) && retries >= 0 && retries <= 3)
 const interval = settle < 4000 ? 400 : 1100
 const output =
-  options.out ?? 'desktop-benchmark' + (options.project ? '-project' : '') + (options.island ? '-island' : '')
+  options.out ?? 'desktop-benchmark' + (options.project ? '-project' : '') + (options.notch ? '-notch' : '')
 assert.match(output, /^[a-zA-Z0-9_-]{1,64}$/)
 const runs = Number(options.runs),
   fresh = Number(options.fresh)
@@ -136,7 +136,7 @@ function report(data) {
     '',
     scenario +
       '，悬浮窗' +
-      (options.island ? '开启，默认收起' : '关闭') +
+      (options.notch ? '开启，默认收起' : '关闭') +
       '。计划每版新配置 ' +
       fresh +
       ' 次、复用配置 ' +
@@ -253,7 +253,7 @@ function report(data) {
     '## 测量方法',
     '',
     '- 仅使用发行包临时副本，关闭托盘，交错串行启动，按轮替换先后顺序。新配置保留系统缓存，复用轮使用对应的新配置目录。' +
-      (options.island ? '悬浮窗只写启用偏好，旧版临时副本取消自动展开。' : ''),
+      (options.notch ? '悬浮窗只写启用偏好，旧版临时副本取消自动展开。' : ''),
     '- 从发起进程启动开始，等主窗口可见、界面控件可用、网关已授权，再经过两个绘制帧，以网关收到就绪通知为终点。时间线为相对启动的中位数。各阶段可能重叠，浏览器计时与进程时间存在取整偏差。',
     '- 就绪后约 ' +
       settle +
@@ -311,7 +311,7 @@ const nonce=${notice}
 const inspect=()=>{
   const el=document.querySelector('${screen}')
   return {visible:document.visibilityState==='visible',button:!!el,enabled:!!el&&!el.disabled&&el.getAttribute('aria-busy')!=='true',sized:!!el?.getClientRects().length,
-    island:!${options.island}||document.documentElement.dataset.islandEnabled==='true',
+    notch:!${options.notch}||(document.documentElement.dataset.notchEnabled??document.documentElement.dataset.islandEnabled)==='true',
     ready:document.documentElement.dataset.workspaceUpdateReady==='ready',signed:!!sessionStorage.getItem('tandem')}
 }
 const send=(extra)=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+sessionStorage.getItem('tandem')},
@@ -389,7 +389,9 @@ async function runOne(engine, tree, home, kind) {
   await mkdir(home, { recursive: true })
   if (kind === 'fresh') {
     if (options.project) await createFixture(tree, home)
-    if (options.island) await writeFile(join(home, 'island.json'), JSON.stringify({ enabled: true }))
+    // The Electron and previous Tauri baselines predate the Notch rename.
+    if (options.notch)
+      await writeFile(join(home, engine === 'tauri' ? 'notch.json' : 'island.json'), JSON.stringify({ enabled: true }))
   }
   const ready = join(home, 'benchmark-ready'),
     stop = join(home, 'benchmark-stop')
@@ -516,7 +518,7 @@ const data = {
   date: new Date().toISOString(),
   os: release(),
   screen: options.project ? 'one space, two offline identities and 12 posts' : 'welcome',
-  island: options.island,
+  notch: options.notch,
   runs,
   fresh,
   settle,

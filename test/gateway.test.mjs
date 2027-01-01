@@ -1243,14 +1243,14 @@ test('找回旧问题按当前身份分页，替换过的答复和其他会话�
   assert.ok(hit.latestReply.excerpt.length < 350)
   assert.equal((await a.call('check_inbox')).length, 2)
 })
-test('Island 仅在明确开启时显示短预览，按问题 ID 聚合答复', async (t) => {
+test('Notch 仅在明确开启时显示短预览，按问题 ID 聚合答复', async (t) => {
   const { projectId, g, add, spaceId } = await fixture(t)
   const a = await add('设计'),
     b = await add('开发')
   await a.mcp('attach')
   await b.mcp('attach')
   const { id } = await a.call('ask', { spaceId, to: b.id, body: '几点开始？' })
-  const read = async (previewText) => (await g.islandActivity({ projectId, previewText })).items
+  const read = async (previewText) => (await g.notchActivity({ projectId, previewText })).items
   const [before] = await read(true)
   assert.equal(before.questionPreview, '几点开始？')
   await b.call('reply_if_open', { id, body: '16:30\n开场。' })
@@ -1262,7 +1262,7 @@ test('Island 仅在明确开启时显示短预览，按问题 ID 聚合答复', 
   for (const flag of [undefined, false, 'true'])
     assert.doesNotMatch(JSON.stringify(await read(flag)), /几点开始|开场/)
 })
-test('Island 只关联答复方为原问题查阅的资料，同版本重复查阅合并但保留明细', async (t) => {
+test('Notch 只关联答复方为原问题查阅的资料，同版本重复查阅合并但保留明细', async (t) => {
   const { projectId, g, act, add, spaceId } = await fixture(t)
   const a = await add('分享页')
   const b = await add('图像处理')
@@ -1277,7 +1277,7 @@ test('Island 只关联答复方为原问题查阅的资料，同版本重复查�
   await read(b)
   await b.call('reply_if_open', { id, body: 'PRIVATE_REPLY' })
   await read(b)
-  const { items } = await g.islandActivity({ projectId })
+  const { items } = await g.notchActivity({ projectId })
   assert.doesNotMatch(JSON.stringify(items), /规范\/|PRIVATE_/)
   const answer = items.find((m) => m.kind === 'reply')
   const related = items.filter((m) => m.trailFor)
@@ -1290,17 +1290,17 @@ test('Island 只关联答复方为原问题查阅的资料，同版本重复查�
   assert.equal((await act('collaboration')).items.filter((m) => m.kind === 'file').length, 4)
   assert.equal((await act('activity', { id: b.id })).items.filter((m) => m.path === path).length, 3)
 })
-test('Island 仅显示当前项目的协作摘要，切换中丢弃旧结果，附件与转交不带正文', async (t) => {
+test('Notch 仅显示当前项目的协作摘要，切换中丢弃旧结果，附件与转交不带正文', async (t) => {
   const { projectId, g, act, add, state, spaceId } = await fixture(t)
   const a = await add('客户端')
   const b = await add('账户服务')
   await a.mcp('attach')
   await b.mcp('attach')
-  const view = () => g.islandActivity({ projectId })
+  const view = () => g.notchActivity({ projectId })
   assert.deepEqual(await view(), { projectId, items: [] })
-  await assert.rejects(g.islandActivity({ projectId: 'unknown' }))
-  await assert.rejects(a.call('islandActivity', { projectId }))
-  await assert.rejects(act('islandActivity'))
+  await assert.rejects(g.notchActivity({ projectId: 'unknown' }))
+  await assert.rejects(a.call('notchActivity', { projectId }))
+  await assert.rejects(act('notchActivity'))
   const { id } = await a.call('ask', {
     to: b.id,
     spaceId,
@@ -1335,10 +1335,10 @@ test('Island 仅显示当前项目的协作摘要，切换中丢弃旧结果，�
   const other = await g.action('createProject', { name: '另一个项目', owner: '小林' })
   await assert.rejects(inFlight, /当前项目/)
   await assert.rejects(view(), /当前项目/)
-  assert.deepEqual(await g.islandActivity({ projectId: other.id }), { projectId: other.id, items: [] })
+  assert.deepEqual(await g.notchActivity({ projectId: other.id }), { projectId: other.id, items: [] })
   await act('selectProject')
   assert.deepEqual(await view(), latest)
-  await assert.rejects(g.islandActivity({ projectId: other.id }))
+  await assert.rejects(g.notchActivity({ projectId: other.id }))
 })
 
 test('本机协作摘要只沿用当前仓库、原附件和可见空间，不读取工具正文或代签收', async (t) => {

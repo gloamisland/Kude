@@ -30,9 +30,9 @@ export async function libraryPair(t) {
     )
   }
   const [a, b] = users
-  const { id: projectId } = await a.action('createProject', { name: '开发者平台', owner: '林溪' })
+  const { id: projectId } = await a.action('createProject', { name: '开发者平台', owner: 'Alex' })
   const { invite } = await a.action('hostProject', { projectId, url: relay.url })
-  await b.action('joinProject', { url: relay.url, owner: '苏禾', invite })
+  await b.action('joinProject', { url: relay.url, owner: 'Sam', invite })
   const spaceId = (await a.action('state', { projectId })).spaces[0].id
   const agent = async (name) => {
     const { id } = await a.action('addAgent', { projectId, name, host: 'Other', spaceIds: [spaceId] })

@@ -166,6 +166,11 @@
   overflow: auto;
   padding: 2px 7px 18px;
 }
+.inboxRows:has(> .empty) {
+  display: flex;
+  flex-direction: column;
+  padding-block: 8px;
+}
 .inboxSection .loadInbox {
   width: 100%;
   padding: 8px;

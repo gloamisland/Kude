@@ -89,7 +89,13 @@ export async function createRelay({
     : createServer(options)
   if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 })
   const directory = openDirectory(dbPath)
-  const library = openLibrary(libraryDir, librarySources)
+  let library
+  try {
+    library = openLibrary(libraryDir, librarySources)
+  } catch (error) {
+    directory.close()
+    throw error
+  }
   const connections = new Map()
   const pending = new Map()
   const dirty = new Map()
@@ -108,7 +114,7 @@ export async function createRelay({
   }
   let ops
   function snapshot() {
-    const live = [...connections.values()].filter((l) => l.ready)
+    const live = [...connections.values()].filter(routable)
     return {
       ready: !stopping && directory.ready(),
       startedAt,
@@ -125,7 +131,8 @@ export async function createRelay({
     else if (error.code === 'offline') totals.offline++
     else totals.rejected++
   }
-  const isOnline = (id) => connections.get(id)?.ready === true
+  const routable = (link) => link?.ready === true && link.ws.readyState === WebSocket.OPEN
+  const isOnline = (id) => routable(connections.get(id))
   const members = (project) =>
     directory.members(project).map((m) => ({ ...m, gatewayOnline: isOnline(m.id) }))
 
@@ -238,6 +245,7 @@ export async function createRelay({
         const ok = !stopping && directory.ready()
         return write(res, ok ? 200 : 503, { ok })
       }
+      fail(!stopping, 503, 'service_restart')
       checkRequest(req)
       fail(req.method === 'POST', 404, 'not_found')
       if (req.url === '/v1/library') directory.authenticate(bearer(req))
@@ -263,7 +271,7 @@ export async function createRelay({
         case '/v1/discussions/claim': {
           const link = connections.get(user.id)
           fail(
-            link?.ready && link.ws.readyState === WebSocket.OPEN && body?.lease === link.handoffLease,
+            routable(link) && body?.lease === link.handoffLease,
             409,
             'handoff_stale',
           )
@@ -469,6 +477,7 @@ export async function createRelay({
   http.on('upgrade', (req, socket, head) => {
     socket.on('error', () => socket.destroy())
     try {
+      fail(!stopping, 503, 'service_restart')
       const budget = checkRequest(req)
       fail(req.method === 'GET' && req.url === '/v1/connect', 404, 'not_found')
       const user = directory.authenticate(bearer(req))
@@ -496,6 +505,7 @@ export async function createRelay({
     })
   } catch (e) {
     await ops?.close()
+    library.close()
     directory.close()
     throw e
   }
@@ -508,6 +518,7 @@ export async function createRelay({
   }, 3600000).unref()
   const heartbeat = setInterval(() => {
     for (const link of connections.values()) {
+      if (link.ws.readyState !== WebSocket.OPEN) continue
       if (!link.alive) {
         totals.missedHeartbeats++
         link.ws.terminate()
@@ -518,6 +529,30 @@ export async function createRelay({
     }
   }, heartbeatMs)
   heartbeat.unref()
+  let shutdown
+  async function drain() {
+    stopping = true
+    clearInterval(heartbeat)
+    clearInterval(maintenance)
+    for (const timer of dirty.values()) clearTimeout(timer)
+    dirty.clear()
+    // Let accepted requests finish and send a restart frame after buffered messages.
+    // A stalled upload or an unresponsive peer must not block a deployment.
+    const closing = new Promise((resolve) => http.close(resolve))
+    const drained = new Promise((resolve) => sockets.close(resolve))
+    for (const ws of sockets.clients) ws.close(1012, 'service_restart')
+    const deadline = setTimeout(() => {
+      for (const ws of sockets.clients) ws.terminate()
+      http.closeAllConnections()
+    }, 2000).unref()
+    try {
+      await Promise.all([closing, drained, ops?.close()])
+    } finally {
+      clearTimeout(deadline)
+      library.close()
+      directory.close()
+    }
+  }
   return {
     opsUrl: ops?.url,
     url:
@@ -525,20 +560,8 @@ export async function createRelay({
       (host.includes(':') ? '[' + host + ']' : host) +
       ':' +
       http.address().port,
-    async close() {
-      if (stopping) return
-      stopping = true
-      clearInterval(heartbeat)
-      clearInterval(maintenance)
-      for (const timer of dirty.values()) clearTimeout(timer)
-      dirty.clear()
-      for (const ws of sockets.clients) ws.terminate()
-      sockets.close()
-      const closing = new Promise((resolve) => http.close(resolve))
-      http.closeAllConnections()
-      await Promise.all([closing, ops?.close()])
-      library.close()
-      directory.close()
+    close() {
+      return (shutdown ??= drain())
     },
   }
 }

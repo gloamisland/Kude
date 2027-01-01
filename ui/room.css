@@ -513,16 +513,39 @@
   font-weight: 600;
   font-size: 14px;
 }
+.chatMessage .msgMeta:has(.address) {
+  column-gap: 6px;
+  row-gap: 2px;
+}
+.chatMessage .msgMeta:has(.address) .messageAuthor {
+  gap: 6px;
+}
+.chatMessage .msgMeta:has(.address) .messageIdentity {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.chatMessage .msgMeta:has(.address) .messageOwner {
+  font-size: inherit;
+  margin-right: 3px;
+}
 .chatMessage .msgMeta .address {
-  min-width: 0;
-  max-width: 100%;
-  order: 2;
+  color: var(--author);
+  margin-inline-end: 4px;
 }
 .chatMessage.mineMessage .msgMeta .address {
-  order: -3;
+  order: -1;
+  flex-direction: row-reverse;
+  margin-inline: 4px 0;
+}
+.chatMessage.mineMessage .msgMeta .address svg {
+  transform: rotate(180deg);
 }
 .chatMessage.mineMessage .msgMeta time {
-  order: -1;
+  order: -2;
+}
+.chatMessage.mineMessage .msgMeta .sentCheck {
+  order: -3;
 }
 .chatMessage .msgMeta .sentCheck {
   order: -2;
@@ -1149,13 +1172,30 @@
   text-decoration: underline;
 }
 .peopleList {
-  padding: 14px 10px;
+  --roster-inset: 8px;
+  padding: 16px 10px;
 }
 .peopleList > .row {
-  margin: 0 6px 10px;
+  padding: 0 var(--roster-inset);
+  margin-bottom: 6px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.peopleList > .row:not(:first-child) {
+  margin-top: 18px;
+}
+.peopleList > .inspectorLink {
+  padding-inline: var(--roster-inset);
+  min-height: 32px;
+}
+.peopleList .rosterEntry + .inspectorLink {
+  margin-top: 8px;
+}
+.peopleList .rosterEntry > .iconBtn {
+  margin-right: 2px;
 }
 .roster {
-  padding: 9px 6px 9px 8px;
+  padding: 9px var(--roster-inset, 8px);
   gap: 10px;
 }
 .rosterEntry {

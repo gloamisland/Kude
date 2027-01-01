@@ -68,65 +68,47 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     assert.equal(await page.locator('[data-target=download]').isVisible(), false)
     assert.equal(await page.locator('#get-app').getAttribute('href'), '#start')
     for (const w of [320, 390, 770, 980, 1440]) await width(w)
-    assert.deepEqual(
-      (await page.locator('.sessions .endpoint').allInnerTexts()).map((label) => label.trim()),
-      Array(4).fill(en ? 'Local agent' : '本地 Agent'),
-    )
-    assert.equal(await page.locator('.participant use[href="#local-agent"]').count(), 4)
-    const labels = await page.locator('.participant .source-label').allInnerTexts()
-    assert.equal(new Set(labels.map((label) => label.trim())).size, 4)
-    assert.equal(await page.locator('.sessions').count(), 2)
-    assert.equal(await page.locator('.local .participant').count(), 2)
-    assert.equal(await page.locator('.peers .participant').count(), 2)
-    assert.equal(await page.locator('.network button').count(), 0)
-    const resources = page.locator('.network .project-node')
-    assert.deepEqual(await resources.allInnerTexts(), en ? ['Project knowledge', 'Human decisions'] : ['项目知识', '人工决策'])
-    for (const [index, name] of ['knowledge', 'desktop'].entries()) {
-      const link = resources.nth(index)
-      const target = new URL(await link.getAttribute('href'), page.url())
-      assert.ok(target.pathname.endsWith('/guide/' + (en ? 'en-' : '') + name + '.html'))
-    }
-    await resources.first().focus()
-    await page.keyboard.press('Tab')
-    assert.equal(await resources.last().evaluate((el) => document.activeElement === el), true)
-    await resources.last().blur()
-    for (const w of [320, 390, 620, 621, 720, 900, 901, 1440]) {
-      await width(w)
-      await page.waitForFunction(() => {
-        const boxes = (selector) => Array.from(document.querySelectorAll(selector), (el) => el.getBoundingClientRect())
-        const [hub] = boxes('.hub-icon')
-        const [top, bottom] = boxes('.project-node')
-        const [upper, lower] = boxes('.wires .branch')
-        const lines = boxes('.wires .rail')
-        const cards = boxes('.participant')
-        const near = (a, b) => Math.abs(a - b) < 2
-        return lines.length === 4 && upper && lower &&
-          near(upper.top, top.bottom) && near(upper.bottom, hub.top) &&
-          near(lower.top, hub.bottom) && near(lower.bottom, bottom.top) &&
-          near(upper.left, hub.left + hub.width / 2) && near(lower.left, upper.left) &&
-          near(upper.height, lower.height) &&
-          cards.every((card, i) => i < 2
-            ? near(lines[i].left, card.right) && near(lines[i].right, hub.left)
-            : near(lines[i].right, card.left) && near(lines[i].left, hub.right))
-      })
-      assert.equal(await page.locator('.branch').first().evaluate((el) => getComputedStyle(el).strokeDasharray !== 'none'), true)
-      for (const side of ['local', 'peers']) {
-        const [upper, lower] = await page.locator('.' + side + ' .participant').evaluateAll((nodes) =>
-          nodes.map((node) => node.getBoundingClientRect().toJSON()),
-        )
-        assert.ok(lower.top - upper.bottom >= 50)
-      }
-      if (w === 320) await snap(en ? 'flow-small-en' : 'flow-small')
-    }
+    assert.equal(await page.locator('.wires path').count(), 4)
+    assert.equal(await page.locator('.person').count(), 4)
+    assert.equal(await page.locator('.transport').isVisible(), false)
     assert.equal(
       await page.locator('.fabric').evaluate((el) => el.getAnimations({ subtree: true }).length),
       0,
     )
+    assert.equal(await page.locator('.m4').evaluate((el) => getComputedStyle(el).opacity), '1')
+    for (const w of [320, 390, 620, 621, 790, 791, 980, 1440]) {
+      await width(w)
+      const fits = await page.locator('.fabric').evaluate((el) => {
+        const nodes = [...el.querySelectorAll('.person,.sheet')]
+        const rects = nodes.map((n) => n.getBoundingClientRect())
+        return rects.every(
+          (r, i) =>
+            nodes[i].scrollWidth <= nodes[i].clientWidth + 1 &&
+            rects.every(
+              (b, j) =>
+                j === i || r.right <= b.left || b.right <= r.left || b.bottom <= r.top || r.bottom <= b.top,
+            ),
+        )
+      })
+      assert.ok(fits, 'diagram overlaps at ' + w + ' ' + prefix)
+    }
     await page.emulateMedia({ reducedMotion: 'no-preference' })
-    await page.waitForFunction(
-      () => document.querySelector('.wires').getAnimations({ subtree: true }).length > 0,
+    await page.locator('.playing').click()
+    assert.equal(
+      await page
+        .locator('.fabric')
+        .evaluate((el) => el.getAnimations({ subtree: true }).some((a) => a.playState === 'running')),
+      false,
     )
+    await page.locator('.transport').click()
+    await page
+      .locator('.fabric')
+      .evaluate((el) => el.getAnimations({ subtree: true }).forEach((a) => a.finish()))
+    await page.locator('.transport:not(.playing)').waitFor()
+    await page.locator('.transport').click()
+    await page.locator('.playing').waitFor()
     await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.locator('.transport').waitFor({ state: 'hidden' })
     const checkGuide = async (link, slug) => {
       const url = new URL(await link.getAttribute('href'), page.url())
       assert.ok(url.pathname.endsWith('/guide/' + prefix + slug + '.html'))
@@ -136,28 +118,68 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     const paths = ['quickstart', 'joining', 'relay']
     const cards = page.locator('#start .columns > div')
     assert.equal(await cards.count(), paths.length)
-    for (const [i, slug] of paths.entries())
-      await checkGuide(cards.nth(i).locator('a').first(), slug)
-    const topics = ['knowledge', 'knowledge', 'inbox', 'desktop']
-    const tabs = await page.locator('.steps button').all()
-    assert.equal(tabs.length, topics.length)
+    for (const [i, slug] of paths.entries()) await checkGuide(cards.nth(i).locator('a').first(), slug)
+    const topics = ['knowledge', 'inbox', 'desktop']
     for (const viewport of [1440, 360]) {
       await width(viewport)
-      for (const [i, tab] of tabs.entries()) {
-        await tab.click()
-        await checkGuide(page.locator('#tour figcaption a'), topics[i])
-        const description = page.locator('#tour .step-description')
-        assert.equal(await description.isVisible(), true)
-        assert.equal(await description.textContent(), await tab.locator('.step-summary').textContent())
-        const preview = page.locator('.zoom img')
-        await preview.evaluate((el) => el.decode())
-        assert.equal(await preview.getAttribute('src'), 'assets/' + await tab.getAttribute('data-image') + '.png')
-        assert.equal(await tab.getAttribute('aria-pressed'), 'true')
-        await page.locator('.zoom').click()
-        await page.locator('dialog[open]').waitFor()
+      for (const [i, slug] of topics.entries()) {
+        const feature = page.locator('.feature').nth(i)
+        await checkGuide(feature.locator('a'), slug)
+        assert.equal(await feature.locator('.scene-control').isVisible(), false)
+        await feature.locator('.zoom').click()
+        await page.locator('dialog[open] img').evaluate((img) => img.decode())
         await page.keyboard.press('Escape')
+        assert.equal(await page.locator('dialog').isVisible(), false)
       }
     }
+    // Fresh navigation with motion enabled exercises viewport-driven playback.
+    await width(1440)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.reload()
+    assert.equal(await page.locator('.pitch small').count(), 0)
+    assert.doesNotMatch(await page.locator('#start').innerText(), /WebView2/i)
+    for (const scene of await page.locator('#tour .scene').all()) {
+      const awaitState = (state) =>
+        scene
+          .locator('..')
+          .locator('.scene[data-state="' + state + '"]')
+          .waitFor()
+      const playback = scene.locator('.scene-control')
+      await scene.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+      await awaitState('playing')
+      await playback.click()
+      await awaitState('paused')
+      await playback.click()
+      await awaitState('playing')
+      await scene.locator('.zoom').click()
+      await awaitState('away')
+      await page.locator('dialog[open] video').waitFor()
+      assert.equal(await page.locator('#caption').isVisible(), false)
+      await page.keyboard.press('Escape')
+      await awaitState('playing')
+      await scene.locator('video').evaluate(async (v) => {
+        if (v.readyState < 2)
+          await new Promise((ok, fail) => {
+            v.onloadeddata = ok
+            v.onerror = fail
+          })
+        if (v.videoWidth < 900 || !(v.duration > 5)) throw Error('Missing product recording')
+        v.currentTime = v.duration - 0.14
+      })
+      await awaitState('done')
+      await playback.click()
+      await awaitState('playing')
+    }
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.locator('.scene-control').last().waitFor({ state: 'hidden' })
+    await page.locator('.demo').click()
+    await page.waitForFunction(() => document.querySelector('.viewer video').currentTime > 0)
+    await page.locator('.viewer video').evaluate((v) => {
+      v.currentTime = 21
+    })
+    await page.locator('#caption').filter({ hasText: '12' }).waitFor()
+    await page.locator('.viewer button').click()
+    await page.waitForFunction(() => !document.querySelector('.viewer video').hasAttribute('src'))
     await width(1440)
     await theme.click()
     assert.equal(await mode(), 'light')
@@ -194,7 +216,7 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     await page.locator('main :target').first().waitFor()
     assert.equal(await mode(), 'dark')
     await page.locator('.brand').click()
-    await page.waitForURL(url => url.pathname.endsWith(en ? '/en.html' : '/index.html'))
+    await page.waitForURL((url) => url.pathname.endsWith(en ? '/en.html' : '/index.html'))
     assert.equal(await page.locator('html').getAttribute('lang'), en ? 'en' : 'zh-CN')
     assert.equal(await mode(), 'dark')
   }
@@ -233,8 +255,14 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
   })
   await open()
   assert.equal(await page.locator('#source-hint').isVisible(), false)
-  assert.equal(await page.locator('#get-app').getAttribute('href'), await page.locator('[data-target=download]').getAttribute('href'))
-  assert.equal(await page.locator('header a.repository').getAttribute('href'), 'https://github.com/example/workspace')
+  assert.equal(
+    await page.locator('#get-app').getAttribute('href'),
+    await page.locator('[data-target=download]').getAttribute('href'),
+  )
+  assert.equal(
+    await page.locator('header a.repository').getAttribute('href'),
+    'https://github.com/example/workspace',
+  )
   assert.equal(
     await page.locator('meta[property="og:image"]').getAttribute('content'),
     'https://example.org/workspace/assets/social.png',

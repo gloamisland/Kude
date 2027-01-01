@@ -32,7 +32,8 @@ import { Agents, AgentDialogs, SettingsPage, TeamAddress, teamAddress } from './
 import { Room, DecisionDialog, HandoffMention, BriefAnswer } from './Room'
 import { AudienceDialog } from './Audience'
 import { DeliveryDialog, InboxPage, todoGroups } from './Inbox'
-import { compactHint } from '../src-tauri/island/status.js'
+import { compactHint } from '../src-tauri/notch/status.js'
+import { useCompactPrivacy } from './DesktopControls'
 import {
   Documents,
   Readers,
@@ -361,11 +362,14 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
   )
   // Compare successive live snapshots. Never replay history when switching projects.
   const lastAnswers = useRef(null)
+  const [hideTitle] = useCompactPrivacy()
   const [burst, setBurst] = useState(null)
+  const readSource =
+    data.relay.status === 'local' ? 'local' : data.relay.status === 'unauthorized' ? 'blocked' : 'team'
+  const readTitle = data.knowledge?.lastDocument
   useEffect(() => {
     const reads = data.knowledge?.libraryReads ?? data.knowledge?.readsVersion ?? 0
-    const since =
-      data.relay.status === 'local' ? 'local' : data.relay.status === 'unauthorized' ? 'blocked' : 'team'
+    const since = readSource
     const ids = new Set(),
       asks = new Set()
     for (const m of messages) {
@@ -387,7 +391,7 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     }
     const last = lastAnswers.current
     lastAnswers.current = offline ? null : { projectId: project.id, ids, asks, reads, since }
-    if (!last || last.projectId !== project.id || offline || project.demo) {
+    if (!last || last.projectId !== project.id || last.since !== since || offline || project.demo) {
       setBurst(null)
       return
     }
@@ -399,13 +403,17 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
         : [...asks].some((id) => !last.asks.has(id))
           ? 'contact'
           : null
-    if (pulse)
+    if (pulse) {
+      const started = performance.now()
       setBurst((old) => {
         // A run of reads shouldn't obscure a result or keep restarting the timer.
         const current = old?.projectId === project.id ? old : null
         if (current && pulse !== 'answered' && (current.pulse !== 'read' || pulse === 'read')) return current
         return {
           projectId: project.id,
+          since,
+          started,
+          document: pulse === 'read' ? readTitle : null,
           pulse,
           count:
             pulse === 'answered'
@@ -413,6 +421,7 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
               : 1,
         }
       })
+    }
   }, [
     messages,
     project.id,
@@ -420,15 +429,28 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     project.demo,
     actor,
     project.humanId,
-    data.relay.status,
+    readSource,
+    readTitle,
     data.knowledge?.libraryReads,
     data.knowledge?.readsVersion,
   ])
   useEffect(() => {
     if (!burst) return
-    const timer = setTimeout(() => setBurst(null), 4500)
+    const timer = setTimeout(() => setBurst(null), Math.max(0, 4500 - (performance.now() - burst.started)))
     return () => clearTimeout(timer)
   }, [burst])
+  // Keep the first title legible during a fan-out of tool calls. Show the
+  // final title once the burst settles, without extending the original pulse.
+  useEffect(() => {
+    if (burst?.pulse !== 'read' || !readTitle || burst.document === readTitle || burst.settled) return
+    const delay = Math.max(400, burst.started + 1400 - performance.now())
+    if (performance.now() + delay > burst.started + 3100) return
+    const timer = setTimeout(() => {
+      setBurst((old) => (old === burst ? { ...old, document: readTitle, settled: true } : old))
+    }, delay)
+    return () => clearTimeout(timer)
+  }, [burst, readTitle])
+  const live = burst?.projectId === project.id && burst.since === readSource ? burst : null
   const offers = useLocalOffers(request, project.demo)
   const pendingDrafts = usePendingDrafts(request, project, data.relay, data.revision)
   const transfers = [
@@ -458,14 +480,17 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
         pending,
         queued,
         offline || data.relay.status === 'unauthorized',
-        burst?.projectId === project.id && burst.pulse === 'answered' ? burst.count : 0,
+        live?.pulse === 'answered' ? live.count : 0,
         offers.length,
         offers.filter((row) => row.kind === 'lookup').length,
         offers.filter((row) => row.question).length,
         {
           handoffs: handoffs.length,
+          relayOffline: data.relay.status === 'offline',
           drafts: pendingDrafts.length,
-          pulse: burst?.projectId === project.id ? burst.pulse : null,
+          pulse: live?.pulse,
+          document: hideTitle ? '' : live?.document,
+          progress: data.knowledge?.libraryProgress,
         },
       )
   const counts = categories.map(([, items]) => items.length)
@@ -708,6 +733,8 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     // Resolve only live actions in this workspace after any editor yields.
     if (deferredInbox.shortcut) {
       const { shortcut, targetId } = deferredInbox
+      if (shortcut === 'relay' && data.relay.status === 'offline') return go('settings')
+      if (shortcut === 'queued' && queued.length) return go('inbox', undefined, { tab: 'outbox' })
       if (shortcut === 'handoff' && handoffs.some(([id]) => id === targetId))
         return open('taskTransfer', { source: targetId, spaceId: actor[targetId].spaceIds[0] })
       if (shortcut === 'draft' && pendingDrafts.some((d) => d.id === targetId))
@@ -813,6 +840,8 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     const reviewOffers = ({ detail }) => {
       if ((detail?.projectId ?? detail) !== project.id || project.demo) return
       const shortcut = detail?.action || signal.split(':')[0]
+      if (shortcut === 'relay') return request({ shortcut })
+      if (shortcut === 'queued' || shortcut === 'backlog') return request({ shortcut: 'queued' })
       const targetId =
         shortcut === 'handoff'
           ? handoffs[0]?.[0]
@@ -925,6 +954,8 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
         handoff: '交接任务',
         draft: '资料草稿',
         hold: '会话详情',
+        relay: '团队连接',
+        queued: '投递队列',
         review: '确认提问',
         lookup: '资料请求',
         offers: '整理成果',
