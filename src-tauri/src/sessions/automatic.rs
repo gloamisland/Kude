@@ -5,7 +5,39 @@ use hosts::Delivery;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 const OFFLINE: &str = "原会话离线，重新打开同一会话后继续收信";
+const MODE_CHANGED: &str = "收信方式已变化。请停止自动收信，再重新接入这条会话。";
+const NO_PLUGIN_ACK: &str = "还没收到这条会话的插件回执。请确认它已加载 Kude 插件。";
 const FAILED: &str = "未确认原会话查收。请在原窗口核对工具审批和本机网关连接。确认未执行后再提醒。";
+
+// Installation, a running host, a thread registration and fetching a
+// concrete notice are different facts. Only expose the selected route here.
+fn receive_mode(plugin: &Value, entry: &Value) -> &'static str {
+    if plugin["companion"] == true && entry["companion"] == true {
+        if entry["extension"].is_object() {
+            "plugin"
+        } else {
+            "probe"
+        }
+    } else if plugin["shell"] == "tools" {
+        "plugin"
+    } else {
+        "command"
+    }
+}
+#[test]
+fn picker_distinguishes_unverified_plugin_from_thread_and_command() {
+    let plugin = json!({"companion":true,"shell":"powershell"});
+    assert_eq!(receive_mode(&plugin, &json!({})), "command");
+    assert_eq!(receive_mode(&plugin, &json!({"companion":true})), "probe");
+    assert_eq!(
+        receive_mode(&plugin, &json!({"companion":true,"extension":{}})),
+        "plugin"
+    );
+    assert_eq!(
+        receive_mode(&json!({"shell":"tools"}), &json!({})),
+        "plugin"
+    );
+}
 
 struct Flight {
     cancel: Arc<AtomicBool>,
@@ -35,6 +67,9 @@ pub(super) struct Automatic {
     attempts: Vec<u64>,
     next_scan: u64,
     hold_until: u64,
+    focus_until: u64,
+    idle_only: bool,
+    allow_once: Vec<Value>,
     flight: Option<Arc<Flight>>,
     pub(super) question: Value,
     pub(super) answer: Value,
@@ -62,7 +97,16 @@ impl Automatic {
         let mut v = json!({"spaceId":a["spaceIds"][0],"spaceIds":a["spaceIds"],"session":self.session,
             "status":self.status,"detail":self.detail,"updatedAt":self.updated,"hint":pair.hint,
             "pending":count["recoveryPending"],"mentionsEnabled":self.others_after.is_some(),
+            "focusUntil":self.focus_until,"idleOnly":self.idle_only,
             "ownMentions":self.owner_after.is_some(),"checking":self.welcome,"received":self.received});
+        v["receiveMode"] = json!(if pair.plugin["shell"] == "tools" {
+            "plugin"
+        } else {
+            "command"
+        });
+        if self.detail == MODE_CHANGED {
+            v["needsReconnect"] = json!(true);
+        }
         if self.awaiting_permission && !self.batch.is_null() && self.status == "submitted" {
             v["awaitingPermission"] = json!(true)
         }
@@ -100,6 +144,11 @@ impl Automatic {
         if self.batch["id"] == ticket {
             match outcome {
                 1 => self.status(c, "submitted", "已提交提示，等待原会话查收"),
+                4 if self.welcome && array(&self.batch["ids"]).is_empty() => {
+                    self.batch["failed"] = json!(true);
+                    self.batch["awaitRegistration"] = json!(true);
+                    self.status(c, "failed", NO_PLUGIN_ACK)
+                }
                 2 => {
                     self.batch = Value::Null;
                     self.status(c, "offline", OFFLINE)
@@ -217,6 +266,7 @@ fn describe(
             plugin["sha256"],
             entry["cwd"],
             entry["companion"] == true,
+            entry["resumeKey"],
             c.sessions.released.get(&hash(&addr)),
             a.map(|x| version(c, pid, x))
         ]),
@@ -237,9 +287,9 @@ fn describe(
         "请先在项目 Agent 恢复该身份"
     } else if !a.is_null() && !restore && (!joined || array(&a["spaceIds"]).len() != 1) {
         if joined {
-            "请在「项目 Agent」恢复多空间收信"
+            "请在「项目 Agent」选择保留的空间"
         } else {
-            "请在目标空间点「从项目添加」"
+            "已加入其他空间，请选择另一个会话"
         }
     } else {
         ""
@@ -262,13 +312,19 @@ fn describe(
         "暂时不可投递".into()
     };
     let mut view = json!({"key":k,"host":plugin["host"],"pluginId":plugin["id"],"pluginLabel":plugin["label"],"hint":hint,"title":clean(&entry["title"],180),"cwd":clean(&entry["cwd"],1024),"updatedAt":entry["updatedAt"].as_u64().unwrap_or(0),"available":available,"connected":connected,"detail":detail,"role":name(&a["role"])});
+    if available {
+        view["receiveMode"] = json!(receive_mode(plugin, entry));
+    }
     if !a.is_null() {
         view["agentId"] = a["id"].clone();
         view["name"] = a["name"].clone()
     }
     if entry["history"] == true && !available {
         view["history"] = json!(true);
-        if plugin["transport"] == "process" && plugin["resumeSession"] == true {
+        if plugin["transport"] == "process"
+            && plugin["resumeSession"] == true
+            && entry["canResume"] != false
+        {
             view["canResume"] = json!(true);
         }
     }
@@ -315,6 +371,7 @@ fn restore_view(
     };
     let mut v = json!({"id":a["id"],"agentId":a["id"],"spaceId":spaces[0]["id"],"spaceName":spaces[0]["name"],"spaces":spaces,"name":a["name"],"role":a["role"],"host":a["host"],"pluginId":plugin["id"],"pluginLabel":plugin["label"],"hint":d["hint"],"title":d["title"],"cwd":d["cwd"],"key":null,"detail":null});
     if d["available"] == true && d["agentId"] == a["id"] {
+        v["receiveMode"] = d["receiveMode"].clone();
         v["key"] = json!(opaque(c, pid, &json!(["restore", d["key"], spaces])))
     } else if entry.is_null() {
         v["detail"] = json!("找不到这个会话。请重新打开对应的对话，再刷新列表。")
@@ -407,13 +464,12 @@ pub(super) fn picker(c: &mut Core, pid: &str, op: &str, d: &Value) -> Reply {
         {
             return Ok(json!({"cancelled":true}));
         }
+        let mut request = json!({"id":entry["id"]});
+        if let Some(key) = entry.get("resumeKey").and_then(Value::as_str) {
+            request["resumeKey"] = json!(key);
+        }
         require(
-            c.driver(
-                pid,
-                name(&plugin["id"]),
-                "resumeSession",
-                &json!({"id":entry["id"]}),
-            )? == true,
+            c.driver(pid, name(&plugin["id"]), "resumeSession", &request)? == true,
             "未能打开历史会话，请在编程工具中手动打开",
         )?;
         return Ok(json!({"opened":true}));
@@ -434,7 +490,7 @@ pub(super) fn picker(c: &mut Core, pid: &str, op: &str, d: &Value) -> Reply {
                     continue;
                 }
                 for i in 1.. {
-                    let label = format!("{} {i}", name(&s["pluginLabel"]));
+                    let label = format!("会话 {i}");
                     if taken.insert(label.clone()) {
                         s["name"] = json!(label);
                         break;
@@ -520,6 +576,7 @@ pub(super) fn picker(c: &mut Core, pid: &str, op: &str, d: &Value) -> Reply {
             detail: "准备检查原会话连接",
             updated: now(),
             owner_after: own,
+            others_after: if d["teamMentions"] == true { own } else { None },
             ..Default::default()
         };
         prompt(&pair, "receive", &guid(), true, "")?;
@@ -589,17 +646,36 @@ pub(super) fn picker(c: &mut Core, pid: &str, op: &str, d: &Value) -> Reply {
     Ok(json!({"ids":ids}))
 }
 
+#[cfg(test)]
+pub(super) fn test_room_listener() -> Automatic {
+    Automatic {
+        session: guid(),
+        status: "submitted",
+        owner_after: Some(0),
+        ..Default::default()
+    }
+}
+
 const SCOPE: &str = r#" FROM deliveries d JOIN messages m USING(project,id)
  WHERE d.project=?1 AND d.target=?2 AND d.state='delivered'
  AND EXISTS(SELECT 1 FROM json_each(?3) s WHERE s.key=json_extract(m.data,'$.spaceId')
   AND json_extract(m.data,'$.from') IN (SELECT value FROM json_each(s.value)))
  AND json_extract(m.data,'$.status') IS NOT 'cancelled'
  AND ((json_extract(m.data,'$.to')=?2 AND (json_extract(m.data,'$.kind')='reply' OR @ask))
- OR (json_extract(m.data,'$.kind')='post'
+ OR (json_extract(m.data,'$.to')='*' AND json_extract(m.data,'$.kind') IN ('post','reply')
  AND (m.rowid > (CASE WHEN json_extract(m.data,'$.from')=?4 THEN ?5 ELSE ?6 END)
  OR m.id IN (SELECT value FROM json_each(?7)))
  AND NOT EXISTS(SELECT 1 FROM session_fetches f WHERE f.project=m.project AND f.id=m.id AND f.target=d.target)
- AND EXISTS(SELECT 1 FROM json_each(m.data,'$.mentions') WHERE value=?2)))
+ AND EXISTS(SELECT 1 FROM json_each(m.data,'$.mentions') WHERE value=?2)
+ AND NOT EXISTS(SELECT 1 FROM discussion_handoffs h WHERE h.project=m.project AND h.id=m.id AND h.previous=?2))
+ OR (json_extract(m.data,'$.to')='*' AND EXISTS(SELECT 1 FROM discussion_handoffs h WHERE h.project=m.project AND h.id=m.id AND h.target=?2)
+ AND NOT EXISTS(SELECT 1 FROM session_fetches f WHERE f.project=m.project AND f.id=m.id AND f.target=d.target)))
+ AND (json_extract(m.data,'$.to')!='*' OR json_extract(m.data,'$.from')=?4 OR NOT EXISTS(
+ SELECT 1 FROM messages r WHERE r.project=m.project AND r.rowid>m.rowid
+ AND json_extract(r.data,'$.parentId')=coalesce(json_extract(m.data,'$.parentId'),m.id)
+ AND json_extract(r.data,'$.from')=?4 AND json_extract(r.data,'$.to')='*'
+ AND json_extract(r.data,'$.status') IS NOT 'cancelled'
+ AND EXISTS(SELECT 1 FROM json_each(r.data,'$.mentions') WHERE value=json_extract(m.data,'$.from'))))
  AND NOT EXISTS(SELECT 1 FROM native_fetches n WHERE n.project=d.project AND n.target=d.target AND n.id=d.id)
  AND (?8 IS NULL OR d.id IN (SELECT value FROM json_each(?8))) "#;
 fn query(
@@ -660,6 +736,12 @@ fn query(
         }
         require(value.is_object(), DB)?;
         value["status"] = json!("delivered");
+        if value["to"] == "*" && !array(&value["mentions"]).contains(&a["id"]) {
+            value["handoff"] = json!(true);
+        }
+        if value["handoff"] == true || value["replyTo"].is_string() {
+            value["discussionContext"] = json!(discussion::context(c, pid, &value, name(&a["id"])));
+        }
         found.push(value);
     }
     Ok(Value::Array(found))
@@ -720,10 +802,12 @@ pub(super) fn recovery(c: &Core, pid: &str, a: &Value, d: Option<&Value>) -> Rep
     Ok(json!({"items":items,"more":array(&list).len()>5}))
 }
 pub(super) fn mentions(c: &Core, pid: &str, items: &mut [Value]) {
+    discussion::decorate(c, pid, items);
     let posts = items
         .iter()
         .filter(|m| {
-            m["kind"] == "post"
+            matches!(name(&m["kind"]), "post" | "reply")
+                && m["to"] == "*"
                 && m["from"] == c.projects[pid]["humanId"]
                 && !array(&m["mentions"]).is_empty()
         })
@@ -797,7 +881,7 @@ pub(super) fn selected(c: &mut Core, pid: &str, pair: &Pair, s: &Automatic) -> R
         .ok_or(OFFLINE)?;
     require(
         plugin["companion"] != true || (entry["companion"] == true) == (plugin["shell"] == "tools"),
-        "原会话的扩展状态已改变，请重新接入以确认收信方式。",
+        MODE_CHANGED,
     )?;
     Ok(entry)
 }
@@ -816,6 +900,29 @@ pub(super) fn control(
     }
     s.poll(c);
     match op {
+        "focusSession" => {
+            match name(&d["mode"]) {
+                "snooze" => {
+                    s.focus_until = now() + 30 * 60 * 1000;
+                    s.allow_once.clear();
+                }
+                "resume" => s.focus_until = 0,
+                "idle" => s.idle_only = true,
+                "normal" => {
+                    s.idle_only = false;
+                    s.allow_once.clear();
+                }
+                "once" if s.status == "awaitingIdle" && s.focus_until == 0 => {
+                    s.allow_once = array(&query(c, pid, a, Some(s), None, false, "batch", 0)?)
+                        .iter()
+                        .map(|m| m["id"].clone())
+                        .collect();
+                    require(!s.allow_once.is_empty(), STALE)?;
+                }
+                _ => return Err(STALE.into()),
+            }
+            s.next_scan = 0;
+        }
         "retryAutomatic" => {
             require(
                 d["expectedUpdatedAt"] == s.updated
@@ -856,9 +963,9 @@ pub(super) fn control(
             check_space(c, pid, &d["spaceId"])?;
             let m = msg(c, pid, &d["messageId"]);
             require(
-                m["kind"] == "post"
-                    && m["from"] == c.projects[pid]["humanId"]
+                matches!(name(&m["kind"]), "post" | "reply")
                     && m["to"] == "*"
+                    && m["from"] == c.projects[pid]["humanId"]
                     && m["spaceId"] == d["spaceId"]
                     && active(a, &m["spaceId"])
                     && array(&m["mentions"]).contains(&a["id"]),
@@ -938,7 +1045,10 @@ pub(super) fn submit(
     if pair.plugin["shell"] == "tools" {
         notice = json!({"file":pair.file.0,"action":action,"id":id});
         if action == "receive" && s.welcome && array(&s.batch["ids"]).is_empty() {
-            notice["handshake"] = json!(true)
+            notice["handshake"] = json!(true);
+            if s.batch["registrationOnly"] == true {
+                notice["registrationOnly"] = json!(true)
+            }
         }
     }
     let cancel = Arc::new(AtomicBool::new(false));
@@ -972,6 +1082,7 @@ pub(super) fn submit(
                         Delivery::Sent => 1,
                         Delivery::Offline => 2,
                         Delivery::Unknown => 3,
+                        Delivery::WaitingForPlugin => 4,
                     },
                     Ordering::Release,
                 );
@@ -995,6 +1106,17 @@ fn retire(c: &Core, pid: &str, a: &Value, s: &mut Automatic) -> bool {
 }
 pub(super) fn tick(c: &mut Core, pid: &str, a: &Value, pair: &Pair, s: &mut Automatic) {
     s.poll(c);
+    if s.focus_until > now() && !s.welcome && s.batch.is_null() && !s.sending() {
+        s.status(c, "focused", "已暂停新提醒，到时自动恢复");
+        return;
+    }
+    if s.status == "focused" {
+        s.status(c, "listening", "已恢复提醒");
+        s.next_scan = 0;
+    }
+    if s.focus_until <= now() {
+        s.focus_until = 0;
+    }
     grants::tick(c, pid, a, pair, s);
     let time = now();
     if s.sending()
@@ -1010,15 +1132,85 @@ pub(super) fn tick(c: &mut Core, pid: &str, a: &Value, pair: &Pair, s: &mut Auto
     s.next_scan = time + 6000;
     match selected(c, pid, pair, s) {
         Ok(entry) => advance(c, pid, a, pair, s, &entry),
+        Err(e) if e == MODE_CHANGED => s.status(c, "offline", MODE_CHANGED),
         Err(_) => s.status(c, "offline", OFFLINE),
     }
 }
-fn advance(c: &mut Core, pid: &str, a: &Value, pair: &Pair, s: &mut Automatic, entry: &Value) {
+impl Automatic {
+    fn awaiting_registration(&self, time: u64) -> bool {
+        self.welcome
+            && self.batch["awaitRegistration"] == true
+            && self.batch["ids"].as_array().is_some_and(Vec::is_empty)
+            && time.saturating_sub(self.batch["time"].as_u64().unwrap_or(0)) < 300_000
+    }
+    fn claim_registration(&mut self, plugin: &Value, entry: &Value, time: u64) -> Option<String> {
+        if !self.awaiting_registration(time)
+            || plugin["shell"] != "tools"
+            || entry["extension"]["id"].as_str()? != entry["id"].as_str()?
+            || entry["extension"]["available"] != true
+        {
+            return None;
+        }
+        let id = self.batch["id"].as_str()?.to_owned();
+        self.batch["awaitRegistration"] = json!(false);
+        self.batch["registrationOnly"] = json!(true);
+        self.batch["failed"] = json!(false);
+        self.batch["time"] = json!(time);
+        Some(id)
+    }
+}
+
+#[test]
+fn delayed_plugin_can_only_finish_the_original_empty_handshake_once() {
+    let mut s = Automatic::default();
+    s.welcome = true;
+    s.batch = json!({"id":"original","ids":[],"awaitRegistration":true,"failed":true,"time":100});
+    let tools = json!({"shell":"tools"});
+    let mut row = json!({"id":"mine","extension":{"id":"other","available":true}});
+    assert!(s.claim_registration(&tools, &row, 110).is_none());
+    row["extension"]["id"] = json!("mine");
+    assert!(s
+        .claim_registration(&json!({"shell":"powershell"}), &row, 110)
+        .is_none());
+    assert!(s.claim_registration(&tools, &row, 300100).is_none());
+    s.batch["ids"] = json!(["real-question"]);
+    assert!(s.claim_registration(&tools, &row, 110).is_none());
+    s.batch["ids"] = json!([]);
+    assert_eq!(
+        s.claim_registration(&tools, &row, 110).as_deref(),
+        Some("original")
+    );
+    assert_eq!(s.batch["registrationOnly"], true);
+    assert!(s.claim_registration(&tools, &row, 115).is_none());
+}
+pub(super) fn advance(
+    c: &mut Core,
+    pid: &str,
+    a: &Value,
+    pair: &Pair,
+    s: &mut Automatic,
+    entry: &Value,
+) {
     let time = now();
-    s.next_scan = time + 6000;
+    s.next_scan = time
+        + if s.awaiting_registration(time) {
+            1800
+        } else {
+            6000
+        };
     let retired = retire(c, pid, a, s);
     s.awaiting_permission = entry["awaitingPermission"] == true;
     if !s.batch.is_null() {
+        // An empty initial handshake can finish when the original thread
+        // registers late. Never repeat the queued reminder, a grant or a batch.
+        if let Some(id) = s.claim_registration(&pair.plugin, entry, time) {
+            s.status(c, "sending", "已检测到会话插件，正在确认连接");
+            if submit(c, pid, pair, s, entry, "receive", &id, "").is_err() {
+                s.batch["failed"] = json!(true);
+                s.status(c, "failed", NO_PLUGIN_ACK);
+            }
+            return;
+        }
         if s.awaiting_permission && s.batch["failed"] != true {
             s.status(
                 c,
@@ -1028,7 +1220,12 @@ fn advance(c: &mut Core, pid: &str, a: &Value, pair: &Pair, s: &mut Automatic, e
         } else if s.batch["failed"] == true
             || time.saturating_sub(s.batch["time"].as_u64().unwrap_or(0)) > 120000
         {
-            s.status(c, "failed", FAILED)
+            let detail = if s.welcome && pair.plugin["shell"] == "tools" {
+                NO_PLUGIN_ACK
+            } else {
+                FAILED
+            };
+            s.status(c, "failed", detail)
         } else {
             s.status(c, "submitted", "已提交提示，等待原会话查收")
         }
@@ -1041,11 +1238,34 @@ fn advance(c: &mut Core, pid: &str, a: &Value, pair: &Pair, s: &mut Automatic, e
         return;
     };
     let ids = array(&items).iter().map(|m| &m["id"]).collect::<Vec<_>>();
+    if !s.welcome && s.focus_until > now() {
+        s.status(c, "focused", "已暂停新提醒，到时自动恢复");
+        return;
+    }
     if !s.welcome && ids.is_empty() {
         s.manual = false;
-        if retired || s.status == "listening" {
+        s.allow_once.clear();
+        if retired || matches!(s.status, "listening" | "awaitingIdle" | "busy" | "focused") {
             s.status(c, "listening", "正在等待新消息")
         }
+        return;
+    }
+    if !s.welcome && (entry["busy"] == true || s.awaiting_permission) {
+        s.hold_until = time + 5000;
+        s.status(c, "busy", "当前会话正在工作，空闲后再提醒");
+        return;
+    }
+    if !s.welcome
+        && s.idle_only
+        && !entry["busy"].is_boolean()
+        && !ids.iter().all(|id| s.allow_once.contains(id))
+    {
+        s.hold_until = time + 5000;
+        s.status(
+            c,
+            "awaitingIdle",
+            "无法确认会话空闲，等待你选择本批是否提醒",
+        );
         return;
     }
     s.attempts.retain(|t| time.saturating_sub(*t) < 300000);
@@ -1061,6 +1281,7 @@ fn advance(c: &mut Core, pid: &str, a: &Value, pair: &Pair, s: &mut Automatic, e
     }
     let id = guid();
     s.batch = json!({"id":id,"ids":ids,"time":time,"welcome":s.welcome});
+    s.allow_once.clear();
     s.attempts.push(time);
     s.hold_until = time + 5000;
     s.manual = false;

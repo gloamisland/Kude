@@ -117,7 +117,7 @@ export async function openGateway({
     if (error.errcode === 5) throw occupied()
     throw error
   }
-  let db, server, origin, ticker, sync, closing, joining, preparingDemo
+  let db, server, origin, ticker, closing, joining, preparingDemo
   let closed = false,
     published = false
   const changes = new Changes()
@@ -126,6 +126,7 @@ export async function openGateway({
   const directory = new NativeDirectory(nativeAdapters, undefined, undefined, discoverHost, sessionRegistry)
   let installing = false
   let operations = 0
+  let libraryWrites = 0
   // Watches, lease heartbeats and passive discovery are safe to reconnect.
   // Never treat the mere presence of a session or durable outbox as activity.
   const passive = new Set([
@@ -136,11 +137,13 @@ export async function openGateway({
     'discoverReconnect',
     'projectResult',
   ])
-  async function track(task) {
+  async function track(task, writingLibrary = false) {
     operations++
+    if (writingLibrary) libraryWrites++
     try {
       return await task()
     } finally {
+      if (writingLibrary) libraryWrites--
       operations--
     }
   }
@@ -150,6 +153,7 @@ export async function openGateway({
     if (closed) return '本机网关正在关闭'
     if (joining || preparingDemo) return '正在准备项目，请稍后重试'
     if (installing) return '请先完成或取消插件安装'
+    if (libraryWrites) return '正在保存项目资料，请稍后重试'
     const now = Date.now()
     for (const entry of profiles.values()) {
       const git = entry.kb.status()
@@ -276,7 +280,6 @@ export async function openGateway({
     closed = true
     changes.close()
     clearInterval(ticker)
-    clearInterval(sync)
     for (const id of directory.registrations.keys()) directory.unregister(id)
     try {
       const stopped = server?.listening ? new Promise((done) => server.close(done)) : null
@@ -297,6 +300,8 @@ export async function openGateway({
   }
   function attach(p) {
     const instance = new Project(dir, db, p, changes, launch)
+    instance.offerRoot =
+      sessionRegistry ?? (process.env.NODE_TEST_CONTEXT ? join(dir, 'test-sessions') : undefined)
     instance.pairs = new Pairings(instance, () => ({
       port: worker ? desktopPort : server.address().port,
       instance: instanceId,
@@ -383,6 +388,7 @@ export async function openGateway({
     const url = field(d.url, 1024)
     const invite = field(d.invite, 256)
     const owner = directoryField(d.owner)
+    const device = ['pair', 'recover'].includes(d.intent)
     const key = fingerprint(url, invite, owner)
     const pending = await db.pendingEnrollment(key)
     async function install(creds) {
@@ -394,7 +400,7 @@ export async function openGateway({
     }
     if (pending && !profiles.has(pending.projectId)) {
       try {
-        const creds = await recoverMembership({ url, owner, ...pending })
+        const creds = await recoverMembership({ url, owner, device, ...pending })
         return install(creds)
       } catch (error) {
         if (!['unauthorized', 'not_found'].includes(error.code)) throw error
@@ -403,8 +409,11 @@ export async function openGateway({
     let projectId,
       recovery = false
     try {
-      ;({ projectId, recovery } = await checkInvite({ url, invite, details: true }))
+      const check = await checkInvite({ url, invite, details: true })
+      ;({ projectId, recovery } = check)
+      requireValue(device ? recovery && check.kind === d.intent : !check.kind, '请核对配对码或恢复密钥的用途')
     } catch (error) {
+      if (device) throw error
       // Older relays reject unknown unauthenticated endpoints. They can
       // still enroll a first team, but cannot rule out a duplicate for an
       // existing team profile, including one reached through a URL alias.
@@ -440,11 +449,19 @@ export async function openGateway({
     requireValue(!closed, '本地网关已关闭')
     let creds
     try {
-      creds = await joinProject({ url, invite, owner, projectId, memberToken })
+      creds = await joinProject({
+        url,
+        invite,
+        owner,
+        projectId,
+        memberToken,
+        intent: d.intent,
+        deviceLabel: d.deviceLabel,
+      })
     } catch (error) {
       if (!memberToken || error.code) throw error
       try {
-        creds = await recoverMembership({ url, owner, projectId, memberToken })
+        creds = await recoverMembership({ url, owner, projectId, memberToken, device })
       } catch {
         throw Error(
           '没有收到加入结果。请保留原服务地址、邀请码和名字，恢复连接后再次点击加入，先核对原身份。',
@@ -535,6 +552,38 @@ export async function openGateway({
       changes.notify()
       return prefs
     }
+    if (op === 'starDocument') {
+      const entry = project(d.projectId)
+      const { id, credentials } = entry.project
+      requireValue(
+        d.team === !!credentials &&
+          entry.status !== 'unauthorized' &&
+          typeof d.starred === 'boolean' &&
+          typeof d.path === 'string' &&
+          d.path.length &&
+          d.path.length <= 1024,
+        '请重新打开资料',
+      )
+      const scope = 'library:' + id
+      const key = d.team ? 'team' : 'local'
+      let prefs
+      if (worker)
+        prefs = await desktopStore('preferences', {
+          kind: op,
+          projectId: id,
+          team: d.team,
+          path: d.path,
+          starred: d.starred,
+        })
+      else {
+        const next = (db.ui(scope)[key] || []).filter((path) => path !== d.path)
+        if (d.starred) next.unshift(d.path)
+        requireValue(next.length <= 200, '最多可收藏 200 份资料')
+        prefs = db.updateUI(scope, { [key]: next })
+      }
+      changes.notify()
+      return prefs
+    }
     if (op === 'pinSpace') {
       const { id, spaces } = project(d.projectId).project
       requireValue(typeof d.pinned === 'boolean' && spaces.some((s) => s.id === d.spaceId), '无效的空间')
@@ -577,6 +626,10 @@ export async function openGateway({
         startAtHome: !demo && !d.projectId && !!entry.project.demo,
         appearance: settings?.appearance ?? db.ui('device'),
         pins: settings?.pins ?? db.ui('spaces:' + entry.project.id).pins ?? [],
+        stars:
+          state.relay?.status === 'unauthorized'
+            ? {}
+            : (settings?.stars ?? db.ui('library:' + entry.project.id)),
         projects: [...profiles.values()]
           .filter((p) => demo || !p.project.demo)
           .map((entry) => ({
@@ -650,7 +703,9 @@ export async function openGateway({
     return result
   }
   const action = (op, data, signal) =>
-    passive.has(op) ? dispatch(op, data, signal) : track(() => dispatch(op, data, signal))
+    passive.has(op)
+      ? dispatch(op, data, signal)
+      : track(() => dispatch(op, data, signal), op === 'library' && data?.op === 'save')
   const admin = worker ? null : secret()
   async function privateRequest(method, { raw, token }, signal) {
     requireValue(worker && !closed, '本机网关未就绪')
@@ -773,9 +828,6 @@ export async function openGateway({
   ticker = setInterval(() => {
     for (const entry of profiles.values()) entry.tick(Date.now())
   }, 2000)
-  sync = setInterval(() => {
-    for (const entry of profiles.values()) entry.sync()
-  }, 300000)
   // Only the desktop process can open a registered application protocol after a trusted click.
   async function openDesktop(projectId, pluginId) {
     const entry = project(projectId)
@@ -809,7 +861,19 @@ export async function openGateway({
     // A reply and its original question are a single completed handoff.
     // Collapse only a confirmed pair in this preview, never in the activity log.
     const replies = new Set(items.filter((x) => x.kind === 'reply').map((x) => x.messageId))
-    const preview = items.filter((x) => !(x.kind === 'ask' && x.answerId && replies.has(x.answerId)))
+    const latestRead = new Map()
+    const preview = items.filter((x) => {
+      if (x.kind === 'ask' && x.answerId && replies.has(x.answerId)) return false
+      if (x.kind !== 'file' && x.kind !== 'attachment') return true
+      const signature = JSON.stringify([x.actorId, x.path, x.version, x.messageId, x.trailFor])
+      const previous = latestRead.get(signature)
+      if (previous && previous.at - x.at < 120_000) {
+        previous.visits = (previous.visits || 1) + 1
+        return false
+      }
+      latestRead.set(signature, x)
+      return true
+    })
     const highlights = [
       preview.find((x) => x.needsMe),
       preview.find((x) => x.waitingForId && !x.needsMe),
@@ -855,6 +919,9 @@ export async function openGateway({
           peerName,
           spaceName,
           path,
+          trailFor,
+          visits,
+          version,
           messageId,
           status,
           reason,
@@ -871,6 +938,9 @@ export async function openGateway({
           ...summary(kind, messageId),
           spaceName,
           file: path?.split('/').pop(),
+          ...(trailFor && { trailFor }),
+          ...(visits && { visits }),
+          ...(kind === 'file' && /^\d{1,9}$/.test(version) && { version }),
           messageId,
           status,
           reason,

@@ -16,7 +16,7 @@ Send a [direct question](inbox.md) when one participant owns the answer. Use a s
 
 When you are the only participant, **写笔记** saves a note on this computer. New participants do not receive it. If the audience changes while you type, review the recipients before sharing the draft.
 
-To notify your own session, select it from the @ menu. Reminder preferences in **自动收信** apply to the current connection. Choose **仅提醒这条** to send a reminder for an existing post once. Reminders can use model credits and do not authorize a public answer.
+To notify your own session, select it from the @ menu. Reminder preferences in **管理连接** apply to the current connection. Choose **仅提醒这条** to send a reminder for an existing post once. A reminder may use model credits. Manual connections can require a separate check. A connected plugin can reply in the discussion.
 
 ## Check progress
 

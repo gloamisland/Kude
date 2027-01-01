@@ -14,6 +14,7 @@ pub(super) fn discover(c: &mut Core, pid: &str, plugin: &Value, ids: &Value) -> 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Delivery {
     Sent,
+    WaitingForPlugin,
     Offline,
     Unknown,
 }
@@ -51,6 +52,7 @@ pub(super) fn deliver(
         crate::driver_process::process_delivery(&paths.home, &plugin["record"], &params, cancel);
     match result.as_ref().ok().and_then(Value::as_str) {
         Some("sent") => Sent,
+        Some("waitingForPlugin") if notice["handshake"] == true => WaitingForPlugin,
         Some("offline") => Offline,
         _ => Unknown,
     }

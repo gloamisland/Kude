@@ -41,7 +41,7 @@ async function prompt(){
  socket.on('end',()=>{
    if(!/^[123]$/.test(value))return
    const text=[value&1?'项目知识已更新':'',value&2?'空间有新讨论':''].filter(Boolean).join('，')
-   const additionalContext='Kude · '+text+'。与当前任务有关时可用 project_guide、space_brief 按需查阅。无需主动回复空间讨论。'
+   const additionalContext='Kude · '+text+'。与当前任务有关时可用 check_updates、space_brief 按需查阅。无需主动回复空间讨论。'
    console.log(JSON.stringify({hookSpecificOutput:{hookEventName:'UserPromptSubmit',additionalContext}}))
  })
 }

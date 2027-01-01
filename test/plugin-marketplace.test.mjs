@@ -53,6 +53,10 @@ test('desktop bundles the three installable extensions directly under resources'
   for (const host of ['claude', 'codex']) {
     const manifest = await json(host, 'plugins/kude', '.' + host + '-plugin', 'plugin.json')
     assert.equal(manifest.name, 'kude')
+    for (const name of ['dig', 'find', 'update', 'handoff']) {
+      const content = await readFile(join(extensions, host, 'plugins/kude/skills', name, 'SKILL.md'), 'utf8')
+      assert.ok(content.includes('name: ' + name + '\n'))
+    }
   }
   assert.equal((await json('deepseek-harness', 'package.json')).main, './index.mjs')
 })

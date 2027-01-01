@@ -9,7 +9,7 @@ const READ: &str = "无法读取消息投递情况";
 pub fn action(c: &mut Core, pid: &str, op: &str, d: &Value) -> Reply {
     let project = c.projects.get(pid).ok_or("未找到该项目")?;
     if project["connectionReplaced"] == true {
-        return Err("此身份已在其他客户端连接，请在项目设置中切回".into());
+        return Err("其他客户端正在使用本机的连接凭据，请在项目设置中切回".into());
     }
     if project["accessBlocked"] == true {
         return Err("该项目的团队访问权限已撤销".into());
@@ -81,7 +81,30 @@ fn details(c: &Core, pid: &str, mid: &str) -> Reply {
         .filter(|a| a["sample"] != true && rows(&a["spaceIds"]).contains(&m["spaceId"]))
         .map(|a| (name(&a["id"]), a))
         .collect();
-    let recipients = recipients(&c.db, pid, &m, &addresses, online(c, pid)).map_err(|_| READ)?;
+    let mut recipients =
+        recipients(&c.db, pid, &m, &addresses, online(c, pid)).map_err(|_| READ)?;
+    if let Some(link) = c.team.links.get(pid).filter(|l| l.online) {
+        for row in recipients.iter_mut().filter(|r| r["canRetry"] == true) {
+            let Some(peer) = addresses.get(name(&row["target"])) else {
+                continue;
+            };
+            let Some(device) = link.members.iter().find(|m| m["id"] == peer["memberId"]) else {
+                continue;
+            };
+            let reason = match name(&device["protection"]) {
+                "unverified" => "请在「项目设置 → 消息保护」核对设备指纹",
+                "changed" => "对方设备密钥已变化，已暂停投递",
+                "unsupported" => "对方设备暂不支持消息加密，请联系对方升级 Kude",
+                _ => continue,
+            };
+            row["canRetry"] = json!(false);
+            row["nextAttemptAt"] = Value::Null;
+            row["reason"] = json!(reason);
+            if device["protection"] == "unverified" {
+                row["verifyDevice"] = device["id"].clone();
+            }
+        }
+    }
     let mut summary = m["delivery"].clone();
     remove(&mut summary, "blocked");
     let mut result =

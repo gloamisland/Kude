@@ -183,8 +183,7 @@ async function fixture(t) {
   const act = (op, data = {}) => g.action(op, { projectId, ...data })
   const privateSpace = (await act('state')).spaces[0].id
   const { id: sharedSpace } = await act('createSpace', { name: '共享' })
-  const add = async (name) =>
-    (await act('addAgent', { name, host: 'Other', spaceIds: [privateSpace, sharedSpace] })).id
+  const add = async (name) => (await act('addAgent', { name, host: 'Other', spaceIds: [privateSpace] })).id
   const connect = async (id, denied) => {
     const client = bridge(await act('binding', { id }))
     clients.push(client)
@@ -243,7 +242,7 @@ test(
     const schema = tools.find((tool) => tool.name === 'check_inbox').inputSchema.properties.waitSeconds
     assert.equal(schema.maximum, 20)
     for (const request of [1, 2, 3, 4])
-      a.call(request, 'check_inbox', { waitSeconds: 20, spaceId: request === 4 ? sharedSpace : privateSpace })
+      a.call(request, 'check_inbox', { waitSeconds: 20, spaceId: privateSpace })
     await until(() => signals().length === 4, 'four simultaneous idle waits')
     a.send('alive', 'ping', {})
     assert.deepEqual((await a.response('alive')).result, {})
@@ -262,10 +261,15 @@ test(
       (await a.value(3)).map((m) => m.id),
       [message.id],
     )
-    assert.equal(a.frames.has(4), false)
-    const another = await act('send', { kind: 'ask', body: '第二条', spaceId: sharedSpace, to: id })
     assert.deepEqual(
       (await a.value(4)).map((m) => m.id),
+      [message.id],
+    )
+    await assert.rejects(act('send', { kind: 'ask', body: '其他空间', spaceId: sharedSpace, to: id }))
+    a.call(8, 'check_inbox', { waitSeconds: 20, spaceId: privateSpace, after: message.id })
+    const another = await act('send', { kind: 'ask', body: '第二条', spaceId: privateSpace, to: id })
+    assert.deepEqual(
+      (await a.value(8)).map((m) => m.id),
       [another.id],
     )
     a.call(6, 'check_inbox', { waitSeconds: 21 })
@@ -289,9 +293,10 @@ test(
       kind: 'ask',
       body: 'PRIVATE_OFFLINE_MESSAGE',
     })
-    await act('setAgent', { id, role: '只能访问共享空间', spaceIds: [sharedSpace] })
-    const [a, b] = await Promise.all([connect(id), connect(other)])
-    await connect(id, /占用/)
+    await assert.rejects(act('setAgent', { id, spaceIds: [sharedSpace] }))
+    const isolated = await add('独立会话')
+    const [a, b] = await Promise.all([connect(isolated), connect(other)])
+    await connect(isolated, /占用/)
     for (const client of [a, b]) {
       client.call(1, 'check_inbox', { includeRead: true })
       assert.deepEqual(await client.value(1), [])
@@ -302,14 +307,15 @@ test(
       client.call(4, 'project_context')
       assert.equal((await client.value(4)).pending, 0)
     }
-    a.call('idle', 'check_inbox', { spaceId: sharedSpace, waitSeconds: 20 })
+    a.call('idle', 'check_inbox', { spaceId: privateSpace, waitSeconds: 20 })
     await until(() => signals().length > 0, 'wait before role change')
-    await act('setAgent', { id, role: '仅能访问原空间', spaceIds: [privateSpace] })
-    assert.deepEqual(await a.value('idle'), [])
+    await act('setAgent', { id: isolated, role: '退出空间', spaceIds: [] })
+    assert.equal((await a.response('idle')).result.isError, true)
+    await act('setAgent', { id: isolated, spaceIds: [privateSpace] })
     const previous = signals().length
-    a.call('rotate', 'check_inbox', { spaceId: privateSpace, after: secret.id, waitSeconds: 20 })
+    a.call('rotate', 'check_inbox', { spaceId: privateSpace, waitSeconds: 20 })
     await until(() => signals().length > previous, 'wait before grant rotation')
-    await act('setAgent', { id, rotate: true })
+    await act('setAgent', { id: isolated, rotate: true })
     assert.equal((await a.response('rotate')).result.isError, true)
     a.call('old', 'check_inbox', { includeRead: true })
     assert.equal((await a.response('old')).result.isError, true)

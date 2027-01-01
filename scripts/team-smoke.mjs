@@ -13,8 +13,7 @@ import { attachBinding } from './mcp-client.mjs'
 const { version } = JSON.parse(await readFile('package.json', 'utf8'))
 const packaged = process.argv.includes('--packaged')
 const base = resolve('release', 'Kude-' + version)
-const lite = process.argv.includes('--lite')
-const appDir = base + (lite ? '-win-x64-lite' : '-win-x64')
+const appDir = base + '-win-x64'
 const runtime = process.execPath
 const server = resolve(packaged ? base + '-relay' : '.', 'relay/server.mjs')
 const temp = await realpath(tmpdir())
@@ -94,7 +93,7 @@ async function launch(name) {
     CLAUDE_CONFIG_DIR: join(home, 'claude'),
   }
   delete env.TANDEM_NODE
-  const clientDir=process.argv.includes('--mixed') && name==='client-b' ? base+'-win-x64-lite' : appDir
+  const clientDir = appDir
   const app=await launchTauri(home,join(clientDir,'Kude.exe'),env)
   running.add(app)
   const page=app.page
@@ -137,8 +136,8 @@ async function enroll(admin, member) {
   await admin.getByPlaceholder('项目成员将看到这个名字').fill('前端开发')
   await button(admin.getByRole('dialog'), '创建项目').click()
   await button(admin, '稍后接入').click()
-  await admin.locator('.projectSwitch').click()
-  await admin.locator('.projectMenu .projectInvite').click()
+  await admin.locator('.nav').getByTitle('项目设置', { exact: true }).first().click()
+  await button(admin, '连接团队服务').click()
   await admin.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', {
       value: {

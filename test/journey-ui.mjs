@@ -89,6 +89,7 @@ test('两位同名成员从欢迎页加入项目，选择需求范围，收取�
       el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
     }, invite)
   await dialog(b).getByLabel('你的名字').fill('小林')
+  await dialog(b).getByRole('radio', { name: '接入本机会话' }).check()
   await btn(dialog(b), '加入项目').click()
   await skip(b)
   const topic = '成员邀请与重试'
@@ -116,8 +117,9 @@ test('两位同名成员从欢迎页加入项目，选择需求范围，收取�
   await dialog(a).waitFor({ state: 'detached' })
   const room = (page) => page.locator('.spaceList').getByText(topic, { exact: true })
   await room(b).click()
-  await btn(a, '查看收件名单').waitFor()
-  assert.equal(await btn(a, '在空间中提醒会话').count(), 0)
+  await btn(a, '查看消息范围').waitFor()
+  await btn(a, '提及成员或会话').click()
+  await a.locator('.targets button[aria-pressed]').click()
   const msg = '已经加入的成员再次接受邀请时，页面应该跳转到哪里？'
   const content = '已加入的成员直接进入成员列表，不重复添加。'
   await a
@@ -155,20 +157,21 @@ test('两位同名成员从欢迎页加入项目，选择需求范围，收取�
   // No coding sessions are connected. A targeted question still reaches
   // the other member's inbox, not the whole space or that member's sessions.
   await back.locator('.composeBar .dest').click()
-  const recipients = back.getByRole('group', { name: '选择收件范围' })
+  const recipients = back.getByRole('group', { name: '选择私聊对象或空间' })
   await recipients.getByRole('textbox').fill(ownerSuffix)
-  await recipients.getByText('成员编号尾号 ' + ownerSuffix).waitFor()
+  await recipients.getByText('小林 · ' + ownerSuffix, { exact: true }).waitFor()
   await shot(back, 'member-picker')
   await recipients.getByRole('textbox').press('Enter')
   await back
     .locator('.recipientIdentity')
-    .getByText('小林 · 成员编号尾号 ' + ownerSuffix)
+    .getByText('小林 · ' + ownerSuffix, { exact: true })
     .waitFor()
-  await back.getByText(/只有这位成员会收到/).waitFor()
+  await back.locator('.askRoute').getByText(/私聊/).waitFor()
   const question = '需要我把重复邀请的验收结果发给你吗？'
   await back.locator('#compose').fill(question)
   await btn(back, '发送消息').click()
-  await a.locator('.nav').getByTitle('收件箱', { exact: true }).click()
+  await a.locator('.nav').getByTitle('工作台', { exact: true }).click()
+  await a.locator('.hubBar').getByTitle('待办与跟进', { exact: true }).click()
   await a.locator('.inboxPreview').getByText(question).waitFor()
   const answer = '请附上验收编号即可。'
   await a.locator('#quickText').fill(answer)

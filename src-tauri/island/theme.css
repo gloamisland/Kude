@@ -60,49 +60,8 @@ svg.eventGlyph {
   stroke-dashoffset: 0;
   transform-origin: 12px 12px;
 }
-.eventGlyph:is([data-symbol='decision'], [data-symbol='question']) {
-  color: var(--amber);
-}
-.eventGlyph:is([data-symbol='decision'], [data-symbol='question'], [data-symbol='done']) .shape {
-  fill: currentColor;
-  stroke: none;
-}
-.eventGlyph:is([data-symbol='decision'], [data-symbol='question'], [data-symbol='done']) .trace {
-  stroke: var(--onSolid);
-  stroke-width: 2;
-}
-.eventGlyph[data-symbol='waiting'] .shape {
-  stroke: var(--muted);
-}
-.eventGlyph[data-symbol='queued'] .shape {
-  opacity: 0.8;
-}
-.eventGlyph:is([data-symbol='file'], [data-symbol='message']) .shape {
-  fill: color-mix(in srgb, currentColor 12%, transparent);
-  stroke-width: 1.6;
-}
-.eventGlyph[data-symbol='fetched'] {
-  color: var(--ink);
-  stroke-width: 2.15;
-}
-.eventGlyph[data-symbol='fetched'] .shape {
-  opacity: 0.56;
-}
-.eventGlyph[data-symbol='declined'] {
-  color: var(--red);
-}
-.eventGlyph[data-symbol='stopped'] {
-  color: var(--muted);
-}
-.eventGlyph[data-symbol='reply'] .shape {
-  fill: currentColor;
-  stroke: none;
-}
 @media (forced-colors: active) {
   svg.eventGlyph[data-symbol] {
     color: CanvasText;
-  }
-  .eventGlyph:is([data-symbol='decision'], [data-symbol='question'], [data-symbol='done']) .trace {
-    stroke: Canvas;
   }
 }

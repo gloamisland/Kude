@@ -73,7 +73,7 @@ test(
       spaceId = spaces[0].id
     const { id: elsewhere } = await from('createSpace', { name: '其他需求' })
     await until(async () => (await to('state')).spaces.some((s) => s.id === elsewhere), 'space')
-    const { id } = await to('addAgent', { name: '后端', host: 'Claude Code', spaceIds: [spaceId, elsewhere] })
+    const { id } = await to('addAgent', { name: '后端', host: 'Claude Code', spaceIds: [spaceId] })
     const agent = async () => (await to('state')).agents.find((a) => a.id === id)
     const live = async () => (await agent()).live
     const binding = await to('binding', { id })
@@ -105,7 +105,7 @@ test(
     await assert.rejects(to('armNotice', { ...permit, session: 'previous' }))
     await to('armNotice', permit)
     await assert.rejects(to('armNotice', permit))
-    await send(from, { spaceId: elsewhere })
+    await assert.rejects(send(from, { spaceId: elsewhere }))
     await send(from, { kind: 'post', to: '*' })
     await send(to)
     await delay(470)

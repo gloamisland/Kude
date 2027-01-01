@@ -5,8 +5,8 @@ const desktop = () => {
   const d = document.documentElement.dataset
   return {
     version: d.workspaceVersion,
+    gatewayControls: d.gatewayControls === 'true',
     installed: d.appInstalled === 'true',
-    lite: d.liteEdition === 'true',
     track: d.updateTrack,
     onlineUpdates: d.onlineUpdates === 'true',
     phase: d.updatePhase || '',
@@ -52,8 +52,8 @@ export function DesktopControls({ preferences = false }) {
     <div className={preferences ? 'desktopPreferences' : 'topReminder'}>
       {preferences ? (
         <div className="grow">
-          <b>屏幕顶部提醒</b>
-          <p>拖动提醒条或面板标题可调整位置，按 Esc 收起面板。</p>
+          <b>悬浮窗</b>
+          <p>查看 Agent 查阅了哪些资料，回复消息或处理待办。可拖动调整位置。</p>
           {island && (
             <div className="reminderPlacement">
               <button type="button" data-desktop-action="reset-island">
@@ -66,18 +66,14 @@ export function DesktopControls({ preferences = false }) {
       ) : null}
       <button
         type="button"
-        aria-label={preferences ? '设置顶部提醒' : '顶部提醒'}
+        aria-label={preferences ? '设置悬浮窗' : '悬浮窗'}
         aria-pressed={island}
         aria-keyshortcuts={island && !preferences ? 'ArrowDown' : undefined}
-        title={
-          (island ? '关闭顶部提醒 · 聚焦此开关时按 ↓ 展开待办' : '开启顶部提醒 · 在主屏顶部显示协作待办') +
-          ' · v' +
-          version
-        }
+        data-tip={island ? '隐藏悬浮窗' : '显示悬浮窗 · 查看资料动态、回复消息和处理待办'}
         data-desktop-action="island"
       >
         {!preferences && <PanelTop size={14} />}
-        {!preferences && <span>顶部提醒</span>}
+        {!preferences && <span>悬浮窗</span>}
         <i className="reminderSwitch" aria-hidden="true" />
       </button>
       {!saved && (

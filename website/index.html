@@ -83,7 +83,7 @@
           ><a data-target="guide" href="guide/index.html">文档</a>
         </nav>
         <div class="head-end">
-          <a class="version" data-target="releases" href="guide/changes.html">v0.79.0</a>
+          <a class="version" data-target="releases" href="guide/changes.html">v0.80.0</a>
           <a class="language" href="en.html" hreflang="en" lang="en">English</a>
           <button id="theme" type="button" hidden></button>
         </div>
@@ -154,10 +154,10 @@
               <b><span>02　</span>接入正在用的会话</b><span class="step-summary">在「Agent 插件」安装扩展，按标题和目录选中要协作的对话。</span>
             </button>
             <button aria-pressed="false" data-image="activity-steps" data-page="inbox" data-label="提问与跟进">
-              <b><span>03　</span>让会话直接提问</b><span class="step-summary">会话可以向队友核实细节，取回答案。需要你判断的问题会出现在收件箱。</span>
+              <b><span>03　</span>让会话直接提问</b><span class="step-summary">会话可以向队友核实细节，取回答案。需要你判断的问题会出现在待办与跟进。</span>
             </button>
             <button aria-pressed="false" data-image="dark-knowledge" data-page="knowledge" data-label="共享项目资料">
-              <b><span>04　</span>让团队复用结论</b><span class="step-summary">连接项目已有的 Git 仓库。审阅并合并修改提议后，其他会话也能查到最新约定。</span>
+              <b><span>04　</span>让团队复用结论</b><span class="step-summary">把讨论结论写进项目资料库。成员和会话随时可以查阅，后续修改都有版本记录。</span>
             </button>
           </div>
           <figure>
@@ -177,14 +177,14 @@
       </section>
       <section class="block split">
         <div>
-          <span class="kicker">顶部提醒 · Island</span>
+          <span class="kicker">悬浮窗</span>
           <h2>谁在等我做决定？</h2>
           <p>
-            移到顶部提醒，看看谁在等答复、查了哪些资料。点眼睛图标临时预览问答，收起后自动隐藏。需要你决定时，可以直接处理简单请求，或打开收件箱查看经过。
+            移到悬浮窗，看看谁在等答复、查了哪些资料。点眼睛图标临时预览问答，收起后自动隐藏。需要你决定时，可以直接处理简单请求，或打开待办与跟进查看经过。
           </p>
           <a href="guide/desktop.html">查看操作方式 →</a>
         </div>
-        <img loading="lazy" src="assets/island.png" alt="展开的顶部提醒" />
+        <img loading="lazy" src="assets/island.png" alt="展开的悬浮窗" />
       </section>
       <section id="start" class="block">
         <span class="kicker">快速开始</span>
@@ -194,12 +194,11 @@
           <span>Windows x64 · 预览版 · 需要 WebView2</span>
           <a data-target="upgrade" href="guide/upgrade.html">安装与更新 →</a>
           <a hidden data-target="checksums" href="#start">校验值</a>
-          <a hidden data-target="lite" href="#start">Lite 版下载 ↓</a>
         </div>
         <div class="columns">
           <div>
             <h3>在本机试用</h3>
-            <p>创建一个项目，接入两条会话，让其中一条向另一条提问。无需部署服务或连接 Git。</p>
+            <p>创建一个项目，接入两条会话，让其中一条向另一条提问。无需部署团队服务。</p>
             <a data-target="quickstart" href="guide/quickstart.html">完成第一次协作 →</a>
           </div>
           <div>
@@ -232,7 +231,7 @@
         <details>
           <summary>项目文档会全部发给模型吗？</summary>
           <p>
-            不会。会话先收到一份项目简报，需要时再搜索和读取文件。关联文件方便查找，接入前请确认会话可以访问这个项目的仓库。
+            不会。会话先收到项目简报，再按需搜索资料库、读取相关文档。项目共享文档对所有成员及其接入的会话开放。
             <a href="guide/how-it-works.html">工作原理 →</a>
           </p>
         </details>
@@ -246,7 +245,7 @@
         <details>
           <summary>谁能看到消息？</summary>
           <p>
-            定向问题发给选定的收件人，空间帖子对参与者可见。跨设备消息经过团队中继，中继能读取转发的内容。
+            定向问题发给选定的收件人，空间帖子对参与者可见。跨设备消息和附件采用端到端加密。中继可以看到名册、空间和收发地址。
             <a href="guide/privacy.html">数据与权限 →</a>
           </p>
         </details>

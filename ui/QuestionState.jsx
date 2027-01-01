@@ -28,26 +28,36 @@ export function MessageAccessNotice() {
 export const assignedTo = (row, id) => (row.ownerHelp || row.acceptedBy || row.to) === id
 // Display labels are local to this project. Never rename a session or use its
 // display suffix as a routing key. Include former identities in old threads.
+export function sessionNameParts(a, tag = a.tag) {
+  return {
+    owner: a.local ? '我' : a.owner || '未知成员',
+    name: a.name + (tag && tag !== a.owner ? '（' + tag + '）' : ''),
+  }
+}
+export function sessionLabel(a, tag) {
+  const { owner, name } = sessionNameParts(a, tag)
+  return owner + '的' + name
+}
 export function indexActors(entries) {
   const byId = Object.fromEntries(entries.map((a) => [a.id, a]))
   const counts = new Map()
-  const keys = (a) =>
-    [a.name, ['owner', a.name, a.owner], ['host', a.name, a.host]].map((k) => JSON.stringify(k))
+  const keys = (a) => [a.name, ['owner', a.name, a.owner]].map((k) => JSON.stringify(k))
   for (const a of Object.values(byId)) {
     for (const key of keys(a)) counts.set(key, (counts.get(key) || 0) + 1)
   }
   for (const a of Object.values(byId)) {
-    const [name, owner, host] = keys(a)
-    if (counts.get(name) < 2) continue
+    const [name, owner] = keys(a)
+    if (counts.get(name) < 2) {
+      if (a.host !== 'Human') byId[a.id] = { ...a, displayName: sessionLabel(a) }
+      continue
+    }
     const tag =
       a.owner && a.owner !== a.name && counts.get(owner) === 1
         ? a.owner
-        : a.host && a.host !== 'Human' && a.host !== 'Other' && counts.get(host) === 1
-          ? a.host
-          : a.host === 'Human' && a.local
-            ? '我'
-            : (a.host === 'Human' && a.memberId ? a.memberId : a.id).slice(-8)
-    byId[a.id] = { ...a, tag, displayName: a.name + ' · ' + tag }
+        : a.host === 'Human' && a.local
+          ? '我'
+          : (a.host === 'Human' && a.memberId ? a.memberId : a.id).slice(-8)
+    byId[a.id] = { ...a, tag, displayName: a.host === 'Human' ? a.name + ' · ' + tag : sessionLabel(a, tag) }
   }
   return byId
 }
@@ -128,7 +138,7 @@ export function RecipientCheck({ previous, current, confirm }) {
   const describe = (a) =>
     a.host === 'Human'
       ? [a.name, '成员', actor[a.id]?.memberId?.slice(-8)].filter(Boolean).join(' · ')
-      : [a.name, a.owner !== a.name && a.owner, a.host, a.id.slice(-8), a.role || '未填写职责']
+      : [a.name, a.owner !== a.name && a.owner, a.id.slice(-8), a.role || '未填写职责']
           .filter(Boolean)
           .join(' · ')
   return (
@@ -218,23 +228,31 @@ export function QuestionTrail({ row }) {
   const waiting = row.ownerHelp || row.acceptedBy || row.to
   const receipt =
     {
+      cancelled: '已停止投递',
       queued: '等待投递',
       read: '已读取',
       delivered: '已送达设备',
     }[row.status] || '暂无回执'
-  const note =
-    row.status === 'queued'
-      ? '消息仍在本机排队。可在投递队列中查看进度。'
-      : {
-          已移除: '原收件人已移除，无法继续接收消息。',
-          已暂停: '会话已暂停。',
-          离线: '会话离线，重新上线后可处理。',
-        }[waitingStatus(row, actor)]
+  const hold = actor[row.to]?.deliveryHold
+  const queued = row.status === 'queued'
+  const note = queued
+    ? hold === 'unverified'
+      ? '消息还在本机。打开投递详情核对设备，核对后会自动投递。'
+      : hold === 'changed'
+        ? '对方设备的密钥已变化，投递已暂停。请先联系本人确认。'
+        : hold === 'unsupported'
+          ? '对方需要升级 Kude 才能收到这条消息。'
+          : '消息仍在本机，尚未送达。可以在投递详情中查看原因。'
+    : {
+        已移除: '原收件人已移除，无法继续接收消息。',
+        已暂停: '会话已暂停。',
+        离线: '会话离线，重新上线后可处理。',
+      }[waitingStatus(row, actor)]
   return (
     <div className="askTrail">
       <dl aria-label="问题进度">
         <div>
-          <dt>原收件人</dt>
+          <dt>{row.acceptedBy && row.acceptedBy !== row.to ? '原收件人' : '收件人'}</dt>
           <dd>
             {name(row.to)}
             <span>{receipt}</span>
@@ -249,34 +267,32 @@ export function QuestionTrail({ row }) {
             </dd>
           </div>
         )}
-        <div>
-          <dt>接手人</dt>
-          <dd>
-            {row.acceptedBy ? (
-              <>
-                {name(row.acceptedBy)}
-                <time>{pretty(row.acceptedAt)}</time>
-              </>
-            ) : (
-              '暂无接手记录'
-            )}
-          </dd>
-        </div>
-        <div className={row.answeredAt ? 'answered' : 'awaiting'}>
-          <dt>{row.latestAnswerId ? '首次答复' : '回复'}</dt>
-          <dd>
-            {row.answeredAt ? (
-              <>
-                {name(row.answeredBy)}
-                <time>{pretty(row.answeredAt)}</time>
-              </>
-            ) : waiting === me.id ? (
-              '等你回复'
-            ) : (
-              '等待 ' + name(waiting)
-            )}
-          </dd>
-        </div>
+        {row.acceptedBy && (
+          <div>
+            <dt>接手人</dt>
+            <dd>
+              {name(row.acceptedBy)}
+              {row.acceptedAt && <time>{pretty(row.acceptedAt)}</time>}
+            </dd>
+          </div>
+        )}
+        {!queued && row.status !== 'cancelled' && (
+          <div className={row.answeredAt ? 'answered' : 'awaiting'}>
+            <dt>{row.latestAnswerId ? '首次答复' : '回复'}</dt>
+            <dd>
+              {row.answeredAt ? (
+                <>
+                  {name(row.answeredBy)}
+                  <time>{pretty(row.answeredAt)}</time>
+                </>
+              ) : waiting === me.id ? (
+                '等你回复'
+              ) : (
+                '等 ' + name(waiting) + ' 回复'
+              )}
+            </dd>
+          </div>
+        )}
       </dl>
       {row.ownerHelp === me.id && row.ownerNote && (
         <div className="ownerNote">

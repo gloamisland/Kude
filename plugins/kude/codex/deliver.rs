@@ -10,6 +10,14 @@
                     && rs[0]["available"] == true
             })
     };
+    if notice["registrationOnly"] == true {
+        // Complete the existing first receive() without queuing a second turn.
+        return if action == "receive" && notice["handshake"] == true && !ext.is_null() && verify() && send(ext) {
+            Sent
+        } else {
+            Unknown
+        };
+    }
     let mut content = text.to_owned();
     if !notice.is_null() {
         if !ext.is_null() {
@@ -19,10 +27,14 @@
             if !send(ext) {
                 return Unknown;
             }
-        } else if action != "receive" || !running(profile, Path::new(name(&route["home"]))) {
+        } else if action != "receive" || !wants_inbox(profile, Path::new(name(&route["home"]))) {
             return Offline;
         }
-        content = format!("Kude 本机收信提醒。请用 Kude 插件的 {action} 工具处理本次通知。");
+        content = if action == "receive" {
+            "Kude 有新通知，请用 inbox 的 receive 查收一次。找不到工具时请告诉我，不要改用命令。".into()
+        } else {
+            format!("请用 Kude 插件的 {action} 工具处理这次已确认的请求。")
+        };
     }
     if !verify() {
         return Offline;
@@ -87,7 +99,9 @@
             return Unknown;
         }
         if ext.is_null() {
-            let deadline = now() + 90000;
+            // No actual message or grant has been delivered yet. Never enqueue a
+            // shell fallback or a second reminder on an ambiguous result.
+            let deadline = now() + 30000;
             while active() && now() < deadline {
                 let Ok(list) = registered(profile, key, &ids) else {
                     break;
@@ -101,7 +115,11 @@
                 }
                 thread::sleep(Duration::from_millis(500));
             }
-            return Unknown;
+            return if notice["handshake"] == true && active() {
+                WaitingForPlugin
+            } else {
+                Unknown
+            };
         }
     }
     Sent

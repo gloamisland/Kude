@@ -106,11 +106,28 @@ fn state(c: &Core, pid: &str) -> Reply {
         }
     }
     let kb = |op| knowledge::call(&c.paths.home, p, op, &json!({}));
-    let mut out = json!({"watchRevision":c.revision,"revision":c.revision,"startAtHome":false,"projects":projects,
+    let mut out = json!({"watchRevision":c.revision,"revision":c.revision,"startAtHome":false,"projects":projects,"canHandoff":true,
  "appearance":snap["settings"]["appearance"],"pins":snap["settings"]["pins"],"canLaunch":c.app.is_some(),"canInstallDrivers":c.app.is_some(),
  "reusableDrivers":reusable(c,pid).into_iter().map(|(key,r)|{let mut v=pick(&r["manifest"],&["id","label","version"]);v["key"]=json!(key);v}).collect::<Vec<_>>(),
  "project":pick(p,&["id","name","owner","humanId","demo"]),"spaces":spaces,"agents":roster,
  "messages":snap["messages"],"openItems":snap["open"],"answeredItems":snap["answered"],"knowledge":kb("status")?,"proposals":kb("proposals")?,"relay":team::status(c,pid)});
+    if !blocked {
+        out["knowledge"]["libraryReads"] =
+            json!(c.library_reads.get(pid).copied().unwrap_or_default());
+        out["handoffDrafts"] = json!(c
+            .handoffs
+            .iter()
+            .filter_map(|((project, _), v)| {
+                if project != pid || v["team"] != !p["credentials"].is_null() {
+                    return None;
+                }
+                let a = agent(p, &v["source"])?;
+                (v["ownerVersion"] == sessions::version(c, pid, a) && a["paused"] != true)
+                    .then_some(v)
+            })
+            .collect::<Vec<_>>());
+        out["stars"] = snap["settings"]["stars"].clone();
+    }
     for k in [
         "localPlugins",
         "driverPlugins",
@@ -203,6 +220,9 @@ fn selected(p: &Value, ids: &Value) -> Reply {
     if items.is_empty() {
         return Err("请至少选择一个空间".into());
     }
+    if items.len() != 1 {
+        return Err("一个会话只能加入一个空间。请为其他空间接入新会话。".into());
+    }
     Ok(json!(items))
 }
 fn persist(c: &mut Core, pid: &str, p: Value) -> Result<(), String> {
@@ -270,38 +290,7 @@ fn manage(c: &mut Core, pid: &str, op: &str, d: &Value) -> Reply {
             p["agents"].as_array_mut().ok_or(stale)?.push(a);
             result = json!({"id":id})
         }
-        "linkAgents" => {
-            let space = list(&p["spaces"])
-                .iter()
-                .find(|s| s["id"] == d["spaceId"] && s["name"] == d["spaceName"])
-                .ok_or(stale)?;
-            let mut reconnect = vec![];
-            if !(1..=12).contains(&list(&d["items"]).len()) {
-                return Err(stale.into());
-            }
-            for item in list(&d["items"]) {
-                let a = agent(&p, &item["id"]).ok_or(stale)?;
-                if list(&a["spaceIds"]).contains(&space["id"])
-                    || item["version"] != sessions::version(c, pid, a)
-                    || refresh.contains(&item["id"])
-                {
-                    return Err(stale.into());
-                }
-                if a["autoLinked"] == true && a["paused"] != true {
-                    reconnect.push(item["id"].clone())
-                }
-                refresh.push(item["id"].clone());
-            }
-            for a in p["agents"].as_array_mut().ok_or(stale)? {
-                if refresh.contains(&a["id"]) {
-                    a["spaceIds"]
-                        .as_array_mut()
-                        .ok_or(stale)?
-                        .push(d["spaceId"].clone())
-                }
-            }
-            result = json!({"reconnect":reconnect})
-        }
+        "linkAgents" => return Err("一个会话只能加入一个空间。请为其他空间接入新会话。".into()),
         _ => {
             let mut a = agent(&p, &d["id"]).ok_or("未找到此设备的 Agent")?.clone();
             let idx = list(&p["agents"])
@@ -346,7 +335,25 @@ fn manage(c: &mut Core, pid: &str, op: &str, d: &Value) -> Reply {
                         a["role"] = field(&d["role"], 1024, true)?;
                     }
                     if d.get("spaceIds").is_some() {
-                        a["spaceIds"] = selected(&p, &d["spaceIds"])?;
+                        if d["spaceIds"].as_array().is_some_and(Vec::is_empty) {
+                            if list(&a["spaceIds"]).len() == 1 {
+                                a["previousSpaceId"] = a["spaceIds"][0].clone();
+                            }
+                            a["spaceIds"] = json!([]);
+                        } else {
+                            let ids = selected(&p, &d["spaceIds"])?;
+                            if !list(&a["spaceIds"]).contains(&ids[0])
+                                && !(list(&a["spaceIds"]).is_empty()
+                                    && a["previousSpaceId"] == ids[0])
+                            {
+                                return Err("不能把原会话移到另一个空间，请接入其他会话。".into());
+                            }
+                            a["spaceIds"] = ids;
+                            a.as_object_mut().unwrap().remove("previousSpaceId");
+                        }
+                    }
+                    if d["paused"] == false && list(&a["spaceIds"]).len() > 1 {
+                        return Err("请先选择一个要保留的空间".into());
                     }
                     if d["paused"].is_boolean() {
                         a["paused"] = d["paused"].clone()
@@ -384,6 +391,12 @@ fn manage(c: &mut Core, pid: &str, op: &str, d: &Value) -> Reply {
     Ok(result)
 }
 pub fn action(c: &mut Core, op: &str, d: &Value) -> Reply {
+    if matches!(
+        op,
+        "gitConfigure" | "shareGit" | "gitSync" | "approve" | "gitReapply" | "propose"
+    ) {
+        return Err("项目资料已改用资料库".into());
+    }
     if matches!(op, "createProject" | "joinProject" | "projectResult") {
         let method = if op == "projectResult" {
             name(&d["operation"])
@@ -459,10 +472,21 @@ pub fn action(c: &mut Core, op: &str, d: &Value) -> Reply {
         .get(pid)
         .is_some_and(|p| p["connectionReplaced"] == true)
     {
-        return Err("此身份已在其他客户端连接，请在项目设置中切回".into());
+        return Err("其他客户端正在使用本机的连接凭据，请在项目设置中切回".into());
     }
     if c.revoked(pid) {
         return Err("该项目的团队访问权限已撤销".into());
+    }
+    if op == "starDocument" {
+        let p = c.projects.get(pid).ok_or("项目不存在")?;
+        if d["team"] != !p["credentials"].is_null() {
+            return Err("项目已切换，请重新打开资料".into());
+        }
+        let mut q = d.clone();
+        q["kind"] = json!(op);
+        let v = store::preferences(&c.paths.home, &q)?;
+        c.notify();
+        return Ok(v);
     }
     if d.get("expectedTeam")
         .is_some_and(|t| *t == c.projects[pid]["credentials"].is_null())
@@ -477,6 +501,36 @@ pub fn action(c: &mut Core, op: &str, d: &Value) -> Reply {
     match op {
         "overview" => overview::run(&c.paths.home, p),
         "collaboration" => activity::collaboration(c, pid, d),
+        "dismissHandoff" | "send" if op == "dismissHandoff" || d.get("handoffId").is_some() => {
+            let key = (pid.to_owned(), name(&d["source"]).to_owned());
+            let draft = c
+                .handoffs
+                .get(&key)
+                .filter(|v| v["id"] == d["handoffId"])
+                .ok_or("交接草稿已变化，请返回工作台")?;
+            let result = if op == "send" {
+                let a = agent(p, &d["source"]).ok_or("原会话已移除")?;
+                let b = agent(p, &d["to"]).ok_or("请选择本机接手会话")?;
+                if draft["team"] != !p["credentials"].is_null()
+                    || draft["ownerVersion"] != sessions::version(c, pid, a)
+                    || d["spaceId"] != draft["spaceId"]
+                    || d["kind"] != "ask"
+                    || a["id"] == b["id"]
+                    || b["spaceIds"] != a["spaceIds"]
+                    || b["paused"] == true
+                    || b["sample"] == true
+                {
+                    return Err("会话已变化，请重新选择".into());
+                }
+                let message = pick(d, &["to", "body", "spaceId", "kind", "expectedRecipient"]);
+                c.route(pid, "send", json!({"actor":human,"message":message}))?
+            } else {
+                json!({"ok":true})
+            };
+            c.handoffs.remove(&key);
+            c.notify();
+            Ok(result)
+        }
         "send" => c.route(pid, "send", json!({"actor":human,"message":d})),
         "decide" => c.route(
             pid,

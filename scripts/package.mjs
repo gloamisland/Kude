@@ -78,7 +78,6 @@ if (process.argv.includes('--online')) {
     throw Error('在线更新包需要 HTTPS 发布地址和 Tauri 更新公钥。')
 }
 const name = 'Kude-' + version + '-win-x64'
-const lite = name + '-lite'
 const site = 'Kude-' + version + '-site'
 const relay = 'Kude-' + version + '-relay'
 await mkdir('release', { recursive: true })
@@ -113,7 +112,7 @@ try {
       join(out, 'README.md'),
       '# Kude ' +
         version +
-        '\n\n[English](README.en.md)\n\n各自的 Agent，团队级协作\n\n保留完整目录，双击 Kude.exe。首次打开请选择「创建项目」或「加入项目」。欢迎页提供四步团队协作引导，可以随时跳过。可以选择本机正在使用的会话，也可以新建会话或稍后接入。\n\nWindows 桌面端无需安装 Node.js。单机协作无需团队服务。团队管理员可另行下载 [Kude Relay](help/guide/relay.html)。\n\n[使用指南](help/guide/index.html) · [工作原理](help/guide/how-it-works.html) · [第一次协作](help/guide/quickstart.html) · [MCP 与工具](help/guide/tools.html) · [收信排查](help/guide/troubleshooting.html) · [升级说明](help/guide/upgrade.html)\n\n桌面使用系统 WebView2。首次从 0.65.0 或更早版本升级，请按升级说明保留旧版凭据迁移所需的安装目录。Windows 可执行文件未做 Authenticode 签名。核对来源后双击 KudeSetup.exe 选择安装位置。更新时会沿用该目录。自 0.65.0 起，空闲的 Kude 会自动交接。旧版仍在运行时，本次安装将在其退出后从快捷方式启动时生效。\n',
+        '\n\n各自的 Agent，团队级协作\n\n[English](README.en.md) · [文档](help/guide/index.html)\n\n解压后运行 Kude.exe。电脑需要 WebView2，无需安装 Node.js。要选择安装目录并使用在线更新，请下载 Windows 安装包。\n',
     )
     await stageSource(join(work, label))
     let licenses = await readFile('plugins/kude/ICON-LICENSE.txt', 'utf8')
@@ -130,7 +129,7 @@ try {
         '# Kude ' + version,
         '[简体中文](README.md) · [User guide](help/guide/en-index.html?lang=en)',
         'Your agents and theirs, working as a team.',
-        'Verify the source of this Windows x64 build (no Authenticode signature) and extract the entire ZIP. Open Kude.exe or run KudeSetup.exe to choose the installation folder and create shortcuts. The app uses WebView2. No Node.js installation is needed for either desktop package. Download [Kude Relay](help/guide/en-relay.html?lang=en) separately for self-hosting. Keep your old installation until [migration](help/guide/en-upgrade.html?lang=en) is complete.',
+        'Verify the source of this Windows x64 build (no Authenticode signature) and extract the entire ZIP. Open Kude.exe for portable use. For automatic updates, download the Windows installer. The app uses WebView2. No Node.js installation is needed for Kude. Download [Kude Relay](help/guide/en-relay.html?lang=en) separately for self-hosting. Keep your old installation until [migration](help/guide/en-upgrade.html?lang=en) is complete.',
         'Create or join a project, select the conversations you want to connect and check their roles in a shared space. The desktop UI uses Chinese labels. The English guide includes the labels to look for.',
         '[First collaboration](help/guide/en-quickstart.html?lang=en) · [Invite a teammate](help/guide/en-joining.html?lang=en) · [MCP tools](help/guide/en-tools.html?lang=en) · [Troubleshooting](help/guide/en-troubleshooting.html?lang=en) · [LAN trial](help/guide/en-lan.html?lang=en)',
       ].join('\n\n') + '\n',
@@ -141,12 +140,7 @@ try {
     await writeFile(join(out, 'UI-LICENSES.txt'), licenses)
     await writeFile(join(out, 'RUST-NOTICES.txt'), await rustNotices())
     await stageRelay(deploy)
-    const small = join(work, lite)
-    await cp(out, small, { recursive: true })
-    await writeFile(join(small, 'resources/app/lite-edition'), '1\n')
-    buildInstaller(small, version)
-    buildInstaller(out, version)
-    for (const folder of [name, lite, relay, label, site]) await deliver(join(work, folder), folder)
+    for (const folder of [name, relay, label, site]) await deliver(join(work, folder), folder)
   }
 } finally {
   await rm(work, { force: true, recursive: true, maxRetries: 3 })
@@ -154,7 +148,7 @@ try {
 console.log(resolve('release', name, 'Kude.exe'))
 if (!process.argv.includes('--folder')) {
   const hashes = []
-  for (const folder of [name, lite, relay, label, site]) {
+  for (const folder of [name, relay, label, site]) {
     const dest = resolve('release', folder + '.zip')
     const base = folder === site ? [join('release', site), '.'] : ['release', folder]
     execFileSync('tar.exe', ['-a', '-cf', dest, '-C', ...base], { windowsHide: true })
@@ -162,10 +156,10 @@ if (!process.argv.includes('--folder')) {
     for await (const chunk of createReadStream(dest)) sum.update(chunk)
     hashes.push(sum.digest('hex') + '  ' + folder + '.zip')
   }
-  for (const folder of [name, lite]) {
-    const installer = folder + '-setup.exe'
+  {
+    const installer = name + '-setup.exe'
     const target = resolve('release', installer)
-    buildInstaller(resolve('release', folder), version, { target, zip: resolve('release', folder + '.zip') })
+    buildInstaller(resolve('release', name), version, { target })
     const sum = createHash('sha256')
     for await (const chunk of createReadStream(target)) sum.update(chunk)
     hashes.push(sum.digest('hex') + '  ' + installer)

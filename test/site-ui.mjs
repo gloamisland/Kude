@@ -234,10 +234,10 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     await page.locator('meta[property="og:image"]').getAttribute('content'),
     'https://example.org/workspace/assets/social.png',
   )
-  for (const k of ['repo', 'guide', 'source', 'download', 'lite', 'relay', 'docs', 'releases']) {
+  for (const k of ['repo', 'guide', 'source', 'download', 'relay', 'docs', 'releases']) {
     const target = page.locator('[data-target="' + k + '"]').first()
     assert.equal(await target.getAttribute('hidden'), null, k)
-    if (['download', 'lite', 'relay', 'source'].includes(k))
+    if (['download', 'relay', 'source'].includes(k))
       assert.match(
         await target.getAttribute('href'),
         /^https:\/\/github.com\/example\/workspace\/releases\/download\//,

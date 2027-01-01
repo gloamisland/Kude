@@ -29,8 +29,28 @@ pub(super) fn address(input: &str) -> Result<String, String> {
 
 pub(super) fn reason(code: &str) -> &'static str {
     match code {
+        "handoff_owner" => "只能在原会话所在的设备交接。",
+        "handoff_taken" => "另一台设备已接手，未重复发送。",
+        "handoff_stale" => "团队连接已切换，请在当前在线的设备重新核对。",
+        "document_readonly" => "这是外部只读资料，请在来源目录修改。",
+        "document_conflict" => "资料已有新版本，请对照最新内容后再保存。",
+        "invalid_document" => "请检查标题和正文。正文上限为 48 KB。",
+        "library_unavailable" => "资料文件不可用，请联系服务管理员。",
+        "document_missing" => "没有找到这份资料。",
+        "library_full" => "资料库已达容量上限。",
+        "invite_inactive" => "邀请已失效或已使用，请刷新记录。如果对方已加入，请在成员列表中管理。",
+        "not_found" => "当前团队服务不支持这项操作，请联系部署者更新 Kude Relay。",
+        "transfer_inactive" => "移交请求已失效，请在项目设置中重新核对。",
+        "transfer_pending" => "已有待确认的移交，请先撤回或等待对方处理。",
+        "invalid_pairing" => "配对码无效或已过期，请核对两台设备的编号后重试",
+        "already_linked" => "该设备已有归属，请先在那台设备上解除关联",
+        "last_admin" => "项目至少需要一位管理员。请先将另一名成员设为管理员。",
+        "last_device" => "这是该成员的最后一台设备，请先添加新设备。",
+        "identity_changed" => "成员权限已变化，请重新打开成员列表核对。",
+        "invalid_device_code" => "配对码或恢复密钥已失效，请核对项目地址和凭据。",
+        "confirm_admin" => "当前身份具有管理员权限，请重新确认。",
         "invalid_invite" => "邀请码无效、已使用或已过期",
-        "forbidden" => "仅项目创建者可以执行此操作",
+        "forbidden" => "当前设备没有执行此操作的权限",
         "invalid_admin_key" => "服务端创建项目密钥错误",
         "unauthorized" => "设备凭据无效或已撤销",
         "bad_request" => "请检查项目、成员、空间与 Agent 配置",
@@ -45,7 +65,7 @@ pub(super) fn reason(code: &str) -> &'static str {
         "offline" => "对方设备离线",
         "space_interrupted" => INTERRUPTED,
         "rate_limit" => "请求过于频繁，请稍后重试",
-        "too_many_invites" => "待使用的邀请码过多，请稍后再试",
+        "too_many_invites" => "待使用的邀请已达上限，请在邀请记录中撤销不再需要的邀请",
         "unknown_member" => "找不到该成员",
         "invalid_git" => "请检查共享仓库地址与分支",
         "invalid_refs" => "请检查共享文件路径",
@@ -343,11 +363,17 @@ pub(super) fn attach(
     invite(c, ticket, pid, true)
 }
 
-async fn recover(url: &str, owner: &str, project: &Value, token: &Value) -> Result<Value, Failure> {
+async fn recover(
+    url: &str,
+    owner: &str,
+    project: &Value,
+    token: &Value,
+    device: bool,
+) -> Result<Value, Failure> {
     let (v, _) = post(url, "membership", &json!({}), token.as_str()).await?;
     if v["projectId"] != *project
-        || v["owner"] != owner
-        || v["isAdmin"] != false
+        || (!device && (v["owner"] != owner || v["isAdmin"] != false))
+        || (device && !id(&v["identityId"]))
         || !id(&v["memberId"])
     {
         return Err(Failure {
@@ -355,7 +381,7 @@ async fn recover(url: &str, owner: &str, project: &Value, token: &Value) -> Resu
             message: reason("unauthorized"),
         });
     }
-    credentials(&v, url, token, false).map_err(|_| Failure {
+    credentials(&v, url, token, device && v["isAdmin"] == true).map_err(|_| Failure {
         code: String::new(),
         message: RESPONSE,
     })
@@ -402,6 +428,9 @@ pub(super) fn join(c: &mut Core, ticket: u64, d: &Value) -> Reply {
     let url = address(raw)?;
     let invite = resources::field(&d["invite"], 256)?.to_owned();
     let owner = resources::label(&d["owner"], false)?.to_owned();
+    let intent = name(&d["intent"]).to_owned();
+    let device = matches!(intent.as_str(), "pair" | "recover");
+    let device_label = d["deviceLabel"].clone();
     let key = digest(&json!([raw, invite, owner]).to_string());
     let prior = crate::enrollment::prepare(
         &c.paths.home,
@@ -434,16 +463,33 @@ pub(super) fn join(c: &mut Core, ticket: u64, d: &Value) -> Reply {
     };
     start(c, ticket, "", job, async move {
         if !prior.is_null() && !existing.contains_key(name(&prior["projectId"])) {
-            match recover(&url, &owner, &prior["projectId"], &prior["memberToken"]).await {
+            match recover(
+                &url,
+                &owner,
+                &prior["projectId"],
+                &prior["memberToken"],
+                device,
+            )
+            .await
+            {
                 Ok(creds) => return Ok(creds),
                 Err(e) if e.unsupported() => {}
                 Err(e) => return Err(e.into()),
             }
         }
         let mut input = json!({"invite":invite,"owner":owner});
+        if device {
+            input["intent"] = json!(intent);
+            input["deviceLabel"] = device_label;
+        }
         let mut token = Value::Null;
         match post(&url, "invites/check", &json!({"invite":invite}), None).await {
             Ok((v, recovery)) => {
+                if (device && (!recovery || v["kind"] != intent))
+                    || (!device && v["kind"].is_string())
+                {
+                    return Err(reason("invalid_device_code").into());
+                }
                 if !id(&v["projectId"]) {
                     return Err(RESPONSE.into());
                 }
@@ -457,6 +503,9 @@ pub(super) fn join(c: &mut Core, ticket: u64, d: &Value) -> Reply {
                 }
             }
             Err(e) if e.unsupported() => {
+                if device {
+                    return Err("请先更新团队中继再关联设备".into());
+                }
                 if has_team {
                     return Err("中继暂不支持预先核对项目。此设备已有团队记录，请升级中继后再加入。邀请码未使用。".into());
                 }
@@ -468,13 +517,13 @@ pub(super) fn join(c: &mut Core, ticket: u64, d: &Value) -> Reply {
                 if !input["projectId"].is_null() && input["projectId"]!=v["projectId"] {
                     return Err(reason("invalid_invite").into());
                 }
-                if v["owner"]!=owner {return Err(RESPONSE.into());}
+                if (!device && v["owner"]!=owner) || (device && !id(&v["identityId"])) {return Err(RESPONSE.into());}
                 // Older relays issue their own token, even on successful join.
                 if v["token"].is_string() {token=v["token"].clone();}
-                credentials(&v,&url,&token,false)
+                credentials(&v,&url,&token,device && v["isAdmin"]==true)
             }
             Err(e) if e.code.is_empty() && !token.is_null()=>{
-                recover(&url,&owner,&input["projectId"],&token).await.map_err(|_|
+                recover(&url,&owner,&input["projectId"],&token,device).await.map_err(|_|
                     "没有收到加入结果。请保留原服务地址、邀请码和名字，恢复连接后再次点击加入，先核对原身份。".into())
             }
             Err(e)=>Err(e.into()),

@@ -26,7 +26,7 @@ impl Link {
             self.tokens -= 1.;
         }
         let text = frame.to_string();
-        if text.len() > if route { 65536 } else { 131072 } {
+        if text.len() > if route { 98304 } else { 131072 } {
             self.error = http::reason("too_large").into();
             return false;
         }
@@ -48,7 +48,8 @@ impl Link {
         if self.registrations.len() >= 22 {
             return;
         }
-        if self.write(tx, json!({"op":"register","agents":local})) {
+        let key = self.channel.as_ref().map(|x| &x.key);
+        if self.write(tx, json!({"op":"register","agents":local,"boxKey":key})) {
             self.registered = local;
             self.registrations.push_back(Instant::now());
         }
@@ -82,6 +83,16 @@ fn connect(c: &mut Core, pid: &str) {
     let creds = &c.projects[pid]["credentials"];
     let link = c.team.links.entry(pid.to_owned()).or_default();
     link.retry_at = None;
+    match secure::Channel::load(&c.db, &c.paths.home, pid, name(&creds["memberId"])) {
+        Ok(channel) => link.channel = Some(channel),
+        Err(e) => {
+            link.error = e;
+            link.reclaiming = false;
+            link.retry_at = Some(Instant::now() + Duration::from_secs(30));
+            c.notify();
+            return;
+        }
+    }
     let url = match http::address(name(&creds["url"])) {
         Ok(url) => format!("{}/v1/connect", url.replacen("http", "ws", 1)),
         Err(e) => {
@@ -114,6 +125,8 @@ fn disconnect(c: &mut Core, pid: &str, code: u64) {
         let _ = create.tx.send(Err(INTERRUPTED.into()));
     }
     link.offline();
+    link.channel = None;
+    link.last_directory = Value::Null;
     link.opened = false;
     link.deadline = None;
     link.retry_at = None;
@@ -125,6 +138,8 @@ fn disconnect(c: &mut Core, pid: &str, code: u64) {
         link.error.clear();
         p["peers"] = json!([]);
         p["accessBlocked"] = json!(true);
+        let _ =
+            c.db.execute("DELETE FROM library_cache WHERE project=?", [pid]);
         if code == 4009 {
             p["connectionReplaced"] = json!(true);
         } else {
@@ -232,6 +247,22 @@ pub(super) fn event(c: &mut Core, frame: &Value) {
     let link = c.team.links.get_mut(pid).unwrap();
     let data = &frame["data"];
     match name(&frame["event"]) {
+        "throttled" => {
+            let wait = data.as_u64().unwrap_or(15).clamp(1, 300);
+            // Keep a manual take-over manual. An ordinary disconnect schedules
+            // a retry, which must not precede the relay's Retry-After window.
+            link.error = if link.reclaiming {
+                "团队服务暂时限制连接，请稍后再切回此设备。"
+            } else {
+                "团队服务暂时限制连接，Kude 将稍后自动重连。"
+            }
+            .into();
+            disconnect(c, pid, 1006);
+            if let Some(at) = c.team.links.get_mut(pid).and_then(|l| l.retry_at.as_mut()) {
+                let jitter = u64::from(uuid::Uuid::new_v4().as_bytes()[0]);
+                *at = (*at).max(Instant::now() + Duration::from_millis(wait * 1000 + jitter));
+            }
+        }
         "close" => disconnect(c, pid, data.as_u64().unwrap_or(1006)),
         "open" => {
             link.opened = true;
@@ -265,7 +296,7 @@ pub(super) fn event(c: &mut Core, frame: &Value) {
                         disconnect(c, pid, 1006);
                     }
                 }
-                "route" if link.online => transport::receive(c, pid, &message["data"]),
+                "route" if link.online => secure::receive(c, pid, &message["data"]),
                 "created" => {
                     if let Some(index) = link.creates.iter().position(|s| message["id"] == s.id) {
                         let create = link.creates.remove(index).unwrap();
@@ -335,7 +366,7 @@ fn merge_spaces(p: &mut Value, mut spaces: Value) {
     p["spaces"] = spaces;
 }
 
-fn directory(c: &mut Core, pid: &str, v: &Value) -> Result<(), String> {
+pub(super) fn directory(c: &mut Core, pid: &str, v: &Value) -> Result<(), String> {
     let mut p = c.projects[pid].clone();
     if v["projectId"] != pid || v["memberId"] != p["credentials"]["memberId"] {
         return Err(RESPONSE.into());
@@ -350,12 +381,42 @@ fn directory(c: &mut Core, pid: &str, v: &Value) -> Result<(), String> {
         }
         members.push(
             json!({"id":m["id"],"owner":m["owner"],"isAdmin":m["isAdmin"]==true,
-            "gatewayOnline":m["gatewayOnline"]==true}),
+            "gatewayOnline":m["gatewayOnline"]==true,
+            "identityId":m["identityId"].as_str().filter(|_| crate::inbound::id(&m["identityId"])),
+            "guardian":m["guardian"].as_str().filter(|_| crate::inbound::id(&m["guardian"])),
+            "canAssist":m["canAssist"]==true,
+            "personId":m["personId"].as_str().filter(|_| crate::inbound::id(&m["personId"])),
+            "deviceLabel":m["deviceLabel"].as_str().filter(|s| s.len() <= 160 && !s.contains(char::is_control)).unwrap_or("")}),
         );
     }
     if !people.contains(name(&v["memberId"])) {
         return Err(RESPONSE.into());
     }
+    c.team
+        .links
+        .get_mut(pid)
+        .unwrap()
+        .channel
+        .as_mut()
+        .ok_or(RESPONSE)?
+        .update(&c.db, &mut members, rows(&v["members"]))?;
+    let me = members
+        .iter()
+        .find(|m| m["id"] == v["memberId"])
+        .ok_or(RESPONSE)?;
+    p["credentials"]["isAdmin"] = me["isAdmin"].clone();
+    let transfer = &v["adminTransfer"];
+    let offer = if id(&transfer["id"])
+        && transfer["expires"].is_u64()
+        && people.contains(name(&transfer["from"]))
+        && people.contains(name(&transfer["to"]))
+        && transfer["from"] != transfer["to"]
+        && (transfer["from"] == me["id"] || transfer["to"] == me["id"])
+    {
+        json!({"id":transfer["id"],"from":transfer["from"],"to":transfer["to"],"expires":transfer["expires"]})
+    } else {
+        Value::Null
+    };
     let mut known: HashSet<_> = rows(&p["agents"]).iter().map(|a| name(&a["id"])).collect();
     known.insert(name(&p["humanId"]));
     let mut peers = vec![];
@@ -372,7 +433,7 @@ fn directory(c: &mut Core, pid: &str, v: &Value) -> Result<(), String> {
             return Err(RESPONSE.into());
         }
         let paused = a["paused"] == true;
-        peers.push(json!({"id":a["id"],"name":a["name"],"host":a["host"],"owner":a["owner"],"role":a["role"],
+        peers.push(json!({"id":a["id"],"name":a["name"],"host":if a["host"]=="Human" {"Human"} else {"Other"},"owner":a["owner"],"role":a["role"],
             "spaceIds":a["spaceIds"],"memberId":a["memberId"],"gatewayOnline":a["gatewayOnline"]==true,
             "online":!paused && a["online"]==true,"paused":paused,"local":false}));
     }
@@ -384,6 +445,18 @@ fn directory(c: &mut Core, pid: &str, v: &Value) -> Result<(), String> {
         save(c, pid, p)?;
     }
     let link = c.team.links.get_mut(pid).unwrap();
+    if me["isAdmin"] != true
+        || link.members.iter().any(|old| {
+            old["isAdmin"] == true
+                && !members
+                    .iter()
+                    .any(|m| m["id"] == old["id"] && m["isAdmin"] == true)
+        })
+    {
+        link.invite = None;
+    }
+    link.last_directory = v.clone();
+    link.transfer = offer;
     link.members = members;
     link.online = true;
     link.reclaiming = false;

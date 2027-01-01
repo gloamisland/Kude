@@ -213,6 +213,15 @@ fn hits(kb: &mut Knowledge<'_>, words: &[String], space: &Value) -> Result<Vec<V
     });
     Ok(files)
 }
+pub(crate) fn library_context(home: &Path, project: &Value, d: &Value) -> Result<Value> {
+    find(
+        home,
+        project,
+        d,
+        &json!({"source":"library","configured":true,"error":""}),
+        None,
+    )
+}
 pub(super) fn find(
     home: &Path,
     project: &Value,
@@ -236,7 +245,31 @@ pub(super) fn find(
     {
         return Err("空间权限、关联或资料版本已变化，请从第一页重新查询".into());
     }
-    let (status, files) = if !configured {
+    let library = snapshot["source"] == "library";
+    let (status, files) = if library {
+        let refs = if space["localRefs"] == true {
+            &space["teamRefs"]
+        } else {
+            &space["refs"]
+        };
+        let mut hits:Vec<_>=array(refs).iter().filter_map(|path|{
+            let text=string(path);
+            let found=matching(text,&words);
+            if file_path(text).is_err() || found.is_empty(){return None}
+            Some(json!({"path":path,"linked":true,"matched":found,"matchedBy":{"path":found,"content":[]}}))
+        }).collect();
+        hits.sort_by(|a, b| {
+            array(&b["matched"])
+                .len()
+                .cmp(&array(&a["matched"]).len())
+                .then_with(|| {
+                    string(&a["path"])
+                        .encode_utf16()
+                        .cmp(string(&b["path"]).encode_utf16())
+                })
+        });
+        ("ready", hits)
+    } else if !configured {
         ("unconfigured", vec![])
     } else if let Some(kb) = kb {
         match hits(kb, &words, space) {
@@ -256,8 +289,15 @@ pub(super) fn find(
     let end = start + PAGE;
     let (history, updates, more, attachments) =
         discussions::search(home, project, d, space, &words, start, PAGE)?;
-    let alignment = source_alignment(project, snapshot);
+    let alignment = if library {
+        Value::Null
+    } else {
+        source_alignment(project, snapshot)
+    };
     let mut hints = vec![];
+    if library {
+        hints.push("只匹配空间关联文档标题。用 search_files 查项目全文或核对最新版本。");
+    }
     if !updates.is_empty() {
         hints.push("spaceUpdates 按本机最新活动排序，earlierMatch 是较早命中的补充。用 read_update 传 spaceId 和原帖 id 核对全文。讨论可能已过期，不代表批准。");
     }
@@ -303,6 +343,9 @@ pub(super) fn find(
             "files":files.iter().skip(start).take(PAGE).collect::<Vec<_>>(),"total":(status=="ready").then_some(files.len()),"truncated":end<files.len()},
         "collaborators":candidates.iter().skip(start).take(PAGE).collect::<Vec<_>>(),"selection":selected,
         "collaboratorCount":members.len(),"matchedCount":matched,"notice":hints.concat()});
+    if library {
+        result["knowledge"] = json!({"configured":true,"source":"library","scope":"linkedTitles","files":files.iter().skip(start).take(PAGE).collect::<Vec<_>>(),"total":files.len(),"truncated":end<files.len(),"search":"search_files","read":"read_file"});
+    }
     if selected["status"] == "unique" {
         let target = &members[0];
         let payload = json!([

@@ -25,16 +25,26 @@ export async function stageRelay(deploy) {
     },
   }
   const lock = JSON.parse(await readFile('package-lock.json', 'utf8'))
-  if (Object.keys(dependencies).join() !== 'ws') throw Error('Review relay production dependencies')
+  if (Object.keys(dependencies).sort().join() !== 'tweetnacl,ws')
+    throw Error('Review relay production dependencies')
   const ws = lock.packages['node_modules/ws']
   if (JSON.parse(await readFile('node_modules/ws/package.json', 'utf8')).version !== ws.version)
+    throw Error('Run npm ci before packaging')
+  if (
+    JSON.parse(await readFile('node_modules/tweetnacl/package.json', 'utf8')).version !==
+    lock.packages['node_modules/tweetnacl'].version
+  )
     throw Error('Run npm ci before packaging')
   const pinned = {
     name,
     version,
     lockfileVersion: 3,
     requires: true,
-    packages: { '': { name, version, license: 'MIT', engines, dependencies }, 'node_modules/ws': ws },
+    packages: {
+      '': { name, version, license: 'MIT', engines, dependencies },
+      'node_modules/ws': ws,
+      'node_modules/tweetnacl': lock.packages['node_modules/tweetnacl'],
+    },
   }
   for (const [file, data] of [
     ['package.json', meta],
@@ -59,9 +69,15 @@ export async function stageRelay(deploy) {
   )
   for (const f of [
     'node_modules/ws',
+    ...['LICENSE', 'package.json', 'nacl-fast.js'].map((f) => 'node_modules/tweetnacl/' + f),
+    'relay/box.mjs',
     'relay/client.mjs',
     'relay/server.mjs',
     'relay/directory.mjs',
+    'relay/library.mjs',
+    'relay/backup.mjs',
+    'relay/operations.mjs',
+    'relay/operations.html',
     'relay/resources.mjs',
     'test/relay.test.mjs',
     'scripts/tls-smoke.mjs',
@@ -72,19 +88,36 @@ export async function stageRelay(deploy) {
     'deploy/compose.yaml',
     'deploy/Dockerfile',
     'deploy/Dockerfile.dockerignore',
+    'docs/joining.md',
     'docs/relay.md',
     'docs/reliability.md',
+    'docs/en/joining.md',
     'docs/en/relay.md',
     'docs/en/reliability.md',
   ]) {
     await mkdir(dirname(join(deploy, f)), { recursive: true })
-    await copy(f, join(deploy, f))
+    if (f.startsWith('docs/')) {
+      const prefix = f.startsWith('docs/en/') ? 'en-' : ''
+      const page = (await readFile(f, 'utf8')).replace(
+        /\]\((current|lan|privacy|troubleshooting)\.md\)/g,
+        (_, slug) =>
+          '](https://gloamisland.github.io/Kude/guide/' +
+          prefix +
+          slug +
+          '.html?lang=' +
+          (prefix ? 'en' : 'zh') +
+          ')',
+      )
+      await writeFile(join(deploy, f), page)
+    } else await copy(f, join(deploy, f))
   }
   await writeFile(
     join(deploy, 'README.md'),
     '[English](README.en.md)\n\n' +
       (await readFile('docs/relay.md', 'utf8'))
         .replaceAll('](../', '](./')
+        .replaceAll('](joining.md)', '](docs/joining.md)')
+        .replaceAll('](privacy.md)', '](https://gloamisland.github.io/Kude/guide/privacy.html?lang=zh)')
         .replaceAll('](reliability.md)', '](docs/reliability.md)'),
   )
   await writeFile(
@@ -92,6 +125,8 @@ export async function stageRelay(deploy) {
     '[简体中文](README.md)\n\n' +
       (await readFile('docs/en/relay.md', 'utf8'))
         .replaceAll('](../../', '](./')
+        .replaceAll('](joining.md)', '](docs/en/joining.md)')
+        .replaceAll('](privacy.md)', '](https://gloamisland.github.io/Kude/guide/en-privacy.html?lang=en)')
         .replaceAll('](reliability.md)', '](docs/en/reliability.md)'),
   )
 }

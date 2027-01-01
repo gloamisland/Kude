@@ -35,13 +35,35 @@ struct Button {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Indicator {
+    pub(super) action: &'static str,
     pub(super) tone: &'static str,
     label: &'static str,
     number: u32,
 }
-const INSET: u32 = 16;
+// Includes the two 7 DIP reverse curves at the display edge.
+const INSET: u32 = 23;
 const GAP: u32 = 10;
 const LEADING_AND_GAPS: u32 = 16 + GAP * 2;
+const BADGE_HEIGHT: f32 = 15.;
+
+unsafe fn counter_font(scale: f32) -> HFONT {
+    CreateFontW(
+        -(10.5 * scale).round() as i32,
+        0,
+        0,
+        0,
+        600,
+        0,
+        0,
+        0,
+        DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS,
+        CLIP_DEFAULT_PRECIS,
+        ANTIALIASED_QUALITY,
+        0,
+        w!("Segoe UI"),
+    )
+}
 
 unsafe fn label_font(scale: f32) -> HFONT {
     CreateFontW(
@@ -69,6 +91,18 @@ impl Default for Indicator {
 impl Indicator {
     // Never forward arbitrary strings to the always-visible window.
     pub(super) fn new(count: u32, values: [u32; 4], hint: &str) -> Self {
+        let (kind, amount) = hint.split_once(':').unwrap_or((hint, ""));
+        let n = amount.parse::<u32>().unwrap_or_default();
+        let action = match (kind, n) {
+            ("review", 1..=20) => "review",
+            ("lookup", 1..=20) => "lookup",
+            ("handoff", 1..=100) => "handoff",
+            ("draft", 1..=100) => "draft",
+            ("offers", 1..=100) => "offers",
+            ("hold", 1..=1000) => "hold",
+            ("empty", _) if count == 0 => "connect",
+            _ => "",
+        };
         if count > 0 {
             let label = match values {
                 [1..=1000, 0, 0, 0] => "待决策",
@@ -78,17 +112,24 @@ impl Indicator {
                 _ => "待处理",
             };
             return Self {
+                action,
                 tone: "attention",
                 label,
                 number: count,
             };
         }
-        let (kind, amount) = hint.split_once(':').unwrap_or((hint, ""));
-        let n = amount.parse::<u32>().unwrap_or_default();
         let (tone, label, number) = match (kind, n) {
+            ("read", 1..=1000) => ("online", "已查阅资料", 0),
+            ("contact", 1..=1000) => ("waiting", "已发起协作", 0),
             ("waiting", 1..=1000) => ("waiting", "等答复", n),
             ("queued", 1..=1000) => ("waiting", "待投递", n),
             ("answered", 1..=1000) => ("online", "新答复", n),
+            ("lookup", 1..=20) => ("waiting", "资料请求", n),
+            ("review", 1..=20) => ("waiting", "待确认提问", n),
+            ("hold", 1..=1000) => ("waiting", "等待提醒", n),
+            ("handoff", 1..=100) => ("waiting", "待交接", n),
+            ("draft", 1..=100) => ("online", "资料草稿", n),
+            ("offers", 1..=100) => ("online", "待整理", n),
             ("online", 1..=1000) => ("online", "在线", n),
             ("offline", _) => ("quiet", "会话离线", 0),
             ("empty", _) => ("quiet", "未接入", 0),
@@ -96,6 +137,7 @@ impl Indicator {
             _ => ("quiet", "协作", 0),
         };
         Self {
+            action,
             tone,
             label,
             number,
@@ -170,6 +212,16 @@ impl Indicator {
 #[test]
 fn compact_prioritises_human_actions_and_never_echoes_arbitrary_text() {
     let title = |counts: [u32; 4], hint| Indicator::new(counts.iter().sum(), counts, hint).title();
+    assert_eq!(title([0; 4], "handoff:2"), "待交接 2");
+    assert_eq!(title([0; 4], "draft:3"), "资料草稿 3");
+    assert_eq!(
+        Indicator::new(1, [1, 0, 0, 0], "handoff:2").action,
+        "handoff"
+    );
+    assert_eq!(Indicator::new(0, [0; 4], "draft:500").action, "");
+    assert_eq!(title([0; 4], "offers:3"), "待整理 3");
+    assert_eq!(title([0; 4], "review:2"), "待确认提问 2");
+    assert_eq!(title([0; 4], "hold:1"), "等待提醒 1");
     assert_eq!(title([0; 4], "answered:2"), "新答复 2");
     assert_eq!(title([0; 4], "online:3"), "在线 3");
     assert_eq!(title([0; 4], "waiting:1"), "等答复 1");
@@ -191,12 +243,18 @@ unsafe fn content_width(dc: HDC, text: &[u16], badge: &[u16], scale: f32) -> (f3
         let _ = GetTextExtentPoint32W(dc, content, &mut size);
         size.cx as f32 / scale
     };
+    let label = measure(text);
     let end = if badge.is_empty() {
         14.
     } else {
-        (measure(badge) + 12.).max(18.)
+        let font = counter_font(scale);
+        let old = SelectObject(dc, font.into());
+        let width = (measure(badge) + 8.).max(BADGE_HEIGHT);
+        SelectObject(dc, old);
+        let _ = DeleteObject(font.into());
+        width
     };
-    (LEADING_AND_GAPS as f32 + measure(text) + end, end)
+    (LEADING_AND_GAPS as f32 + label + end, end)
 }
 
 // Keep the same silhouettes in the native button and the panel's first frame.
@@ -263,7 +321,7 @@ pub(super) fn create(app: &AppHandle) -> Result<(), String> {
         if !SetWindowSubclass(hwnd, Some(events), ANIMATE, button as usize).as_bool() {
             drop(Box::from_raw(button));
             let _ = DestroyWindow(hwnd);
-            return Err("无法创建顶部提醒".into());
+            return Err("无法创建悬浮窗".into());
         }
         with(app, |s| s.compact = Some(hwnd.0 as isize));
         show(app, true);
@@ -420,7 +478,7 @@ unsafe extern "system" fn events(
             if !track.dwFlags.contains(TME_LEAVE) || track.hwndTrack != hwnd {
                 track.hwndTrack = hwnd;
                 track.dwFlags = TME_HOVER | TME_LEAVE;
-                track.dwHoverTime = 155;
+                track.dwHoverTime = 125;
                 let _ = TrackMouseEvent(&mut track);
             }
         }
@@ -621,9 +679,9 @@ unsafe fn draw(
         *px = if badge.is_empty() {
             signal_pixel(body, indicator.tone, x - dot, y - 15., scale)
         } else {
-            let dx = ((x - dot).abs() - (tail * 0.5 - 9.)).max(0.);
-            let amber = blend(0xffda9e, 0xffc47a, (y - 6.) / 18.);
-            blend(body, amber, (9. - dx.hypot(y - 15.)) * scale + 0.5)
+            let radius = BADGE_HEIGHT * 0.5;
+            let dx = ((x - dot).abs() - (tail * 0.5 - radius)).max(0.);
+            blend(body, 0x413224, (radius - dx.hypot(y - 15.)) * scale + 0.5)
         };
     }
     SetBkMode(dc, TRANSPARENT);
@@ -637,7 +695,9 @@ unsafe fn draw(
         DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
     );
     if !badge.is_empty() {
-        SetTextColor(dc, COLORREF(0x0e2134));
+        let counter = counter_font(scale);
+        let old = SelectObject(dc, counter.into());
+        SetTextColor(dc, COLORREF(0x95d1ff));
         rect.left = ((dot - tail * 0.5) * scale).round() as i32;
         rect.right = ((dot + tail * 0.5) * scale).round() as i32;
         rect.top = 0;
@@ -647,6 +707,8 @@ unsafe fn draw(
             &mut rect,
             DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
         );
+        SelectObject(dc, old);
+        let _ = DeleteObject(counter.into());
     }
     // GDI text clears alpha. Reconstruct it after drawing, premultiplying
     // RGB at the silhouette instead of painting a white approximation.
@@ -689,14 +751,22 @@ fn round_edges(bits: &mut [u32], w: i32, h: i32, scale: f32, floating: bool) {
     for (i, pixel) in bits.iter_mut().enumerate() {
         let x = (i as i32 % w) as f32 + 0.5;
         let y = (i as i32 / w) as f32 + 0.5;
-        let dx = (radius - x.min(w as f32 - x)).max(0.);
+        let side = x.min(w as f32 - x);
+        let shoulder = if floating { 0. } else { 7. * scale };
+        let dx = (radius + shoulder - side).max(0.);
         let edge = if floating {
             y.min(h as f32 - y)
         } else {
             h as f32 - y
         };
         let dy = (radius - edge).max(0.);
-        let coverage = (radius + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0., 1.);
+        // Match the top-anchored path in island.js, including fractional DPI.
+        let distance = if y < shoulder && side < shoulder {
+            side.hypot(shoulder - y) - shoulder
+        } else {
+            radius - dx.hypot(dy)
+        };
+        let coverage = (distance + 0.5).clamp(0., 1.);
         *pixel = blend(0, *pixel & 0xffffff, coverage) | ((coverage * 255.).round() as u32) << 24;
     }
 }
@@ -710,7 +780,9 @@ fn silhouette_has_partial_alpha_without_white_halo() {
         );
         let mut bits = vec![0x181818; (w * h) as usize];
         round_edges(&mut bits, w, h, scale as f32, false);
-        assert_eq!(bits[0], 0xff181818);
+        assert_eq!(bits[w as usize / 2], 0xff181818);
+        assert_eq!(bits[(h / 2 * w) as usize], 0);
+        assert!(bits[super::pixels(5, scale) as usize] > 0);
         assert_eq!(bits[bits.len() - 1], 0);
         assert!(bits.iter().any(|p| (1..255).contains(&(p >> 24))));
         assert!(bits.iter().all(|p| p & 255 <= 24 && p & 255 <= p >> 24));
@@ -736,8 +808,8 @@ fn blend(a: u32, b: u32, t: f32) -> u32 {
 fn folded_button_paints_at_native_scales() {
     unsafe {
         for scale in [1.0, 1.25, 1.5, 2.0] {
-            for count in [0, 1, 9, 10, 99, 100, 999, 1000] {
-                let indicator = Indicator::new(count, [count, 0, 0, 0], "online:2");
+            for count in [0, 1, 9, 10, 28, 99, 100, 999, 1000] {
+                let indicator = Indicator::new(count, [0, 0, count, 0], "online:2");
                 let width = super::pixels(indicator.frame().width, scale);
                 let height = super::pixels(STRIP_HEIGHT, scale);
                 let hwnd = CreateWindowExW(
@@ -786,7 +858,7 @@ fn folded_button_paints_at_native_scales() {
                     if x < 40. && red > 210 && blue > 210 {
                         white += 1
                     }
-                    if x > 80. && red > 220 && blue < 170 {
+                    if x > 100. && red > 140 && red > blue + 45 {
                         amber += 1
                     }
                     if (47.0..76.0).contains(&x) && red > 110 {

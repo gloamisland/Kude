@@ -11,20 +11,11 @@ export const preview = process.env.GITHUB_REF === 'refs/tags/preview-v' + versio
 export const tag = (preview ? 'preview-v' : 'v') + version
 export const folder = 'artifacts/channel'
 const base = 'Kude-' + version + '-'
-const archives = [
-  'win-x64.zip',
-  'win-x64-lite.zip',
-  'relay.zip',
-  'source.zip',
-  'site.zip',
-  'win-x64-setup.exe',
-  'win-x64-lite-setup.exe',
-].map((x) => base + x)
+const archives = ['win-x64.zip', 'relay.zip', 'source.zip', 'site.zip', 'win-x64-setup.exe'].map(
+  (x) => base + x,
+)
 export const zip = archives[0]
-export const editions = [
-  { file: zip, feed: 'latest.json' },
-  { file: archives[1], feed: 'latest-lite.json' },
-]
+export const editions = [{ file: archives.at(-1), feed: 'latest.json' }]
 const sums = base + 'SHA256SUMS.txt'
 const unsigned = [...archives, sums]
 export const assets = [...unsigned, ...editions.flatMap(({ file, feed }) => [file + '.sig', feed])]
@@ -40,8 +31,10 @@ export function channel(repo, key) {
   return {
     publicKey,
     keyId: createHash('sha256').update(decoded.trim().split('\n').at(-1)).digest('hex'),
-    feed: preview ? 'https://api.github.com/repos/' + repo + '/releases' : root + '/latest/download/latest.json',
-    url: root + '/download/' + tag + '/' + zip,
+    feed: preview
+      ? 'https://api.github.com/repos/' + repo + '/releases'
+      : root + '/latest/download/latest.json',
+    url: root + '/download/' + tag + '/' + editions[0].file,
   }
 }
 
@@ -92,7 +85,7 @@ function stage() {
   checkFiles(folder, unsigned)
 }
 
-export function manifest(config, signature, file = zip) {
+export function manifest(config, signature, file = editions[0].file) {
   assert.ok(editions.some((e) => e.file === file))
   assert.match(signature, /^[a-zA-Z0-9+/]+=*$/)
   const comment = Buffer.from(signature, 'base64').toString().split(/\r?\n/)[2]

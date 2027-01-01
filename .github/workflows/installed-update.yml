@@ -1,10 +1,22 @@
 name: Check installed preview update
 on:
   workflow_dispatch:
+    inputs:
+      base_version:
+        description: Earlier NSIS preview version, without the tag prefix
+        required: true
+      base_sha256:
+        description: Published SHA-256 of that preview installer
+        required: true
   pull_request:
     paths:
       - '.github/workflows/installed-update.yml'
       - 'scripts/installed-update.ps1'
+      - 'src-tauri/windows/installer.nsi'
+      - 'src-tauri/windows/surface.cpp'
+      - 'src-tauri/windows/transaction.cpp'
+      - 'scripts/build-installer.mjs'
+      - 'test/installer.mjs'
 permissions:
   contents: read
 jobs:
@@ -16,8 +28,16 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: node test/installer.mjs
       - name: Test the public installer and restart through the Windows accessibility tree
+        if: github.event_name == 'workflow_dispatch'
         env:
+          KUDE_BASE_VERSION: ${{ inputs.base_version }}
+          KUDE_BASE_SHA256: ${{ inputs.base_sha256 }}
           KUDE_RUNNER: ${{ runner.environment }}
         shell: powershell
         run: .\scripts\installed-update.ps1

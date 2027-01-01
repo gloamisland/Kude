@@ -899,7 +899,7 @@ test('跨空间恢复只认原线程，整批重验，过期或并发选择不�
   await Promise.all([receive(0), receive(1)])
   await restart()
   const { id: other } = await act('createSpace', { name: '客户端' })
-  await act('setAgent', { id: front, spaceIds: [other] })
+  await assert.rejects(act('setAgent', { id: front, spaceIds: [other] }), /另一个空间/)
   const find = async () => (await act('discoverReconnect')).sessions
   const select = async () => (await find()).map(({ id, key }) => ({ id, key }))
   const connect = (items) => act('reconnectSessions', { items })
@@ -937,7 +937,7 @@ test('跨空间恢复只认原线程，整批重验，过期或并发选择不�
   const fresh = await select()
   const result = await Promise.allSettled([connect(fresh), connect(fresh)])
   assert.equal(result.filter((r) => r.status === 'fulfilled').length, 1)
-  assert.equal((await agent(front)).automatic.spaceId, other)
+  assert.equal((await agent(front)).automatic.spaceId, spaceId)
   assert.equal((await agent(back)).automatic.spaceId, spaceId)
   assert.equal((await agent(back)).role, '接口')
   assert.equal((await state()).agents.length, 3)
@@ -962,7 +962,7 @@ test('原 Codex 与 Claude Code 双向收信，多批有序且回执与已读分
     assert.equal(result.spaceId, spaceId)
     assert.equal(result.guide.self.id, id)
     assert.deepEqual(result.guide, await invoke(i, 0, 'project_guide'))
-    assert.equal(result.guide.knowledge.configured, false)
+    assert.equal(result.guide.knowledge.configured, true)
     assert.equal(result.guide.focusSpaceId, spaceId)
     assert.match(result.instructions, /find_context --spaceId .*--query .*collaborators/)
     assert.match(result.instructions, /ask --spaceId .*--to .*--body .*无需轮询/)
@@ -1550,84 +1550,44 @@ test('本人接手后自动查收跳过该问题，保留同批其他来信和�
   assert.equal(original.from, sender)
 })
 
-test('同一原会话跨需求收信，扩大范围先停旧授权，整批复核并逐空间筛选', async (t) => {
-  const { act, agent, spaceId, bind, pick, nodes, receive, ask, restart, invoke } = await setup(t)
+test('原会话不可增加或切换空间，拒绝后不影响连接和恢复', async (t) => {
+  const { act, agent, spaceId, bind, pick, receive, ask, restart } = await setup(t)
   const [a, b] = await bind(await pick(0, 1))
   await Promise.all([receive(0), receive(1)])
-  const space = await act('createSpace', { name: '第二个需求' })
-  const id = space.id
-  const item = async (id) => ({ id, version: (await agent(id)).participationVersion })
-  const link = (items) => act('linkAgents', { spaceId: id, spaceName: '第二个需求', items })
-  const stale = await item(b)
-  await act('setAgent', { id: b, role: '新职责' })
-  await assert.rejects(link([await item(a), stale]), /已变化/)
-  assert.deepEqual((await agent(a)).spaceIds, [spaceId])
-  assert.ok((await agent(a)).automatic)
-  const items = [await item(a), await item(b)]
-  assert.deepEqual((await link(items)).reconnect, [a, b])
-  await assert.rejects(link(items))
-  assert.ok(!(await agent(a)).automatic)
-  await assert.rejects(receive(0, 0))
+  const { id } = await act('createSpace', { name: '第二个需求' })
+  const items = await Promise.all(
+    [a, b].map(async (id) => ({ id, version: (await agent(id)).participationVersion })),
+  )
+  await assert.rejects(act('linkAgents', { spaceId: id, spaceName: '第二个需求', items }), /只能加入一个空间/)
+  await assert.rejects(act('addAgent', { name: '越界', host: 'Other', spaceIds: [spaceId, id] }))
+  for (const target of [a, b]) {
+    for (const ids of [[spaceId, id], [id]])
+      await assert.rejects(act('setAgent', { id: target, spaceIds: ids }))
+    assert.deepEqual((await agent(target)).spaceIds, [spaceId])
+    assert.ok((await agent(target)).automatic)
+    await assert.rejects(act('send', { kind: 'ask', spaceId: id, to: target, body: '第二组' }))
+  }
   const one = await ask(a, '第一组')
-  const two = await act('send', { kind: 'ask', spaceId: id, to: a, body: '第二组' })
   await restart()
-  assert.equal((await agent(a)).recoveryPending, 2)
-  const preview = () => act('previewRecovery', { id: a, spaceId, spaceIds: [spaceId, id] })
-  await assert.rejects(act('previewRecovery', { id: a, spaceId }), /已变化/)
+  assert.equal((await agent(a)).recoveryPending, 1)
+  await assert.rejects(act('previewRecovery', { id: a, spaceId, spaceIds: [spaceId, id] }))
+  const pending = await act('previewRecovery', { id: a, spaceId })
   assert.deepEqual(
-    (await preview()).items.map((m) => m.spaceId),
-    [id, spaceId],
+    pending.items.map((m) => m.spaceId),
+    [spaceId],
   )
-  const find = async () => (await act('discoverReconnect')).sessions.find((r) => r.id === a)
-  const old = await find()
-  const connect = (key) => act('reconnectSessions', { items: [{ id: a, key }] })
+  const next = (await act('discoverReconnect')).sessions.find((r) => r.id === a)
   assert.deepEqual(
-    old.spaces.map((s) => s.id),
-    [spaceId, id],
+    next.spaces.map((s) => s.id),
+    [spaceId],
   )
-  await act('setAgent', { id: a, spaceIds: [spaceId] })
-  await assert.rejects(connect(old.key))
-  assert.equal(nodes[0].sent.length, 1)
-  await act('setAgent', { id: a, spaceIds: [spaceId, id] })
-  await assert.rejects(connect(old.key))
-  const sender = (await act('discoverReconnect')).sessions.find((r) => r.id === b)
-  await act('reconnectSessions', { items: [{ id: b, key: sender.key }] })
-  await receive(1)
-  const valid = await invoke(1, -1, 'ask', '--spaceId', spaceId, '--to', a, '--body', '仍在共同空间')
-  await invoke(1, -1, 'ask', '--spaceId', id, '--to', a, '--body', '将退出该空间')
-  assert.equal((await agent(a)).recoveryPending, 4)
-  await act('setAgent', { id: b, spaceIds: [spaceId] })
-  assert.equal((await agent(a)).recoveryPending, 3)
-  assert.ok(!(await preview()).items.some((m) => m.body === '将退出该空间'))
-  await connect((await find()).key)
-  const welcome = await receive(0)
+  await act('reconnectSessions', { items: [{ id: a, key: next.key }] })
+  const welcome = await receive(0, -1)
+  assert.equal(welcome.spaceId, spaceId)
   assert.deepEqual(
     welcome.items.map((m) => m.id),
-    [one.id, two.id, valid.id],
+    [one.id],
   )
-  assert.deepEqual(new Set(welcome.spaces.map((s) => s.id)), new Set([spaceId, id]))
-  assert.equal(Object.hasOwn(welcome, 'spaceId'), false)
-  assert.equal(Object.hasOwn(welcome, 'space'), false)
-  assert.match(welcome.instructions, /--expectedSpaceId/)
-  assert.doesNotMatch(nodes[0].sent.at(-1), /--expectedSpaceId/)
-  assert.ok(!nodes[0].sent.at(-1).includes('第二个需求'))
-  const firstName = welcome.spaces.find((s) => s.id === spaceId).name
-  assert.deepEqual(
-    welcome.items.map((m) => m.spaceName),
-    [firstName, '第二个需求', firstName],
-  )
-  const respond = (op, ...args) =>
-    invoke(0, -1, op, '--id', two.id, op === 'refer_question' ? '--note' : '--body', '仅限第二组', ...args)
-  for (const op of ['reply_if_open', 'reply', 'refer_question']) {
-    await assert.rejects(respond(op), /expectedSpaceId/)
-    await assert.rejects(respond(op, '--expectedSpaceId', spaceId), /空间与原消息不符/)
-  }
-  const answer = await respond('reply_if_open', '--expectedSpaceId', id)
-  assert.equal(answer.parentId, two.id)
-  assert.equal(answer.status, 'answered')
-  assert.equal((await agent(a)).automatic.pending, 0)
-  await restart()
-  assert.equal((await agent(a)).recoveryPending, 0)
 })
 
 test('本人空间 @ 仅提醒选定的本机会话，不把其他会话的 @ 或旧消息纳入，也不自动答复', async (t) => {

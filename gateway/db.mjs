@@ -335,11 +335,13 @@ export class Store {
       throw err
     }
   }
-  noteRead(pid, actor, { source = null, path, version, message = null, space = null }) {
+  noteRead(pid, actor, { source = null, path, version, message = null, space = null, questionId }) {
     this.tx(() => {
-      this.db
+      const read = this.db
         .prepare('INSERT INTO tool_reads VALUES(?,?,?,?,?,?,?,?)')
         .run(pid, actor, Date.now(), source, path, version, message, space)
+      if (typeof questionId === 'string' && questionId && questionId.length <= 100)
+        this.db.prepare(operatorSQL.linkQuestionRead).run(read.lastInsertRowid, questionId)
       this.db
         .prepare(
           'DELETE FROM tool_reads WHERE rowid IN (SELECT rowid FROM tool_reads WHERE project=? AND actor=? ORDER BY at DESC,rowid DESC LIMIT -1 OFFSET 100)',
@@ -371,16 +373,17 @@ export class Store {
     return [...reads, ...sent].sort((a, b) => b.at - a.at)
   }
   // Desktop-only, on demand. Read events are already capped per session.
-  // A repository read has no question or space attribution. Only an actual
-  // attachment read can be tied to its original message and author.
+  // Only return an explicit link recorded with the original read. The
+  // caller also checks that the question remains visible in this project.
   collaborationReads(pid, scope, source) {
     if (!scope.length) return []
     return this.db
       .prepare(
-        `SELECT r.rowid AS seq,r.actor,r.path,r.version,r.at,r.message,r.space,
+        `SELECT r.rowid AS seq,r.actor,r.path,r.version,r.at,r.message,r.space,q.question,
           json_extract(m.data,'$.from') AS sender,json_extract(m.data,'$.parentId') AS parent
         FROM json_each(?) a CROSS JOIN tool_reads r ON r.project=? AND r.actor=json_extract(a.value,'$.id')
         LEFT JOIN messages m ON r.message=m.id AND m.project=r.project
+        LEFT JOIN read_questions q ON q.read_id=r.rowid AND q.project=r.project AND q.actor=r.actor AND q.at=r.at
         WHERE (r.message IS NULL AND r.source=?) OR
           (r.message IS NOT NULL AND r.space=json_extract(m.data,'$.spaceId')
            AND r.space IN (SELECT value FROM json_each(a.value,'$.spaces')))
@@ -944,7 +947,7 @@ export class Store {
       .filter(
         (m) =>
           (m.to === target && (m.kind === 'ask' || m.kind === 'reply')) ||
-          (m.kind === 'post' && m.mentions?.includes(target)),
+          (m.to === '*' && m.mentions?.includes(target)),
       )
       .map((m) => m.id)
     if (!ids.length) return false

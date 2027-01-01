@@ -223,7 +223,11 @@ pub fn settings(db: &Connection, project: Option<&str>) -> Result<Value, String>
             .unwrap_or(json!([])),
         None => json!([]),
     };
-    Ok(json!({"appearance":ui(db,"device")?,"pins":pins}))
+    let stars = match project {
+        Some(id) => ui(db, &format!("library:{id}"))?,
+        None => json!({}),
+    };
+    Ok(json!({"appearance":ui(db,"device")?,"pins":pins,"stars":stars}))
 }
 pub fn preferences(home: &Path, p: &Value) -> Result<Value, String> {
     let mut db = open(home).map_err(|_| PREF_ERR)?;
@@ -252,6 +256,31 @@ pub fn preferences(home: &Path, p: &Value) -> Result<Value, String> {
             let mut next = ui(&tx, "device")?;
             next[key] = value.clone();
             ("device".to_string(), next)
+        }
+        Some("starDocument") => {
+            let pid = p["projectId"].as_str().ok_or(PREF_ERR)?;
+            let path = p["path"]
+                .as_str()
+                .filter(|s| !s.is_empty() && s.encode_utf16().count() <= 1024)
+                .ok_or(PREF_ERR)?;
+            let add = p["starred"].as_bool().ok_or(PREF_ERR)?;
+            let key = if p["team"].as_bool().ok_or(PREF_ERR)? {
+                "team"
+            } else {
+                "local"
+            };
+            let scope = format!("library:{pid}");
+            let mut next = ui(&tx, &scope)?;
+            let mut paths = next[key].as_array().cloned().unwrap_or_default();
+            paths.retain(|v| v != path);
+            if add {
+                if paths.len() >= 200 {
+                    return Err("最多可收藏 200 份资料".into());
+                }
+                paths.insert(0, json!(path));
+            }
+            next[key] = Value::Array(paths);
+            (scope, next)
         }
         Some("pinSpace") => {
             let pid = p["projectId"].as_str().ok_or(PREF_ERR)?;

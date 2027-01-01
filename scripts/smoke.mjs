@@ -32,7 +32,7 @@ try {
   }
   const guide = page.locator('.pathGuide')
   await guide.waitFor()
-  await page.getByRole('button', { name: '顶部提醒', exact: true }).waitFor()
+  await page.getByRole('button', { name: '悬浮窗', exact: true }).waitFor()
   await snap('welcome')
   assert.equal(await page.locator('.workspaceCaption button').count(), 3)
   for (let i = 1; i <= 3; i++) await guide.getByRole('button', { name: '下一步' }).click()

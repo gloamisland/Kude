@@ -1,0 +1,33 @@
+.messageOwner {
+  color: var(--secondary);
+  font-weight: 400;
+  font-size: 12px;
+  margin-right: 4px;
+}
+.messageOwner bdi {
+  display: inline-block;
+  max-width: min(26cqi, 8em);
+  vertical-align: bottom;
+}
+.sessionPortrait {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--secondary);
+  pointer-events: none;
+}
+.sessionPortrait .toolGlyph {
+  width: calc(var(--size) - 2px);
+  height: calc(var(--size) - 2px);
+}
+.asAvatar.portraitButton {
+  width: 24px;
+  height: 24px;
+  justify-content: center;
+  border-radius: 6px;
+  align-self: center;
+}
+.asAvatar.portraitButton:enabled:is(:hover, :focus-visible) {
+  background: var(--hover);
+}

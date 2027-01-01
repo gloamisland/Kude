@@ -66,7 +66,7 @@ async function simulate(config, profile, cleanup, name = 'KudeFixture') {
   return { close, rpc, notices, capabilities }
 }
 
-test('收信方式要求明确确认并限定一个来源，宿主投递和实际处理分别呈现', async (t) => {
+test('消息提醒要求明确确认并限定一个来源，宿主投递和实际处理分别呈现', async (t) => {
   const profile = isolatedProfile(t)
   // Candidate discovery only checks for a file. Give the bridge a private
   // search path with a non-executable placeholder, never an installed CLI.
@@ -94,13 +94,12 @@ test('收信方式要求明确确认并限定一个来源，宿主投递和实�
   const { project, spaces } = await act('state')
   const general = spaces[0].id
   const { id: room } = await act('createSpace', { name: 'API 密钥轮换' })
-  const add = async (name, host, spaceIds = [general, room]) =>
-    (await act('addAgent', { name, host, spaceIds })).id
+  const add = async (name, host, spaceIds = [room]) => (await act('addAgent', { name, host, spaceIds })).id
   const claude = await add('控制台', 'Claude Code')
   const codex = await add('密钥服务', 'Codex')
   const paused = await add('验收', 'Other')
   await act('setAgent', { id: paused, paused: true })
-  await add('目录维护', 'Other', [general])
+  const curator = await add('目录维护', 'Other', [general])
   const binding = await act('binding', { id: claude })
   const state = async (id) => (await act('state')).agents.find((a) => a.id === id)
   browser = await chromium.launch({
@@ -192,18 +191,19 @@ test('收信方式要求明确确认并限定一个来源，宿主投递和实�
   const host = await simulate(binding.liveConfig, profile, shutdown)
   assert.deepEqual(host.capabilities.experimental, { 'claude/channel': {} })
   await bell.click()
-  const roomField = modal.getByRole('combobox', { name: '协作空间' })
-  const sender = modal.getByRole('combobox', { name: '可信发件人' })
+  const roomField = modal.locator('.noticeRoom bdi')
+  const sender = modal.getByRole('combobox', { name: '提醒来源' })
   const confirm = modal.getByLabel('我信任所选发件人，同意仅提醒下一批')
   const arm = btn('仅提醒下一批')
   const stop = btn('停止提醒')
   const select = async (id) => {
-    await roomField.selectOption(room)
+    assert.equal(await roomField.innerText(), 'API 密钥轮换')
     await sender.selectOption(id)
     await confirm.check()
   }
   assert.ok(await arm.isDisabled())
-  assert.ok(await sender.isDisabled())
+  assert.equal(await sender.inputValue(), '')
+  assert.equal(await modal.getByRole('combobox', { name: '协作空间' }).count(), 0)
   await select(codex)
   const optionsInScope = await sender.locator('option').evaluateAll((rows) => rows.map((row) => row.value))
   assert.deepEqual(new Set(optionsInScope), new Set(['', project.humanId, codex]))
@@ -211,7 +211,7 @@ test('收信方式要求明确确认并限定一个来源，宿主投递和实�
   assert.equal(await confirm.isChecked(), false)
   assert.ok(await arm.isDisabled())
   await confirm.check()
-  await roomField.selectOption(general)
+  await sender.selectOption('')
   assert.equal(await sender.inputValue(), '')
   assert.equal(await confirm.isChecked(), false)
   await select(codex)
@@ -237,7 +237,8 @@ test('收信方式要求明确确认并限定一个来源，宿主投递和实�
   await arm.click()
   await stop.waitFor()
   const ask = (spaceId, body) => act('send', { kind: 'ask', to: claude, spaceId, body })
-  await ask(general, '这周控制台有哪些变更要写进更新日志？')
+  await assert.rejects(ask(general, '这周控制台有哪些变更要写进更新日志？'), /空间/)
+  await act('send', { kind: 'ask', to: curator, spaceId: general, body: '这周有哪些变更要写进更新日志？' })
   await delay(180)
   assert.equal(host.notices.length, 0)
   assert.equal((await state(claude)).live.armed, true)
@@ -257,7 +258,7 @@ test('收信方式要求明确确认并限定一个来源，宿主投递和实�
   await snap('sent')
   await close()
   await recipient.locator('.profileBtn').click()
-  await btn('收信方式').click()
+  await btn('消息提醒').click()
   await select(project.humanId)
   await host.close()
   await modal.getByText(/连接已断开/).waitFor()
@@ -265,10 +266,10 @@ test('收信方式要求明确确认并限定一个来源，宿主投递和实�
   await arm.waitFor()
   assert.ok(await arm.isDisabled())
   assert.notEqual((await state(claude)).live.session, first.session)
-  assert.equal(await roomField.inputValue(), '')
+  assert.equal(await sender.inputValue(), '')
   await btn('返回').click()
   await btn('查看接入配置').click()
-  await btn('收信方式').click()
+  await btn('消息提醒').click()
   await select(project.humanId)
   await page.setViewportSize({ width: 390, height: 810 })
   assert.ok(await modal.evaluate((d) => d.scrollWidth <= d.clientWidth))
@@ -291,7 +292,8 @@ test('收信方式要求明确确认并限定一个来源，宿主投递和实�
     body: '创建新密钥后，旧密钥还有效吗？',
   })
   const otherAsk = await tool(host2, 'ask', { spaceId: room, to: codex, body: '异步通知的重试间隔是多久？' })
-  await page.locator('.nav').getByTitle('收件箱', { exact: true }).click()
+  await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
+  await page.locator('.hubBar').getByTitle('待办与跟进', { exact: true }).click()
   await page.locator('.inboxTabs button').filter({ hasText: '跟进' }).click()
   await page.locator('.inboxRows button.task').filter({ hasText: '创建新密钥后' }).click()
   const preview = page.locator('.inboxPreview')
@@ -306,7 +308,7 @@ test('收信方式要求明确确认并限定一个来源，宿主投递和实�
   await stop.waitFor()
   assert.equal((await state(claude)).live.questionId, firstAsk.id)
   await close()
-  await btn('查看收信方式', preview).click()
+  await btn('查看消息提醒', preview).click()
   await modal.getByText('仅等待此问题的下一条直接回复').waitFor()
   await tool(peer, 'reply', { id: otherAsk.id, body: '每五分钟重试一次。' })
   await delay(480)
@@ -368,13 +370,10 @@ test('收信方式要求明确确认并限定一个来源，宿主投递和实�
   )
   await close()
   await page.locator('.nav').getByTitle('API 密钥轮换', { exact: true }).click()
-  await page
-    .getByRole('button', { name: /^参与会话/ })
-    .first()
-    .click()
-  await page.locator('.peopleList').getByTitle('收信方式 · 控制台', { exact: true }).click()
+  await page.getByRole('button', { name: '查看成员与会话' }).first().click()
+  await page.locator('.peopleList').getByTitle('消息提醒 · 我的控制台', { exact: true }).click()
   await roomField.waitFor()
-  assert.equal(await roomField.inputValue(), room)
+  assert.equal(await roomField.innerText(), 'API 密钥轮换')
   assert.equal(await sender.inputValue(), '')
   assert.ok(await arm.isDisabled())
   // Only sender-based grants may repeat. Changing any parameter or the
@@ -484,8 +483,8 @@ test('收信方式要求明确确认并限定一个来源，宿主投递和实�
   await page.getByText('当前范围内没有生效的提醒').waitFor()
   // Three active grants, two matching the selected room. Replacing one
   // grant while confirmation is open must invalidate the whole dialog.
-  const connectExtra = async (name) => {
-    const id = await add(name, 'Claude Code')
+  const connectExtra = async (name, sid = room) => {
+    const id = await add(name, 'Claude Code', [sid])
     const config = await act('binding', { id })
     const extra = await simulate(config.liveConfig, profile, shutdown)
     for (let attempt = 0; attempt < 100; attempt++) {
@@ -495,13 +494,13 @@ test('收信方式要求明确确认并限定一个来源，宿主投递和实�
     assert.fail('missing MCP connection')
   }
   const review = await connectExtra('接口验收')
-  const outside = await connectExtra('平台文档')
+  const outside = await connectExtra('平台文档', general)
   const start = async (id, spaceId, window) =>
     act('armNotice', {
       id,
       spaceId,
       window,
-      senderId: codex,
+      senderId: spaceId === general ? curator : codex,
       session: (await state(id)).live.session,
     })
   await start(claude, room, { minutes: 120, limit: 3, gapMinutes: 5 })
@@ -534,10 +533,10 @@ test('收信方式要求明确确认并限定一个来源，宿主投递和实�
   await page.getByLabel('筛选协作空间').selectOption('')
   await row('平台文档').locator('.agentBell').click()
   await stop.waitFor()
-  await act('setAgent', { id: codex, paused: true })
+  await act('setAgent', { id: curator, paused: true })
   await modal.getByText(/原问题或协作范围已变化/).waitFor()
   assert.equal((await state(outside.id)).live.stopReason, 'access')
-  await act('setAgent', { id: codex, paused: false })
+  await act('setAgent', { id: curator, paused: false })
   await close()
   await review.extra.close()
   await outside.extra.close()
@@ -586,11 +585,13 @@ test('收信方式要求明确确认并限定一个来源，宿主投递和实�
   await startAnswer()
   const business = await arrive('确认切换后，旧密钥是否保留 24 小时？')
   await tool(host2, 'answer_once', { ...business, needsOwner: true })
-  await btn('去收件箱处理').click()
+  await btn('去待办与跟进处理').click()
   await preview.getByText(/收件会话已请你判断/).waitFor()
   await preview.locator('textarea').waitFor()
   await snap('handoff')
-  await page.locator('.nav').getByTitle('项目总览', { exact: true }).click()
+  await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
+  await page.locator('.projectHome .homeTitle').filter({ hasText: '协作空间' }).click()
+  await page.locator('.indexRow').filter({ hasText: 'API 密钥轮换' }).click()
   const pending = page.locator('.briefItem').filter({ hasText: '确认切换后，旧密钥是否保留 24 小时？' })
   await pending.getByText('待人判断', { exact: true }).waitFor()
   await pending.click()
@@ -726,7 +727,7 @@ test('收信方式要求明确确认并限定一个来源，宿主投递和实�
     if (watch.exitCode === null && !watch.signalCode) watch.kill()
     await done
   })
-  await btn('收信方式').click()
+  await btn('消息提醒').click()
   await select(claude)
   assert.equal(await btn('限时多次').count(), 0)
   await btn('答复一次').click()

@@ -183,7 +183,7 @@ try {
       document.documentElement.dataset.breakdown = values.join(',')
       document.documentElement.dataset.attention = String(values.reduce((a, b) => a + b, 0))
     }, values)
-  const button = main.getByRole('button', { name: '顶部提醒', exact: true })
+  const button = main.getByRole('button', { name: '悬浮窗', exact: true })
   assert.equal(await main.locator('[data-desktop-action="locate-island"]').count(), 0)
   const setVisible = async (on) => {
     if ((await button.getAttribute('aria-pressed')) !== String(on)) await button.click()
@@ -491,7 +491,7 @@ try {
   await island.locator('section.inline').waitFor()
   await feed.getByText(filename).waitFor()
   assert.equal(await row.evaluate((el) => getComputedStyle(el).opacity), '1')
-  await island.locator('footer .project-name').filter({ hasText: '顶部提醒测试' }).waitFor()
+  await island.locator('header .project-name').filter({ hasText: '顶部提醒测试' }).waitFor()
   await capture(island, 'activity')
   await island.getByRole('button', { name: '显示问答预览' }).click()
   await feed.locator('.question').filter({ hasText: '重试后如何处理' }).waitFor()

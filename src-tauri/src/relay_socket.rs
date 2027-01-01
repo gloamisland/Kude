@@ -72,6 +72,17 @@ impl Peer {
         .map_err(|_| 1006u16)?;
         let (mut stream, _) = match result {
             Ok(pair) => pair,
+            Err(Error::Http(res)) if res.status().as_u16() == 429 => {
+                let wait = res
+                    .headers()
+                    .get("retry-after")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .unwrap_or(15)
+                    .clamp(1, 300);
+                self.emit("throttled", json!(wait)).await?;
+                return Err(1006);
+            }
             Err(Error::Http(res)) if matches!(res.status().as_u16(), 401 | 403) => {
                 return Err(4003)
             }

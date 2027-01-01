@@ -34,6 +34,7 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
     offline,
     open,
     close,
+    resumeTransfer,
     go,
     project,
     spaces,
@@ -205,7 +206,7 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
               {project.name}
             </span>
             <ChevronRight size={14} />
-            {opening || locked ? (
+            {opening || locked || resumeTransfer ? (
               <b className="ell">{space.name}</b>
             ) : (
               <SpacePicker spaces={spaces} value={space.id} onChange={pick} />
@@ -216,7 +217,7 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
               <section>
                 <Monitor size={19} />
                 <div>
-                  <strong>在编程工具中新建</strong>
+                  <strong>在 Agent 中新建</strong>
                   <p>
                     {canOpenChat
                       ? '打开应用后，在新对话里发出第一条消息。切回来，勾选要加入的会话。'
@@ -238,6 +239,7 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
                       >
                         <PendingMark active={opening?.id === desktop.id} size={15}>
                           <Avatar
+                            showHost
                             a={{ host: desktop.host, pluginId: desktop.id, name: desktop.label }}
                             size={15}
                             dot={false}
@@ -282,20 +284,20 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
                 <Cable size={18} />
                 <span>
                   <strong>手动配置 MCP</strong>
-                  <small>为支持 MCP 的编程工具生成连接配置。</small>
+                  <small>为支持 MCP 的 Agent 生成连接配置。</small>
                 </span>
                 <ChevronRight size={15} />
               </button>
             )}
             {!discoverable.length && !(canLaunch && terminals.length) && !manualHosts.length && (
-              <p className="hint">请先在「项目设置 → 项目接入管理」启用编程工具。</p>
+              <p className="hint">请先在「项目设置 → 项目接入管理」启用 Agent。</p>
             )}
           </div>
         </div>
         <div className="footer">
           <small className="grow">只有确认接入后，会话才会加入空间。</small>
           <button type="button" className="btn" onClick={close}>
-            取消
+            {resumeTransfer ? '返回交接' : '取消'}
           </button>
         </div>
       </Modal>
@@ -309,7 +311,7 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
             {project.name}
           </span>
           <ChevronRight size={14} />
-          {started || locked ? (
+          {started || locked || resumeTransfer ? (
             <b className="ell">{space.name}</b>
           ) : (
             <SpacePicker spaces={spaces} value={space.id} onChange={pick} />
@@ -347,7 +349,7 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
                             disabled={locked}
                             onClick={() => update(row.key, { host, pluginId: id })}
                           >
-                            <Avatar a={{ host, pluginId: id, name: host }} dot={false} size={15} />
+                            <Avatar showHost a={{ host, pluginId: id, name: host }} dot={false} size={15} />
                             {label}
                           </button>
                         ))}
@@ -473,7 +475,7 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
         )}
         <span className="grow" />
         <button type="button" className="btn" disabled={locked} onClick={close}>
-          {started ? '完成' : '取消'}
+          {resumeTransfer ? '返回交接' : started ? '完成' : '取消'}
         </button>
         {!canLaunch ? (
           <button type="button" className="btn primary" onClick={manual}>
@@ -495,9 +497,11 @@ export function NewSessions({ space, pick, modes, drafts, setDrafts, findChats, 
             type="button"
             className="btn primary"
             disabled={locked}
-            onClick={() => go('room', space.id)}
+            onClick={() =>
+              resumeTransfer ? resumeTransfer(drafts.map((row) => row.id)) : go('room', space.id)
+            }
           >
-            进入空间
+            {resumeTransfer ? '继续交接' : '进入空间'}
             <ArrowRight size={14} />
           </button>
         )}

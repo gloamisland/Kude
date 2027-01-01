@@ -5,9 +5,10 @@
   "sessionEnv": "DEEPSEEK_SESSION_ID",
   "installer": "harness-desktop",
   "presentation": {
-    "discovery": "在 DeepSeek Harness 安装或更新 Kude 插件并重启。打开要接入的历史会话，再切回 Kude。",
+    "discovery": "在 DeepSeek Harness 安装或更新 Kude 插件并重启。打开要接入的会话。若仍在历史列表里，先在该会话中发一条消息，再回到 Kude 刷新。",
     "extension": {
       "hint": "重新打开 DeepSeek Harness，再打开要接入的对话。",
+      "reconnect": "在 DeepSeek Harness 中确认已启用 Kude。若刚安装或更新过插件，重启 DeepSeek Harness，打开原对话后点「重新提醒」。",
       "how": "在 DeepSeek Harness 的插件页选择「从本地目录安装」，选择打开的文件夹。",
       "before": "安装前请先退出 DeepSeek Harness，完成后再打开。",
       "confirm": "请先退出 DeepSeek Harness。Kude 会将插件装入桌面配置，替换已有的同名链接。"

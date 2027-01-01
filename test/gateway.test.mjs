@@ -135,7 +135,7 @@ test('示例目录被占用时仍能做决定，重启后并发重试只补资�
   assert.deepEqual((await g.action('state')).proposals, ready.proposals)
 })
 
-test('示例资料已连接但提议失败时可续建，手动换仓后不再写入示例内容', async (t) => {
+test('旧示例不能绕过资料库重新接入 Git', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'workspace-example-proposal-'))
   const fail = t.mock.method(Knowledge.prototype, 'propose', async () => {
     throw Error('模拟写提议失败')
@@ -153,13 +153,12 @@ test('示例资料已连接但提议失败时可续建，手动换仓后不再�
   fail.mock.restore()
   const remote = join(dir, '团队资料.git')
   await cp(initial.knowledge.remote, remote, { recursive: true })
-  const selected = await g.action('gitConfigure', { projectId, remote, branch: 'main' })
+  await assert.rejects(g.action('gitConfigure', { projectId, remote, branch: 'main' }), /资料库/)
   await g.action('prepareDemo')
   const state = await g.action('state')
   assert.equal(state.demoSetupPending, false)
-  assert.equal(state.knowledge.sourceId, selected.sourceId)
-  assert.notEqual(state.knowledge.sourceId, initial.knowledge.sourceId)
-  assert.equal(state.proposals.length, 0)
+  assert.equal(state.knowledge.sourceId, initial.knowledge.sourceId)
+  assert.equal(state.proposals.length, 1)
 })
 
 async function fixture(t, launch) {
@@ -215,12 +214,12 @@ test(
     const { act, add, spaceId, state } = await fixture(t)
     const { id: other } = await act('createSpace', { name: 'PRIVATE_SPACE' })
     const { id: shared } = await act('createSpace', { name: 'refund', description: '审核退款单位' })
-    const author = await add('author', [shared, other]),
+    const author = await add('author', [shared]),
       peer = await add('peer', [shared]),
       outsider = await add('PRIVATE_MEMBER', [other])
     await author.mcp('attach')
     await author.call('post_update', { spaceId: shared, body: 'PRIVATE_BEFORE_JOIN' })
-    const reader = await add('reader', [shared, spaceId])
+    const reader = await add('reader', [shared])
     const init = await reader.mcp('attach')
     assert.equal(init.tools.find((t) => t.name === 'space_brief').annotations.readOnlyHint, true)
     const brief = () => reader.call('space_brief', { spaceId: shared })
@@ -232,8 +231,9 @@ test(
     })
     await author.call('ask', { to: peer.id, spaceId: shared, body: 'PRIVATE_QUESTION' })
     await author.call('request_decision', { spaceId: shared, body: 'PRIVATE_DECISION' })
-    await author.call('post_update', { spaceId: other, body: 'PRIVATE_ELSEWHERE' })
-    await act('send', { to: reader.id, spaceId, kind: 'ask', body: 'PRIVATE_OTHER_SPACE' })
+    await outsider.mcp('attach')
+    await outsider.call('post_update', { spaceId: other, body: 'PRIVATE_ELSEWHERE' })
+    await assert.rejects(act('send', { to: reader.id, spaceId, kind: 'ask', body: 'PRIVATE_OTHER_SPACE' }))
     const received = await author.call('ask', { to: reader.id, spaceId: shared, body: '收到的问题' })
     const mine = await reader.call('ask', { to: author.id, spaceId: shared, body: '等待答复' })
     await author.call('post_update', { spaceId: shared, body: '公开动态' })
@@ -256,17 +256,18 @@ test(
       first.recentPosts.map((m) => m.excerpt),
       ['公开动态'],
     )
-    assert.deepEqual(first.knowledge.refs, ['docs/refund.md'])
+    assert.deepEqual(first.knowledge.paths, ['docs/refund.md'])
     const guide = await reader.call('project_guide')
-    assert.deepEqual(guide.spaces.find((s) => s.id === shared).paths, first.knowledge.refs)
+    assert.deepEqual(guide.spaces.find((s) => s.id === shared).paths, first.knowledge.paths)
     assert.equal(guide.self.id, reader.id)
     for (const hidden of ['PRIVATE_', outsider.id, reader.key, 'memberIds', 'sourceId', 'remote'])
       assert.ok(!JSON.stringify(guide).includes(hidden), hidden)
     assert.deepEqual(
       (await reader.call('project_context')).spaces.find((s) => s.id === shared).refs,
-      first.knowledge.refs,
+      first.knowledge.paths,
     )
-    assert.equal(first.knowledge.changes, null)
+    assert.equal(first.knowledge.source, 'library')
+    assert.equal(first.knowledge.referenceCount, 1)
     const raw = JSON.stringify(first)
     for (const hidden of ['PRIVATE_', outsider.id, reader.key, 'memberIds', 'spaceIds', 'sourceId', 'remote'])
       assert.ok(!raw.includes(hidden), hidden)
@@ -277,22 +278,10 @@ test(
     assert.equal(later.awaitingReply.count, 0)
     assert.equal(later.incoming.count, 0)
     assert.equal(later.pending, 2)
-    const started = Promise.withResolvers(),
-      done = Promise.withResolvers()
-    const status = Knowledge.prototype.status
-    t.mock.method(Knowledge.prototype, 'status', function () {
-      return { ...status.call(this), configured: true }
-    })
-    t.mock.method(Knowledge.prototype, 'handoff', () => {
-      started.resolve()
-      return done.promise
-    })
-    const inFlight = assert.rejects(brief(), /空间权限/)
-    await started.promise
-    await act('setAgent', { id: reader.id, spaceIds: [spaceId] })
-    done.resolve({ changes: [] })
-    await inFlight
-    await assert.rejects(brief(), /当前空间/)
+    // Library references now come from an atomic local snapshot, without Git I/O.
+    await act('setAgent', { id: reader.id, spaceIds: [] })
+    await assert.rejects(brief(), /未分配空间/)
+    await assert.rejects(reader.call('project_guide'), /未分配空间/)
   },
 )
 
@@ -533,7 +522,7 @@ test('启动原身份前复核新会话及项目范围，目录选择期间改�
   await assert.rejects(launch({ expectedTeam: true }), /共享范围/)
   assert.equal(calls, 0)
   assert.equal((await launch()).started, true)
-  edit = () => act('setAgent', { id, spaceIds: [spaceId, other] })
+  edit = () => act('setAgent', { id, role: '新任务' })
   assert.equal((await launch()).started, false)
   await assert.rejects(launch(), /新会话/)
   edit = () => act('setAgent', { id, role: '验收' })
@@ -577,16 +566,18 @@ test('handoff · project_context groups only own unanswered questions with curre
   const { act, add, spaceId } = await fixture(t)
   const { id: other } = await act('createSpace', { name: '其他空间' })
   const { id: secret } = await act('createSpace', { name: 'PRIVATE_SCOPE' })
-  const reader = await add('reader', [spaceId, other])
-  const author = await add('author', [spaceId, other, secret])
-  const third = await add('third', [spaceId, other])
+  const reader = await add('reader')
+  const author = await add('author')
+  const third = await add('third')
+  const secondAuthor = await add('secondAuthor', [other])
+  const secondReader = await add('secondReader', [other])
   const outsider = await add('PRIVATE_ACTOR', [secret])
-  for (const x of [reader, author, third]) await x.mcp('attach')
+  for (const x of [reader, author, third, secondReader, secondAuthor]) await x.mcp('attach')
   const ask = (agent, recipient, space = spaceId) =>
     agent.call('ask', { to: recipient.id, spaceId: space, body: 'PRIVATE_BODY' })
   const invisible = await ask(author, third)
   await third.call('accept_question', { id: invisible.id })
-  await ask(author, outsider, secret)
+  await assert.rejects(ask(author, outsider, secret))
   const mine = await ask(author, reader)
   await reader.call('acknowledge', { id: mine.id })
   await reader.call('accept_question', { id: mine.id })
@@ -594,7 +585,7 @@ test('handoff · project_context groups only own unanswered questions with curre
   await act('acceptQuestion', { id: delegated.id })
   const sent = await ask(reader, third)
   await third.call('accept_question', { id: sent.id })
-  for (let i = 0; i < 7; i++) await ask(third, reader, other)
+  for (let i = 0; i < 7; i++) await ask(secondAuthor, secondReader, other)
   const context = async () => {
     const ctx = await reader.call('project_context')
     const data = JSON.stringify(ctx)
@@ -604,13 +595,13 @@ test('handoff · project_context groups only own unanswered questions with curre
   }
   assert.deepEqual(await context(), {
     [spaceId]: { incoming: 2, accepted: 2, awaitingReply: 1 },
-    [other]: { incoming: 7, accepted: 0, awaitingReply: 0 },
   })
-  const brief = await reader.call('space_brief', { spaceId: other })
+  await assert.rejects(reader.call('space_brief', { spaceId: other }))
+  const brief = await secondReader.call('space_brief', { spaceId: other })
   assert.equal(brief.incoming.count, 7)
   assert.equal(brief.incoming.items.length, 5)
   await reader.call('reply', { id: mine.id, body: '答复' })
-  await act('setAgent', { id: third.id, spaceIds: [other] })
+  await act('setAgent', { id: third.id, spaceIds: [] })
   assert.deepEqual((await context())[spaceId], { incoming: 1, accepted: 1, awaitingReply: 0 })
   assert.equal((await reader.call('space_brief', { spaceId })).awaitingReply.count, 0)
   await act('setAgent', { id: reader.id, spaceIds: [spaceId] })
@@ -821,8 +812,8 @@ test('handoff · local human may help the original recipient, never claim their 
   await assert.rejects(b.call('accept_question', { id: post.id }), /定向提问/)
   const changed = await a.call('ask', { spaceId, to: b.id, body: '授权已变' })
   const other = await act('createSpace', { name: '其他空间' })
-  await act('setAgent', { id: b.id, spaceIds: [other.id] })
-  await assert.rejects(b.call('accept_question', { id: changed.id }), /没有收到/)
+  await act('setAgent', { id: b.id, spaceIds: [] })
+  await assert.rejects(b.call('accept_question', { id: changed.id }), /未分配空间/)
   await assert.rejects(act('acceptQuestion', { id: changed.id }), /原收件人/)
 })
 
@@ -880,8 +871,10 @@ test('优先空间仅对指定本机身份提示，持久化但不接手、不�
   await set(null, spaceId)
   assert.equal((await a.call('project_context')).focusSpaceId, undefined)
   await set(spaceId)
-  await act('setAgent', { id: a.id, spaceIds: [other] })
-  await act('setAgent', { id: a.id, spaceIds: [other, spaceId] })
+  await assert.rejects(act('setAgent', { id: a.id, spaceIds: [other] }))
+  await assert.rejects(act('setAgent', { id: a.id, spaceIds: [other, spaceId] }))
+  await act('setAgent', { id: a.id, spaceIds: [] })
+  await act('setAgent', { id: a.id, spaceIds: [spaceId] })
   assert.ok(!(await a.call('project_context')).focusSpaceId)
   await act('setAgent', { id: a.id, paused: true })
   await assert.rejects(set(spaceId), /暂停/)
@@ -1084,7 +1077,7 @@ test('空间讨论按原收件范围和当前权限检索，旧命中附最新�
   const other = (await act('createSpace', { name: '其他' })).id
   const a = await add('界面'),
     b = await add('接口'),
-    c = await add('验证', [spaceId, other])
+    c = await add('验证')
   for (const actor of [a, b, c]) await actor.mcp('attach')
   const search = (actor, query, offset = 0) => actor.call('find_context', { spaceId, query, offset })
   const { id } = await a.call('post_update', { spaceId, body: '支付联调' })
@@ -1122,12 +1115,12 @@ test('空间讨论按原收件范围和当前权限检索，旧命中附最新�
   await assert.rejects(read(late), /空间讨论/)
   await assert.rejects(read(c, privateAsk.id), /空间讨论/)
   await assert.rejects(c.call('read_update', { spaceId, id: privateAsk.id }), /空间讨论/)
-  await assert.rejects(c.call('read_update', { spaceId: other, id }), /空间讨论/)
-  await act('setAgent', { id: b.id, spaceIds: [other] })
+  await assert.rejects(c.call('read_update', { spaceId: other, id }), /不在当前空间/)
+  await act('setAgent', { id: b.id, spaceIds: [] })
   assert.deepEqual((await search(c, 'ref_01')).spaceUpdates, [])
   assert.deepEqual((await read(c)).replies, [])
-  await act('setAgent', { id: c.id, spaceIds: [other] })
-  await assert.rejects(read(c), /当前空间/)
+  await act('setAgent', { id: c.id, spaceIds: [] })
+  await assert.rejects(read(c), /未分配空间/)
 })
 
 test('收件箱按空间匹配首次和最新答复，不返回正文、不向 MCP 开放', async (t) => {
@@ -1250,22 +1243,52 @@ test('找回旧问题按当前身份分页，替换过的答复和其他会话�
   assert.ok(hit.latestReply.excerpt.length < 350)
   assert.equal((await a.call('check_inbox')).length, 2)
 })
-test('Island 仅在明确开启时显示短预览，按问题 ID 聚合答复', async t => {
+test('Island 仅在明确开启时显示短预览，按问题 ID 聚合答复', async (t) => {
   const { projectId, g, add, spaceId } = await fixture(t)
-  const a = await add('设计'), b = await add('开发')
+  const a = await add('设计'),
+    b = await add('开发')
   await a.mcp('attach')
   await b.mcp('attach')
-  const {id} = await a.call('ask', {spaceId,to:b.id,body:'几点开始？'})
-  const read = async previewText => (await g.islandActivity({projectId,previewText})).items
+  const { id } = await a.call('ask', { spaceId, to: b.id, body: '几点开始？' })
+  const read = async (previewText) => (await g.islandActivity({ projectId, previewText })).items
   const [before] = await read(true)
   assert.equal(before.questionPreview, '几点开始？')
-  await b.call('reply_if_open',{id,body:'16:30\n开场。'})
+  await b.call('reply_if_open', { id, body: '16:30\n开场。' })
   const [answer] = await read(true)
-  assert.equal(answer.questionKey,before.key)
-  assert.equal(answer.askedAt,before.at)
-  assert.equal(answer.answerPreview,'16:30 开场。')
-  assert.equal(answer.questionPreview,before.questionPreview)
-  for (const flag of [undefined,false,'true']) assert.doesNotMatch(JSON.stringify(await read(flag)),/几点开始|开场/)
+  assert.equal(answer.questionKey, before.key)
+  assert.equal(answer.askedAt, before.at)
+  assert.equal(answer.answerPreview, '16:30 开场。')
+  assert.equal(answer.questionPreview, before.questionPreview)
+  for (const flag of [undefined, false, 'true'])
+    assert.doesNotMatch(JSON.stringify(await read(flag)), /几点开始|开场/)
+})
+test('Island 只关联答复方为原问题查阅的资料，同版本重复查阅合并但保留明细', async (t) => {
+  const { projectId, g, act, add, spaceId } = await fixture(t)
+  const a = await add('分享页')
+  const b = await add('图像处理')
+  await a.mcp('attach')
+  await b.mcp('attach')
+  const path = '规范/图片导出.md'
+  await act('library', { op: 'save', path, expectedTeam: false, base: 0, content: 'PRIVATE_CONTENT' })
+  const { id } = await a.call('ask', { to: b.id, spaceId, body: 'PRIVATE_ASK' })
+  const read = (session) => session.call('read_file', { path, questionId: id })
+  await read(a)
+  await read(b)
+  await read(b)
+  await b.call('reply_if_open', { id, body: 'PRIVATE_REPLY' })
+  await read(b)
+  const { items } = await g.islandActivity({ projectId })
+  assert.doesNotMatch(JSON.stringify(items), /规范\/|PRIVATE_/)
+  const answer = items.find((m) => m.kind === 'reply')
+  const related = items.filter((m) => m.trailFor)
+  assert.equal(related.length, 1)
+  assert.equal(related[0].trailFor, answer.questionKey)
+  assert.equal(related[0].actorId, b.id)
+  assert.equal(related[0].visits, 2)
+  assert.equal(related[0].version, '1')
+  assert.equal(items.filter((m) => m.kind === 'file' && !m.trailFor).length, 2)
+  assert.equal((await act('collaboration')).items.filter((m) => m.kind === 'file').length, 4)
+  assert.equal((await act('activity', { id: b.id })).items.filter((m) => m.path === path).length, 3)
 })
 test('Island 仅显示当前项目的协作摘要，切换中丢弃旧结果，附件与转交不带正文', async (t) => {
   const { projectId, g, act, add, state, spaceId } = await fixture(t)
@@ -1293,6 +1316,7 @@ test('Island 仅显示当前项目的协作摘要，切换中丢弃旧结果，�
   assert.equal(question.needsMe, false)
   assert.equal(attachment.file, '协议.md')
   assert.equal(attachment.messageId, id)
+  assert.equal(attachment.trailFor, question.key)
   assert.equal(attachment.peerName, '客户端')
   assert.equal(attachment.actorName, '账户服务')
   assert.notEqual(attachment.key, question.key)
@@ -1438,7 +1462,7 @@ test('协作记录按本机身份和现有空间分页，不签收、不唤醒�
   assert.equal((await progress(first.id)).answerId, latest.id)
   assert.equal((await state()).agents.find((r) => r.id === b.id).online, false)
   const other = await act('createSpace', { name: '其他' })
-  await act('setAgent', { id: b.id, spaceIds: [other.id] })
+  await act('setAgent', { id: b.id, spaceIds: [] })
   assert.equal((await log(b.id)).items.length, 0)
   assert.equal(await progress(first.id), undefined)
   await a.mcp('attach')
@@ -1448,7 +1472,7 @@ test('协作记录按本机身份和现有空间分页，不签收、不唤醒�
 test('read_question 找回本人原问题、追问、人工代答及补充，分页重验身份、消息和收件范围', async (t) => {
   const { act, spaceId, add, state } = await fixture(t)
   const { id: other } = await act('createSpace', { name: '另一个任务' })
-  const a = await add('界面', [spaceId, other]),
+  const a = await add('界面'),
     b = await add('服务'),
     c = await add('其他')
   for (const actor of [a, b, c]) await actor.mcp('attach')
@@ -1503,13 +1527,13 @@ test('read_question 找回本人原问题、追问、人工代答及补充，分
   assert.ok((await events()).find((m) => m.id === human.id).sessionFetchedAt)
   await assert.rejects(read(b), /本人发出/)
   await assert.rejects(read(c), /本人发出/)
-  await assert.rejects(read(a, { spaceId: other }), /本人发出/)
+  await assert.rejects(read(a, { spaceId: other }), /不在当前空间/)
   const unrelated = await a.call('ask', { spaceId, to: c.id, body: '其他问题' })
   await assert.rejects(read(a, { ...older, before: unrelated.id }), /翻页位置/)
   await b.call('reply', { id, body: '[资料版本 ' + 'a'.repeat(40) + '] 已更新' })
   await assert.rejects(read(a, older), /已变化/)
   assert.equal((await read()).replies[0].citation.comparison, 'not_connected')
-  await act('setAgent', { id: b.id, spaceIds: [other] })
+  await act('setAgent', { id: b.id, spaceIds: [] })
   await assert.rejects(read(), /本人发出/)
 })
 

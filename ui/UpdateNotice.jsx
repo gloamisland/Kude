@@ -56,15 +56,20 @@ export function UpdateNotice({ floating = false, settings = false, projectId, on
   // Only version details in settings and the launcher are permanent.
   if (pending?.dialog || (!settings && (!floating || !desktop.version) && (!pending || pending.snoozed)))
     return null
-  const { version, count, name, state, reason, draftProject, hasDraft, local } = pending || {}
+  const { version, count, name, state, reason, draftProject, hasDraft, local, handoff } = pending || {}
   const project = name ? '「' + name + '」' : ''
   const scope = count > 1 ? project + (project ? '等 ' : '') + count + ' 个项目' : project
-  const canReview = state === 'draft' && hasDraft && draftProject === projectId && onDrafts
+  const canReview = state === 'draft' && (hasDraft || handoff) && draftProject === projectId && onDrafts
   const hint =
     state === 'busy'
       ? '正在处理当前操作，完成后可以更新。'
       : count
-        ? scope + (canReview ? '有未发草稿，处理后可更新。' : '有未发送的内容，请回到相应项目处理。')
+        ? scope +
+          (handoff
+            ? '有未发送的交接摘要，处理后可更新。'
+            : canReview
+              ? '有未发草稿，处理后可更新。'
+              : '有未发送的内容，请回到相应项目处理。')
         : reason || (floating ? '更新后会重新打开 Kude。' : '重启后将回到当前项目。')
   function dismiss() {
     card.current?.hidePopover()
@@ -96,10 +101,10 @@ export function UpdateNotice({ floating = false, settings = false, projectId, on
               className="btn sm primary"
               onClick={() => {
                 dismiss()
-                onDrafts()
+                onDrafts(handoff)
               }}
             >
-              查看草稿
+              {handoff ? '继续交接' : '查看草稿'}
             </button>
           )}
           {state === 'ready' && (
@@ -150,7 +155,7 @@ export function UpdateNotice({ floating = false, settings = false, projectId, on
             <h3>Kude</h3>
             <p>
               {desktop.version
-                ? '当前版本 ' + desktop.version + ' · Windows' + (desktop.lite ? ' · 精简版' : '')
+                ? '当前版本 ' + desktop.version + ' · Windows'
                 : '浏览器访问'}
             </p>
           </div>
@@ -168,12 +173,18 @@ export function UpdateNotice({ floating = false, settings = false, projectId, on
             <div className="row">
               <div className="grow">
                 <b>更新通道 · {desktop.track === 'stable' ? '稳定版' : '预览版'}</b>
-                <p>{desktop.track === 'stable'
-                  ? '仅接收版本号更高的稳定版，当前版本可以继续使用。'
-                  : '自动检查并下载预览版，验证签名后由你确认重启。'}</p>
+                <p>
+                  {desktop.track === 'stable'
+                    ? '仅接收版本号更高的稳定版，当前版本可以继续使用。'
+                    : '自动检查并下载预览版，验证签名后由你确认重启。'}
+                </p>
               </div>
-              <button type="button" className="btn sm" data-desktop-action="switch-track"
-                disabled={checking || downloading || !!pending || desktop.phase === 'applying'}>
+              <button
+                type="button"
+                className="btn sm"
+                data-desktop-action="switch-track"
+                disabled={checking || downloading || !!pending || desktop.phase === 'applying'}
+              >
                 {desktop.track === 'preview' ? '切换到稳定版' : '切换到预览版'}
               </button>
             </div>

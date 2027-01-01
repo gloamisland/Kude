@@ -1,3 +1,4 @@
+import { filePath } from '../knowledge/git.mjs'
 import { field, requireValue, routingVersion } from './routing.mjs'
 
 const PAGE = 10
@@ -23,7 +24,7 @@ const changed = '空间权限、关联或资料版本已变化，请从第一页
 export const discoveryTool = {
   name: 'find_context',
   description:
-    '查本会话的问题及最新答复、空间讨论 spaceUpdates、项目 Git、名称和职责。消息可按正文和附件文件名检索，不搜索附件内容。先核对 priorQuestions 和讨论的最新补充，避免重复提问。selection 按全部候选判断是否只有一个会话覆盖所有词。按职责提问时核对身份并将原 query 作为 ask.matchQuery，并传入 recipientVersion。每类每页 10 条，只读。',
+    '查本会话的问题及最新答复、空间讨论 spaceUpdates、关联文档标题、名称和职责。全文检索请用 search_files。消息可按正文和附件文件名检索，不搜索附件内容。先核对 priorQuestions 和讨论的最新补充，避免重复提问。selection 按全部候选判断是否只有一个会话覆盖所有词。按职责提问时核对身份并将原 query 作为 ask.matchQuery，并传入 recipientVersion。每类每页 10 条，只读。',
   inputSchema: {
     type: 'object',
     additionalProperties: false,
@@ -37,10 +38,10 @@ export const discoveryTool = {
       },
       allMembers: { type: 'boolean', description: '也列出未匹配的本空间成员和会话，默认只返回命中者。' },
       offset: { type: 'integer', minimum: 0, description: '从 0 开始。翻页时沿用原查询并传入 nextOffset。' },
-      expectedHead: { type: 'string', description: '可传上一页的 knowledge.head 防止跨版本翻页。' },
+      expectedHead: { type: 'string', description: '旧版客户端兼容参数，查资料库时请省略。' },
       expectedSnapshot: {
         type: 'string',
-        description: '传上一页的 knowledge.snapshotId，防止跨仓库、分支或提交翻页。',
+        description: '旧版客户端兼容参数，查资料库时请省略。',
       },
     },
   },
@@ -146,7 +147,15 @@ function priorHit(
   }
 }
 
-export async function findContext(runtime, a, args, check) {
+function validTitle(path) {
+  try {
+    return !!filePath(path)
+  } catch {
+    return false
+  }
+}
+
+export async function findContext(runtime, a, args, check, library = false) {
   check()
   requireValue(
     args && Object.keys(args).every((k) => Object.hasOwn(discoveryTool.inputSchema.properties, k)),
@@ -161,13 +170,21 @@ export async function findContext(runtime, a, args, check) {
     Number.isSafeInteger(offset) && offset >= 0 && typeof allMembers === 'boolean',
     '请检查翻页位置和成员范围',
   )
-  const { kb } = runtime
+  const kb = library
+    ? {
+        status: () => ({ configured: true }),
+        list: async (word) =>
+          (space.localRefs ? space.teamRefs || [] : space.refs || [])
+            .filter((path) => validTitle(path) && path.toLowerCase().includes(word))
+            .map((path) => ({ path })),
+      }
+    : runtime.kb
   const snapshot = kb.status()
   const { configured, sourceId, head, branch } = snapshot
   if (expectedHead !== undefined) requireValue(configured && expectedHead === head, changed)
   if (args.expectedSnapshot !== undefined)
     requireValue(configured && args.expectedSnapshot === snapshot.snapshotId, changed)
-  const linked = space.refs
+  const linked = library && space.localRefs ? space.teamRefs : space.refs
   const refs = new Set(linked || [])
   const verify = () => {
     check()
@@ -175,7 +192,7 @@ export async function findContext(runtime, a, args, check) {
     requireValue(
       a.spaceIds.includes(spaceId) &&
         runtime.project.spaces.includes(space) &&
-        space.refs === linked &&
+        (library && space.localRefs ? space.teamRefs : space.refs) === linked &&
         now.sourceId === sourceId &&
         now.head === head &&
         now.snapshotId === snapshot.snapshotId,
@@ -248,8 +265,8 @@ export async function findContext(runtime, a, args, check) {
     offset,
     PAGE,
   )
-  const alignment = sourceAlignment(runtime.project, snapshot)
-  const hints = []
+  const alignment = library ? {} : sourceAlignment(runtime.project, snapshot)
+  const hints = library ? ['只匹配空间关联文档标题。用 search_files 查项目全文或核对最新版本。'] : []
   if (updates.rows.length)
     hints.push(
       'spaceUpdates 按本机最新活动排序，earlierMatch 是较早命中的补充。用 read_update 传 spaceId 和原帖 id 核对全文。讨论可能已过期，不代表批准。',
@@ -326,19 +343,30 @@ export async function findContext(runtime, a, args, check) {
       }),
     ),
     priorQuestions: history.rows.map((row) => priorHit(row, keywords)),
-    knowledge: {
-      configured,
-      status,
-      branch: branch || null,
-      head: head || null,
-      snapshotId: snapshot.snapshotId ?? null,
-      lastSync: snapshot.lastSync || null,
-      stale: !!snapshot.error,
-      ...alignment,
-      files: files.slice(offset, end),
-      total: status === 'ready' ? files.length : null,
-      truncated: end < files.length,
-    },
+    knowledge: library
+      ? {
+          configured: true,
+          source: 'library',
+          scope: 'linkedTitles',
+          files: files.slice(offset, end),
+          total: files.length,
+          truncated: end < files.length,
+          search: 'search_files',
+          read: 'read_file',
+        }
+      : {
+          configured,
+          status,
+          branch: branch || null,
+          head: head || null,
+          snapshotId: snapshot.snapshotId ?? null,
+          lastSync: snapshot.lastSync || null,
+          stale: !!snapshot.error,
+          ...alignment,
+          files: files.slice(offset, end),
+          total: status === 'ready' ? files.length : null,
+          truncated: end < files.length,
+        },
     collaborators: candidates.slice(offset, end),
     selection,
     ...(selection.status === 'unique' && {

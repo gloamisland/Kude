@@ -115,19 +115,19 @@ pub(super) fn discover(profile: &Path, plugin: &Value, ids: &Value) -> Reply {
         }),
     )?;
     #[cfg(host = "claude")]
-    let active = false;
+    let prefer_inbox = false;
     #[cfg(host = "codex")]
-    let active = !items.is_empty() && running(profile, Path::new(name(&items[0]["route"]["home"])));
+    let prefer_inbox = !items.is_empty() && wants_inbox(profile, Path::new(name(&items[0]["route"]["home"])));
     for row in items.iter_mut().filter(|r| r["available"] == true) {
         let extension = array(&extensions)
             .iter()
             .find(|e| e["available"] == true && e["id"] == row["id"]);
-        row["companion"] = json!(extension.is_some() || active);
+        row["companion"] = json!(extension.is_some() || prefer_inbox);
         row["extension"] = json!(extension);
         row["detail"] = json!(match extension {
             Some(e) if e["notificationMode"] == "channel" => "已连接 Kude 扩展 · Channels 模式",
             Some(_) => "已连接 Kude 扩展 · 通过 MCP 查收",
-            None if active => "接入后核验 Kude 扩展",
+            None if prefer_inbox => "接入时检查这条会话能否使用 Kude 插件",
             None => "终端命令收信 · 可能逐次询问权限",
         });
     }
@@ -168,6 +168,8 @@ fn host_history_cannot_replace_an_active_session() {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Delivery {
     Sent,
+    #[cfg(host = "codex")]
+    WaitingForPlugin,
     Offline,
     Unknown,
 }

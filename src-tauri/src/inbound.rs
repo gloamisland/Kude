@@ -95,6 +95,21 @@ impl View<'_> {
         }
         if root["to"] == "*" {
             let audience = self.record(key, true)?;
+            if let Some(ids) = m.get("mentions") {
+                if !group(ids, 8)
+                    || !audience
+                        .as_ref()
+                        .and_then(Value::as_array)
+                        .is_some_and(|a| {
+                            ids.as_array()
+                                .unwrap()
+                                .iter()
+                                .all(|v| v != from && a.contains(v))
+                        })
+                {
+                    return Ok(false);
+                }
+            }
             for who in [from, to] {
                 let state = self.delivery(key, who)?;
                 if state.as_ref().is_some_and(|v| v["state"] == "cancelled") {
@@ -223,13 +238,14 @@ impl View<'_> {
         }
         if let Some(mentions) = m.get("mentions") {
             check!(
-                m["kind"] == "post"
-                    && group(mentions, 8)
-                    && audience.as_array().is_some_and(|a| mentions
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .all(|v| v != from && a.contains(v)))
+                (m["kind"] == "reply" && m["to"] == "*")
+                    || m["kind"] == "post"
+                        && group(mentions, 8)
+                        && audience.as_array().is_some_and(|a| mentions
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .all(|v| v != from && a.contains(v)))
             );
         }
         let body = m["body"]
@@ -240,6 +256,16 @@ impl View<'_> {
         let mut msg = json!({"id":m["id"],"from":from,"to":m["to"],"spaceId":space,"kind":m["kind"],"parentId":m["parentId"],"body":body});
         if let Some(mentions) = m.get("mentions") {
             msg["mentions"] = mentions.clone();
+        }
+        if let Some(quote) = m.get("replyTo") {
+            check!(
+                m["kind"] == "reply"
+                    && m["to"] == "*"
+                    && id(quote)
+                    && sender["host"] == "Human"
+                    && m["mentions"].as_array().is_some_and(|ids| ids.len() == 1)
+            );
+            msg["replyTo"] = quote.clone();
         }
         if m.get("attachment").is_some() || m.get("fileText").is_some() {
             let Some(info) = attachment(m) else {
@@ -257,7 +283,8 @@ impl View<'_> {
                 "parentId",
                 "body",
                 "attachment",
-                "mentions"
+                "mentions",
+                "replyTo"
             ]
             .iter()
             .all(|k| prev[*k] == msg[*k]));
@@ -359,6 +386,7 @@ impl View<'_> {
                             params![pid, id, p["audience"].to_string()],
                         )?;
                     }
+                    crate::sessions::discussion::follow(db, pid, m, now as u64)?;
                 }
                 if db.execute("INSERT INTO deliveries(project,id,target,state) VALUES(?,?,?,'delivered') ON CONFLICT(project,id,target) DO NOTHING",params![pid,id,to])?!=0{
                     let recipient=self.member(&p["to"]).ok_or(rusqlite::Error::InvalidQuery)?;

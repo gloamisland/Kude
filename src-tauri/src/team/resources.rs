@@ -128,7 +128,7 @@ pub(super) fn public_agents(local: Vec<Value>) -> Value {
     Value::Array(local.iter()
         .filter(|a| a["sample"]!=true && (a["host"]=="Human" || !rows(&a["spaceIds"]).is_empty()))
         .map(|a|{
-            let mut row=json!({"id":a["id"],"name":a["name"],"host":a["host"],"role":name(&a["role"]),
+            let mut row=json!({"id":a["id"],"name":a["name"],"host":if a["host"]=="Human" {"Human"} else {"Other"},"role":name(&a["role"]),
                 "spaceIds":a["spaceIds"],"online":a["online"]==true && a["paused"]!=true});
             if a["paused"]==true && a["host"]!="Human" {
                 row["paused"]=json!(true);
@@ -193,7 +193,7 @@ mod tests {
         let registered = public_agents(vec![agent, json!({"host":"Other","spaceIds":[]})]);
         assert_eq!(
             registered,
-            json!([{"id":"a","name":"Review","host":"Codex","role":"Review","spaceIds":["s"],"paused":true,"online":false}])
+            json!([{"id":"a","name":"Review","host":"Other","role":"Review","spaceIds":["s"],"paused":true,"online":false}])
         );
         project["agents"][0]["online"] = json!(false);
         project["spaces"][0]["refs"] = json!(["private.md"]);

@@ -1,3 +1,18 @@
+-- @linkQuestionRead
+INSERT OR REPLACE INTO read_questions(read_id,project,actor,at,question)
+SELECT r.rowid,r.project,r.actor,r.at,m.id
+FROM tool_reads r JOIN messages m ON m.project=r.project
+JOIN deliveries d ON d.project=m.project AND d.id=m.id AND d.target=r.actor
+JOIN projects p ON p.id=r.project JOIN json_each(p.data,'$.agents') a
+WHERE r.rowid=? AND m.id=? AND r.message IS NULL AND r.source IN ('library-team','library-local')
+  AND json_extract(a.value,'$.id')=r.actor AND NOT coalesce(json_extract(a.value,'$.paused'),0)
+  AND json_extract(m.data,'$.spaceId') IN (SELECT value FROM json_each(a.value,'$.spaceIds'))
+  AND json_extract(m.data,'$.kind')='ask' AND json_extract(m.data,'$.to')=r.actor
+  AND json_extract(m.data,'$.status') IS NOT 'cancelled' AND d.state IN ('delivered','read')
+  AND NOT EXISTS (SELECT 1 FROM messages z WHERE z.project=r.project
+     AND json_extract(z.data,'$.parentId')=m.id AND json_extract(z.data,'$.from')=r.actor
+     AND json_extract(z.data,'$.kind')='reply' AND json_extract(z.data,'$.status') IS NOT 'cancelled')
+
 -- @activityReads
 SELECT path,version,message,space,at FROM tool_reads WHERE project=? AND actor=? AND
      ((message IS NULL AND source=?) OR (message IS NOT NULL AND space IN (SELECT value FROM json_each(?))))

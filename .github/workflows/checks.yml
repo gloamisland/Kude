@@ -97,9 +97,11 @@ jobs:
       - run: npm ci
       - run: npm run smoke:ui
       - run: node --test test/journey-ui.mjs
+      - run: node --test --test-concurrency=1 test/project-home-ui.mjs test/asset-journey-ui.mjs
       - run: node --test test/welcome-ui.mjs
       - run: npm run smoke:overview
       - run: npm run smoke:inbox
+      - run: node --test test/room-chat-ui.mjs test/library-ui.mjs
       - run: node --test test/relay-followup-ui.mjs
       - run: npm run smoke:live
       - run: npm run smoke:picker

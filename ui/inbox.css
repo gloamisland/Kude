@@ -545,7 +545,11 @@
 }
 .askTrail dl {
   display: grid;
-  gap: 7px;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  border-radius: 10px;
   margin: 0;
 }
 .askTrail dl div {
@@ -555,8 +559,16 @@
   line-height: 18px;
 }
 .askTrail dl div {
-  padding-left: 10px;
+  min-width: 0;
+  padding: 1px 0 1px 12px;
   border-left: 2px solid var(--border);
+}
+.askTrail time {
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+}
+.askTrail dl .answered dd {
+  color: var(--success);
 }
 .askTrail dl .awaiting {
   border-color: var(--amber);

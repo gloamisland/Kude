@@ -8,6 +8,25 @@ Kude 端的驱动负责发现会话、投递通知。Agent 端的扩展在宿主
 
 接入新应用时，先选下面一种驱动方式。宿主能主动登记会话时优先用方式一。需要直接调用宿主的安装程序或原生接口时用方式三。第三方插件通过桌面端安装，无需改动内置插件目录。
 
+## 让未接入的会话贡献成果
+
+宿主插件可单独注册一个本机工具。它不需要项目令牌。请在宿主中按当前用户安装范围注册，保持现有会话接入流程独立。
+
+```js
+import { offerMaterial, offerTool } from '@kude/driver-sdk/host'
+
+export const contribution = {
+  ...offerTool,
+  execute: (args, hostContext) => offerMaterial('my-editor', args, undefined, hostContext.sessionId),
+}
+```
+
+把工具描述、输入格式和处理函数映射到宿主 API。第一个参数是插件标识，由开发者固定。测试时可用第三个参数传入临时会话登记目录。工具只接受标题、正文和可选的项目名、目录、参考版本 base、推荐理由，不能接受文件路径或项目凭据。返回 `savedLocally` 只表示已暂存。展示结果时告诉用户到 Kude 的「待整理成果」预览并确认。
+
+会话 ID 必须来自宿主。按同一会话、项目、目录、标题合并待整理稿件。在会话初始化时读取 `materialGuidance()`，尊重只在本人要求时建议的设置。不要逐次监听文件编辑，也不在任务结束后额外发起模型调用。项目内修订优先使用已接入会话的 `propose_change`。
+
+查阅时注册 `materialTool`，用 `requestMaterial('my-editor', hostContext.sessionId, args)` 调用。未接入的会话只能领取本人在 Kude 明确选定的一份文本。不要向模型暴露 `localOffers`、目录或凭据。
+
 ## 方式一 · 在 Kude 端只分发一份声明
 
 如果宿主已经通过 `exposeSession` 登记会话并能处理结构化通知，可以使用 Kude 0.77.0 起提供的通用连接器。每个会话仍需单独选中并确认接入。旧版客户端请使用下方的自定义驱动方式。
@@ -150,6 +169,8 @@ Windows 桌面网关用 Rust 实现。建议新宿主使用 `transport: "registe
 
 - `driver.mjs` 最多 1 MiB。默认导出 `activate({plugin, apiVersion, defineDriver})`，返回 `defineDriver({discover, deliver, openSession, dispose})`。激活可以异步。无需改工作台注册表。
 如果宿主提供历史索引，可用 `exposeSessionCatalog({ pluginId, list })` 返回本机可搜索的历史记录。只传稳定的 `id`、明确的会话标题 `title`、目录 `cwd` 和毫秒时间 `updatedAt`，没有标题可以留空。不要用首条消息充当标题。等用户在宿主打开会话，再以相同的 `id` 调用 `exposeSession` 登记接收端。关闭扩展时关闭索引服务。索引本身没有收信权限。
+
+如需从 Kude 恢复一条历史会话，给 `exposeSessionCatalog` 提供可选的 `resume(id, signal)`，只为可恢复的条目返回 `canResume: true`。索引和恢复使用独立的本机连接。驱动在清单里声明 `resumeSession: true`，发现时将私有的 `resumeKey` 留在驱动结果里，确认后用原标识和原键请求恢复。每次恢复前重新检查会话仍属于当前用户和原配置。恢复不发送消息，等同一标识完成在线登记后仍需用户勾选接入。实现可参考 `plugins/agents/deepseek-harness/index.mjs` 和 `plugins/kude/deepseek-harness/transport.rs`。
 
 - `discover({ids, signal})` 返回最多 512 条记录。指定 ids 时它是只读集合。每条包含 id、available，可带 title、cwd、busy、detail 和毫秒时间 updatedAt。只有历史索引的记录设为 `history: true, available: false`，只供本机搜索。用户打开会话后，用相同 id 返回一条活跃记录并移除 history。即使同时声明 available，历史记录也不能接入或接收消息。标识区分大小写，允许 1 至 128 个英文字母、数字及 `_.:-`。标识必须稳定且唯一。驱动私有的连接对象留在进程内。
 - `deliver(entry, text, {signal, notice})` 只向匹配的在线会话投递。工作台在投递前再次发现会话，驱动也应检查连接是否仍属同一会话。结构化模式下将 notice 经认证的本机通道交给原会话扩展。扩展用 `sessionTools({pluginId, sessionId, notice, signal})` 创建工具，sessionId 来自原会话。不要把 notice、文件路径、凭据或操作票据提供给模型或同步给队友。

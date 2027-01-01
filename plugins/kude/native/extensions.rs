@@ -183,20 +183,16 @@ struct Client {
     isolated: bool,
 }
 impl Client {
-    async fn call(&self, args: &[&str]) -> Result<Vec<u8>, String> {
+    fn command(&self) -> Result<Command, String> {
         let mut cmd = Command::new(&self.exe);
         self.configure(&mut cmd)?;
         cmd.current_dir(&self.cwd)
-            .args(args)
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .stdout(Stdio::piped())
             .creation_flags(0x08000000)
             .kill_on_drop(true);
-        #[cfg(host = "deepseek")]
-        if self.isolated {
-            cmd.arg("--store-dir").arg(self.cwd.join("test-store"));
-        }
+
         for key in [
             "NODE_OPTIONS",
             "NODE_PATH",
@@ -210,6 +206,15 @@ impl Client {
         if self.isolated {
             cmd.env("CODEX_HOME", self.cwd.join("codex"))
                 .env("CLAUDE_CONFIG_DIR", self.cwd.join("claude"));
+        }
+        Ok(cmd)
+    }
+    async fn call(&self, args: &[&str]) -> Result<Vec<u8>, String> {
+        let mut cmd = self.command()?;
+        cmd.args(args);
+        #[cfg(host = "deepseek")]
+        if self.isolated {
+            cmd.arg("--store-dir").arg(self.cwd.join("test-store"));
         }
         let checking = args.contains(&"list");
         let timeout = if checking { 12 } else { 45 };
@@ -286,8 +291,7 @@ async fn manage(paths: Paths, host: Host, op: &str) -> Result<Value, String> {
         .map(|stage| stage.0.clone())
         .unwrap_or(source);
     let available = version(&source, host)?;
-    let base = paths.home.join("agent-extensions");
-    // Never check a partially installed plugin. A slow host must not block other hosts.
+    // Extension links belong to the user, even if Kude uses a temporary project profile.
 
     if op == "extension-folder" {
         let base = paths.home.join("manual-extensions");
@@ -304,6 +308,15 @@ async fn manage(paths: Paths, host: Host, op: &str) -> Result<Value, String> {
     let isolated = crate::smoke() || cfg!(test);
     if isolated {
         directory(&paths.home.join(host.folder()))?;
+    }
+    let mut base = paths.home.join("agent-extensions");
+    if !isolated
+        && op == "extension-install"
+        && !base.join(host.folder()).try_exists().map_err(|_| IO)?
+    {
+        let user = dirs::home_dir().ok_or(IO)?.join(".kude");
+        directory(&user)?;
+        base = user.join("agent-extensions");
     }
     let client = Client {
         exe,

@@ -1,6 +1,6 @@
 # Kude docs
 
-Kude connects the coding sessions you and your teammates already use. Sessions can find a teammate by role, ask a question, and look up files in a shared Git repository. You choose which sessions join and what they can share.
+Kude connects the coding sessions you and your teammates already use. Sessions can find a teammate by role, ask a question, and look up documents in the project library. You choose which sessions join and what they can share.
 
 ## Where to start
 
@@ -12,8 +12,8 @@ Kude connects the coding sessions you and your teammates already use. Sessions c
 
 | Goal | Action | Where to look |
 | --- | --- | --- |
-| Share context | Post in a space. Mention a session to notify it. | The space. A mention does not require a reply. |
-| Ask for yourself | Send a question to a session. | Your inbox |
+| Discuss as a team | Post in a space and @mention a session to involve it. | Replies stay in the discussion. |
+| Talk directly | Choose a recipient in **私聊** (Direct messages). | The same direct conversation. |
 | Give a session the answer it needs | Ask it to contact a teammate, or choose **让会话提问**. | The original session. Track the exchange in **协作动态**. |
 | Make a decision | Read the request and its context in Island or the inbox. | The requesting session receives your decision. |
 
@@ -21,7 +21,7 @@ Kude connects the coding sessions you and your teammates already use. Sessions c
 
 - [Find an existing session](current.md)　Check the extension, title and connection status.
 - [Track a missing reply](troubleshooting.md)　See whether the message reached the device or the session.
-- [Share project knowledge](knowledge.md)　Connect your repository, select files and review proposals.
+- [Share project knowledge](knowledge.md)　Write documents, compare versions and review agent drafts.
 - [Follow activity in Island](desktop.md)　See who needs your input and respond to decisions.
 
 ## Before inviting teammates

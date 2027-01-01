@@ -5,7 +5,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { openGateway } from '../gateway/index.mjs'
-import { compactHint } from '../src-tauri/island/status.js'
+import { activityTrail, compactHint } from '../src-tauri/island/status.js'
+
+test('只有明确关联的资料才跟随原问题，答复后保留，其他活动不串到同一组', () => {
+  const question = { kind: 'ask', key: 'q', at: 1 }
+  const reply = { kind: 'reply', key: 'r', questionKey: 'q', at: 5 }
+  const file = { kind: 'file', key: 'f', at: 3, trailFor: 'q' }
+  const other = { kind: 'file', key: 'o', at: 4 }
+  const priority = { kind: 'decision', key: 'd', needsMe: true, at: 2 }
+  const related = { ...file, linked: true }
+  assert.deepEqual(activityTrail([file, question, other]), [question, related, other])
+  assert.deepEqual(activityTrail([priority, other, reply, file]), [priority, reply, related, other])
+  assert.deepEqual(activityTrail([file, other]), [file, other])
+  assert.equal(file.linked, undefined)
+})
 
 test('收起状态只传递可验证的计数，过滤已答复、暂停、演示和人类身份', () => {
   const roster = [
@@ -24,9 +37,21 @@ test('收起状态只传递可验证的计数，过滤已答复、暂停、演�
   assert.equal(compactHint(roster, closed, [], false, 2), 'answered:2')
   assert.equal(compactHint(roster, [ask], [], false, 2), 'waiting:1')
   assert.equal(compactHint(roster, [ask], []), 'waiting:1')
+  assert.equal(compactHint(roster, [ask], [], false, 0, 0, 0, 0, { pulse: 'read' }), 'read:1')
+  assert.equal(compactHint(roster, [ask], [], false, 2, 0, 0, 0, { pulse: 'answered' }), 'answered:2')
   assert.equal(compactHint(roster, [ask], [ask]), 'queued:1')
   assert.equal(compactHint(roster, [ask], [ask], true), 'disconnected')
   assert.equal(compactHint([], [], []), 'empty')
+  assert.equal(compactHint([], [], [], false, 0, 3), 'offers:3')
+  assert.equal(compactHint([], [ask], [], false, 0, 0, 0, 0, { handoffs: 1, drafts: 2 }), 'handoff:1')
+  assert.equal(compactHint([], [ask], [], false, 0, 0, 0, 0, { drafts: 2 }), 'draft:2')
+  assert.equal(compactHint([], [ask], [], false, 0, 3, 1), 'lookup:1')
+  assert.equal(compactHint([], [], [], false, 0, 3, 1, 1), 'review:1')
+  assert.equal(
+    compactHint([{ local: true, automatic: { status: 'awaitingIdle', pending: 1 } }], [], []),
+    'hold:1',
+  )
+  assert.equal(compactHint([], [], [], false, 1, 3), 'answered:1')
   assert.equal(compactHint([{ online: false }], [], []), 'offline')
 })
 
@@ -75,6 +100,7 @@ test('品牌动效只跟随当前请求，减少动态效果时保留文字', as
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('项目名称').fill('动效测试')
   await dialog.getByLabel('你的名字').fill('林')
+  await dialog.getByText('接入本机会话', { exact: true }).click()
   await dialog.getByRole('button', { name: '创建项目' }).click()
   await dialog.locator('.loading').waitFor()
   assert.deepEqual(await spins(moving), ['brand-turn'])
@@ -102,9 +128,28 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
     return route.fulfill({ path: join('src-tauri/island', file) })
   })
   await page.addInitScript(() => {
-    const model = { width: 354, height: 226, radius: 20 }
+    const model = { width: 354, radius: 23 }
     window.__TAURI_INTERNALS__ = {
-      async invoke(cmd, { event, ticket, approved } = {}) {
+      async invoke(cmd, { event, ticket, approved, messageId, text } = {}) {
+        if (event?.kind === 'activity') window.lastVisit = event
+        if (cmd === 'island_reply') {
+          if (window.wasAnswered) throw Error('已由工作台处理')
+          if (ticket) {
+            window.lastSent = { messageId, text }
+            return { recorded: true }
+          }
+          return {
+            ticket: 'private',
+            project: '桌面编辑器',
+            space: '交互设计',
+            sender: '林溪的移动端',
+            body: '设计稿已更新，窄屏下也沿用相同的键盘快捷键吗？',
+          }
+        }
+        if (event?.kind === 'compose') {
+          window.composeCount = (window.composeCount || 0) + 1
+          return true
+        }
         if (cmd === 'island_review') {
           if (ticket) {
             window.submitted = approved
@@ -129,13 +174,17 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
           const compact = { width: document.querySelector('.compact').offsetWidth, height: 30, radius: 15 }
           return {
             target: event.expanded
-              ? document.querySelector('.reviewing')
-                ? { ...model, height: 318 }
-                : model
+              ? event.review
+                ? { ...model, height: 320 }
+                : {
+                    ...model,
+                    height: Math.min(320, 96 + 56 * Math.max(1, event.rows) + 16 * (event.answers || 0)),
+                  }
               : compact,
             animate: event.animate,
           }
         }
+        if (event.kind === 'offers') window.requestedOffers = event
         if (event.kind === 'presented') window.presented = true
       },
     }
@@ -174,6 +223,36 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
   await refresh()
   await reply('b')
   await active()
+  await idle()
+  // The question and its answer share one row. The first answer animates once,
+  // repeated refreshes of that same answer must not replay the entrance.
+  const resolved = async () => {
+    await refresh()
+    await page.waitForFunction(() => !!window.activity)
+    await page.evaluate(() => {
+      window.activity({
+        projectId: 'local',
+        items: [
+          {
+            key: 'answered-b',
+            questionKey: 'b',
+            at: Date.now(),
+            actorName: '接口',
+            peerName: '页面',
+            kind: 'reply',
+            reason: '已答复',
+          },
+        ],
+      })
+      window.activity = null
+    })
+    await page.locator('.flow button[data-event-key="answered-b"]').waitFor()
+  }
+  await resolved()
+  await active()
+  await idle()
+  await resolved()
+  assert.equal(await page.locator('.mark > g').evaluate((g) => g.getAnimations().length), 0)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await idle()
   await refresh()
@@ -186,18 +265,30 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
       await page.evaluate(() => {
         window.activity({
           projectId: 'local',
+          projectName: '桌面编辑器',
           items: [
             {
               key: 'result',
+              messageId: 'z',
               questionKey: 'c',
-              actorName: '小林的 Claude Code',
-              peerName: 'Codex',
+              actorName: '林溪的移动端',
+              peerName: '我的排版',
+              spaceName: '交互设计',
+              status: 'fetched',
               kind: 'reply',
-              questionPreview: '分享会几点开场？',
-              answerPreview: '下午四点半，在云杉厅。',
+              questionPreview: '窄屏也支持键盘快捷键吗？',
+              answerPreview: '支持，触屏另保留长按菜单。',
               at: Date.now(),
               reason: '答复已送达',
               askedAt: Date.now() - 60000,
+            },
+            {
+              key: 'read:1',
+              file: '键盘与焦点.md',
+              version: '3',
+              kind: 'file',
+              actorName: '我的排版',
+              at: Date.now() - 85000,
             },
           ],
         })
@@ -208,14 +299,134 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
     await show()
     const row = page.locator('.flow button').first()
     await row.locator('.question').waitFor()
-    assert.equal(await row.locator('.question').innerText(), '问 · 分享会几点开场？')
+    assert.equal(await row.locator('.question').innerText(), '问 · 窄屏也支持键盘快捷键吗？')
+    await page.waitForFunction(() => document.querySelector('.panel').offsetHeight === 224)
+    await page.getByRole('button', { name: '查看回复' }).waitFor()
     await page.locator('.panel').screenshot({ path: 'artifacts/preview-island.png', animations: 'disabled' })
     await row.hover()
     await row.locator('.answer').waitFor()
-    assert.match(await row.locator('.answer').innerText(), /云杉厅/)
+    assert.match(await row.locator('.answer').innerText(), /长按菜单/)
     await eye.click()
-    assert.doesNotMatch(await row.evaluate((el) => el.outerHTML), /分享会|云杉厅/)
+    assert.doesNotMatch(await row.evaluate((el) => el.outerHTML), /窄屏|长按菜单/)
     await reply('c')
+  })
+  await t.test('仅直接问本人时可在 Island 输入，收起保留，发送回到原问题', async () => {
+    const ask = async (quickReply = true) => {
+      await refresh()
+      await page.waitForFunction(() => !!window.activity)
+      await page.evaluate((quickReply) => {
+        window.activity({
+          projectId: 'local',
+          projectName: '桌面编辑器',
+          items: [
+            {
+              key: 'message:x',
+              quickReply,
+              messageId: 'x',
+              kind: 'ask',
+              needsMe: true,
+              actorName: '林溪的移动端',
+              peerName: '我',
+              at: Date.now(),
+              spaceName: '交互设计',
+            },
+            {
+              key: 'message:y',
+              messageId: 'y',
+              kind: 'ask',
+              waiting: true,
+              status: 'delivered',
+              actorName: '我的排版',
+              peerName: '林溪的移动端',
+              at: Date.now(),
+              spaceName: '交互设计',
+            },
+            {
+              key: 'read:1',
+              file: '键盘与焦点.md',
+              version: '3',
+              kind: 'file',
+              actorName: '我的排版',
+              at: Date.now(),
+              spaceName: '交互设计',
+            },
+          ],
+        })
+        window.activity = null
+      }, quickReply)
+      await page.locator('[data-event-key="message:x"][data-quick="' + quickReply + '"]').waitFor()
+    }
+    const row = page.locator('[data-event-key="message:x"]')
+    await ask(false)
+    assert.doesNotMatch(await row.getAttribute('title'), /在这里回复/)
+    await ask()
+    const replyCount = (count) =>
+      page.evaluate((count) => {
+        window.dispatchEvent(
+          new CustomEvent('island-count', { detail: { count, values: [0, 0, count, 0], activityRows: 3 } }),
+        )
+      }, count)
+    await replyCount(1)
+    assert.equal(await page.locator('section').isVisible(), false)
+    assert.equal(await page.locator('.quick:visible').count(), 1)
+    assert.equal(await page.locator('header h1').innerText(), '桌面编辑器')
+    await replyCount(2)
+    assert.equal(await page.locator('section').isVisible(), true)
+    await replyCount(0)
+    await row.hover()
+    await page.waitForFunction(() => document.querySelector('.panel').offsetHeight === 264)
+    assert.ok(await page.locator('.flow').evaluate((n) => n.scrollHeight <= n.clientHeight + 1))
+    await page.locator('.panel').screenshot({ path: 'artifacts/island-flow.png', animations: 'disabled' })
+    assert.equal(await page.evaluate(() => window.composeCount), undefined)
+    await row.click()
+    const box = page.locator('.replyBox textarea')
+    await box.waitFor()
+    const inside = await page.locator('.panel').evaluate((node) => {
+      const rect = (sel) => node.querySelector(sel).getBoundingClientRect()
+      const send = rect('.sendReply'),
+        input = rect('.replyBox'),
+        full = rect('.full')
+      return (
+        send.right < input.right &&
+        send.bottom < input.bottom &&
+        send.top > rect('textarea').bottom &&
+        full.right <= rect('.pin').left &&
+        full.bottom <= rect('header').bottom
+      )
+    })
+    assert.ok(inside)
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+    await box.click()
+    await page.waitForFunction(() => window.composeCount === 2)
+    await box.fill('沿用同一套快捷键，触屏另保留长按菜单。')
+    await page.locator('.panel').screenshot({ path: 'artifacts/island-reply.png', animations: 'disabled' })
+    await page.locator('.fold').click()
+    await page.locator('.compact[aria-expanded=false]').click()
+    await ask()
+    await row.locator('.quick').filter({ hasText: '继续回复' }).waitFor()
+    await row.click()
+    assert.match(await box.inputValue(), /快捷键/)
+    assert.equal(await page.locator('article [data-symbol]').getAttribute('data-symbol'), 'question')
+    await box.press('Escape')
+    assert.ok(await row.isVisible())
+    await row.click()
+    assert.match(await box.inputValue(), /快捷键/)
+    assert.equal(await page.evaluate(() => window.lastSent), undefined)
+    await box.press('Control+Enter')
+    await page.getByText('已回复', { exact: true }).waitFor()
+    await page.waitForFunction(() => document.querySelector('.panel').offsetHeight === 152)
+    assert.equal((await page.evaluate(() => window.lastSent)).messageId, 'x')
+    await page.locator('button.all').click()
+    await page.evaluate(() => {
+      window.wasAnswered = true
+    })
+    await page.locator('.pin').click()
+    await ask()
+    await row.click()
+    await page.getByText(/在 Kude 中查看完整问题/).waitFor()
+    await page.locator('.full').click()
+    assert.equal((await page.evaluate(() => window.lastVisit)).messageId, 'x')
+    await page.locator('.pin').click()
   })
   await t.test('决策展示归属，取消不提交，缺少回执时提示核对记录', async () => {
     await refresh()
@@ -252,6 +463,74 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
     assert.equal(await page.evaluate(() => window.submitted), false)
     await page.locator('header .all').click()
   })
+  await t.test('预览长问答时正文换行，隐藏后立即清除内容', async () => {
+    const display = async () => {
+      await page.waitForFunction(() => !!window.activity)
+      await page.evaluate(() => {
+        window.activity({
+          projectId: 'local',
+          items: [
+            {
+              key: 'long',
+              questionKey: 'paired',
+              kind: 'reply',
+              at: Date.now(),
+              actorName: '排版',
+              peerName: '编辑器',
+              questionPreview: '这份导出规则适用哪些图片？',
+              answerPreview:
+                '相册分享默认移除位置信息和拍摄时刻，原始文件不受影响。单独保存原图时会保留完整信息，导出前可以再确认。',
+            },
+          ],
+        })
+        window.activity = null
+      })
+    }
+    await refresh()
+    await display()
+    const row = page.locator('[data-event-key="long"]')
+    await row.waitFor()
+    await page.locator('.preview').click()
+    await display()
+    const answer = row.locator('.answer')
+    assert.ok(await answer.evaluate((el) => el.clientHeight > 35 && el.scrollWidth <= el.clientWidth + 1))
+    await page.locator('.preview').click()
+    assert.doesNotMatch(await row.evaluate((el) => el.outerHTML), /拍摄时刻|导出前/)
+    await reply('c')
+  })
+  await t.test('资料从首条退到历史区图形不变，翻看记录时新动态不抢位置', async () => {
+    const files = Array.from({ length: 9 }, (_, i) => ({
+      key: 'file:' + i,
+      kind: 'file',
+      file: '手册' + i + '.md',
+      actorName: '我的排版',
+      at: Date.now() - i * 1000,
+    }))
+    const show = async (items) => {
+      await refresh()
+      await page.waitForFunction(() => !!window.activity)
+      await page.evaluate((items) => {
+        window.activity({ projectId: 'local', projectName: '桌面编辑器', items })
+        window.activity = null
+      }, items)
+      await page.locator('.flow button').first().filter({ hasText: items[0].file }).waitFor()
+    }
+    const read = page.locator('[data-event-key="file:0"]')
+    await show(files)
+    const shape = () => read.locator('svg.eventGlyph:visible .shape').getAttribute('d')
+    const path = await shape()
+    assert.equal(await page.locator('.preview').isVisible(), false)
+    await page.locator('.flow').evaluate((el) => (el.scrollTop = 175))
+    const anchor = page.locator('[data-event-key="file:4"]')
+    const before = (await anchor.boundingBox()).y
+    await show([{ ...files[0], key: 'file:new', file: '分享规范.md', at: Date.now() }, ...files])
+    assert.equal(await page.locator('footer .latest').innerText(), '有新动态')
+    assert.equal(await shape(), path)
+    assert.equal(await read.locator('.symbol svg').count(), 1)
+    assert.ok(Math.abs((await anchor.boundingBox()).y - before) < 1)
+    await page.getByRole('button', { name: '回到顶部' }).click()
+    assert.equal(await page.locator('.flow').evaluate((el) => el.scrollTop), 0)
+  })
   await t.test('四类待办都超过 999 时，按实际剩余宽度切换布局', async () => {
     const sizes = await page.locator('.activity-mode section').evaluate((list) => {
       const panel = list.closest('.panel')
@@ -283,14 +562,19 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
           const strip = document.querySelector('.compact')
           const box = strip.getBoundingClientRect()
           const left = strip.querySelector('.brand').getBoundingClientRect().left - box.left
-          const right = box.right - strip.querySelector('.counter').getBoundingClientRect().right
-          return { width: box.width, center: box.left + box.width / 2, left, right }
+          const pill = strip.querySelector('.counter')
+          const right = box.right - pill.getBoundingClientRect().right
+          return { width: box.width, center: box.left + box.width / 2, left, right, height: pill.offsetHeight,
+            digits: pill.textContent, fits: pill.scrollWidth <= pill.clientWidth }
         },
         { count, compactWidth },
       )
     let previous = 0
     for (const n of [1, 10, 100, 1000]) {
-      const { width, center, left, right } = await measure(n)
+      const { width, center, left, right, height, digits, fits } = await measure(n)
+      assert.equal(height, 15)
+      assert.equal(digits, n > 999 ? '999+' : String(n))
+      assert.ok(fits)
       assert.ok(width > previous)
       assert.ok(Math.min(left, right) >= 14 && Math.abs(left - right) < 1)
       assert.equal(center, 177)
@@ -307,5 +591,62 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
         assert.equal(center + (cx ? width / 2 : -width / 2), cx)
       }
     }
+  })
+  await t.test('已有协作动态时，仍能从 Island 打开本机待整理成果', async () => {
+    await page.evaluate(() => {
+      const detail = {
+        hasProject: true,
+        count: 0,
+        values: [0, 0, 0, 0],
+        activityRows: 1,
+        compactLabel: '待整理 2',
+        compactAction: 'offers',
+        scope: 'local',
+        compactTone: 'online',
+      }
+      window.dispatchEvent(new CustomEvent('island-position', { detail: { cx: 177, cy: 0 } }))
+      window.dispatchEvent(new CustomEvent('island-count', { detail }))
+    })
+    await page.locator('.compact').click()
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new CustomEvent('island-count', {
+          detail: {
+            count: 0,
+            scope: 'local',
+            values: [0, 0, 0, 0],
+            compactAction: 'handoff',
+            compactLabel: '待交接 1',
+            compactTone: 'waiting',
+          },
+        }),
+      )
+    })
+    await reply('trailing')
+    await page.getByRole('button', { name: '查看交接' }).waitFor()
+    assert.equal(await page.locator('.flow button').first().getAttribute('data-action'), 'handoff')
+    await page.locator('[data-event-key="trailing"]').waitFor()
+    await page.evaluate(() =>
+      window.dispatchEvent(
+        new CustomEvent('island-count', {
+          detail: {
+            count: 0,
+            scope: 'local',
+            values: [0, 0, 0, 0],
+            compactAction: 'offers',
+            compactLabel: '待整理 2',
+            compactTone: 'online',
+          },
+        }),
+      ),
+    )
+    await page.getByRole('button', { name: '整理成果' }).waitFor()
+    await page.locator('.panel').screenshot({ path: 'artifacts/island-assets.png', animations: 'disabled' })
+    await page.getByRole('button', { name: '整理成果' }).click({ timeout: 3500 })
+    assert.deepEqual(await page.evaluate(() => window.requestedOffers), {
+      kind: 'offers',
+      scope: 'local',
+      action: 'offers',
+    })
   })
 })

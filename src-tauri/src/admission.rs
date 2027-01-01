@@ -14,7 +14,7 @@ pub fn check(p: &Value) -> Result<Value, &'static str> {
         return Err(INVALID);
     }
     if p["replaced"] == true {
-        return Err("此身份已在其他客户端连接，请在项目设置中切回");
+        return Err("其他客户端正在使用本机的连接凭据，请在项目设置中切回");
     }
     let current = &p["current"];
     let same = current["lease"] == lease;

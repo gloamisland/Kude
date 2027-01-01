@@ -159,13 +159,20 @@ export class Router extends operations({
       let reason = ''
       if (state === 'queued') {
         if (blocked) reason = '原消息已停止投递。请取消这条补充，仍需发送时请另开讨论。'
-        else if (p.connectionReplaced) reason = '此身份已在其他客户端连接，本机已暂停收发'
+        else if (p.connectionReplaced) reason = '其他客户端正在使用本机的连接凭据，本机已暂停收发'
         else if (link?.status === 'unauthorized') reason = '当前设备的团队访问已撤销'
         else if (!author?.local || author.paused) reason = '发件身份暂停或已退出空间'
         else if (!peer || peer.local || (binding.memberId && peer.memberId !== binding.memberId))
           reason = '收件身份已退出或访问已撤销'
         else if (!link || (link.status && link.status !== 'online')) reason = '本机未连接团队服务'
         else if (!peer.gatewayOnline) reason = '对方设备离线，上线后自动补投'
+        else if (link.allows?.(peer.memberId) === false)
+          reason =
+            link.protection?.(peer.memberId) === 'unverified'
+              ? '请在「项目设置 → 消息保护」核对设备指纹'
+              : link.protection?.(peer.memberId) === 'changed'
+                ? '对方设备密钥已变化，已暂停投递'
+                : '对方设备暂不支持消息加密，请联系对方升级 Kude'
         else if (parentState === 'queued') reason = '等待原消息送达，确认后自动发送补充'
         else if (m.parentId && first && first.id !== id)
           reason = '同一讨论中有较早的回复待发。前一条送达或停止投递后，这条会自动发送。'
@@ -187,6 +194,9 @@ export class Router extends operations({
         nextAttemptAt: ready && row.nextAttemptAt > 0 ? row.nextAttemptAt : null,
         updatedAt: row.updatedAt || m.createdAt,
         reason,
+        ...(state === 'queued' &&
+          peer?.gatewayOnline &&
+          link?.protection?.(peer.memberId) === 'unverified' && { verifyDevice: peer.memberId }),
         canRetry: ready,
         canCancel: state === 'queued' && !followUp,
         ...(followUp && { followUp }),
@@ -325,7 +335,8 @@ export class Router extends operations({
     const receiptOnly = []
     let hasRemote = false
     for (const a of this.roster()) {
-      if (a.sample || (!a.local && !a.gatewayOnline)) continue
+      if (a.sample || (!a.local && (!a.gatewayOnline || this.relay()?.allows?.(a.memberId) === false)))
+        continue
       if (!a.local) hasRemote = true
       // A paused session cannot send or read. Its gateway can still accept a
       // delivery and acknowledge durable storage, exactly as for local mail.
@@ -445,6 +456,7 @@ export class Router extends operations({
       if (!root || root.spaceId !== spaceId || root.parentId || (root.to === '*') !== (m.to === '*')) return
       if (root.to === '*') {
         const allowed = this.participants(root)
+        if (m.mentions !== undefined && (!validMentions(m.mentions) || !m.mentions.every(id => id !== from && allowed.has(id)))) return
         if (!allowed.has(from) || !allowed.has(to) || (to !== root.from && !db.delivery(p.id, root.id, to)))
           return
       } else {
@@ -476,7 +488,7 @@ export class Router extends operations({
     )
       return
     if (
-      m.mentions !== undefined &&
+      m.mentions !== undefined && !(m.kind === 'reply' && m.to === '*') &&
       (m.kind !== 'post' ||
         !audience ||
         !validMentions(m.mentions) ||

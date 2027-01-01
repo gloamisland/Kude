@@ -1,6 +1,6 @@
 [package]
 name = "kude-codex"
-version = "1.1.1"
+version = "1.1.6"
 edition = "2021"
 rust-version = "1.90"
 license = "MIT"
@@ -12,6 +12,7 @@ name = "kude-codex"
 path = "driver.rs"
 
 [dependencies]
+toml = { version = "1.1", default-features = false, features = ["parse", "std", "serde"] }
 regex = "1"
 getrandom.workspace = true
 hmac.workspace = true

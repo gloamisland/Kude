@@ -58,7 +58,7 @@
 .firstRoster {
   min-width: 0;
 }
-.firstRoster button {
+.firstRoster button:not(.btn) {
   width: 100%;
   min-width: 0;
   padding: 8px 9px;
@@ -75,7 +75,7 @@
 .firstRoster button[aria-pressed='true'] > svg {
   color: var(--action);
 }
-.firstRoster button:hover {
+.firstRoster button:not(.btn):hover {
   background: var(--hover);
 }
 .firstRoster button > small:not(.grow) {
@@ -445,5 +445,93 @@
   }
   .firstRun .sessionChoices small {
     display: none;
+  }
+}
+
+.firstRun .firstRoster {
+  border: 1px solid var(--line);
+  background: var(--subtle);
+  border-radius: 12px;
+  padding: 0 14px;
+  margin-block: 12px 16px;
+}
+.firstRun .sessionEntry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+.firstRun .sessionEntry > .btn {
+  flex: none;
+}
+.firstRun .sessionEntry + .sessionEntry {
+  border-top: 1px solid var(--line);
+}
+.firstRoster .sessionIdentity {
+  flex: 1;
+  min-width: 0;
+  padding: 6px;
+  gap: 9px;
+  border-radius: 8px;
+}
+.firstRoster .sessionName {
+  display: grid;
+  flex: 1;
+  text-align: left;
+  gap: 2px;
+  min-width: 0;
+}
+.firstRoster .sessionName > small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.firstRoster .sessionEntry .askHere {
+  width: auto;
+  flex: none;
+  font-size: 12px;
+  padding: 6px 11px;
+  gap: 6px;
+  min-height: 32px;
+  background: var(--surface);
+}
+.firstRoster .sessionEntry .askHere:hover {
+  background: var(--hover);
+}
+.firstRun .sessionExtras {
+  gap: 4px 16px;
+  margin-top: 12px;
+}
+.firstRun .sessionExtras .link,
+.firstRun .sessionExtras summary {
+  color: var(--secondary);
+  min-height: 32px;
+}
+.firstRun .sessionExtras .link:hover,
+.firstRun .sessionExtras summary:hover {
+  color: var(--ink);
+}
+@container (max-width:500px) {
+  .firstRun .firstRoster {
+    padding-inline: 9px;
+  }
+  .firstRun .sessionEntry {
+    gap: 6px;
+  }
+  .firstRoster .sessionEntry .sessionIdentity {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) 14px;
+    gap: 3px 8px;
+    align-items: center;
+  }
+  .sessionIdentity .sessionName small {
+    display: none;
+  }
+  .sessionIdentity > small {
+    grid-column: 2;
+    text-align: left;
+  }
+  .sessionIdentity > svg:last-child {
+    grid-column: 3;
+    grid-row: 1/3;
   }
 }

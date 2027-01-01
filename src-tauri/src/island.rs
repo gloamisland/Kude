@@ -29,7 +29,7 @@ use windows::Win32::{
 
 const LABEL: &str = "island";
 const STRIP_HEIGHT: u32 = 30;
-const WIDE: u32 = 354;
+const WIDE: u32 = 400;
 
 #[derive(Clone, Copy, Deserialize, Serialize, Debug, PartialEq, Eq)]
 pub struct Frame {
@@ -270,6 +270,7 @@ impl State {
 
     fn summary(&self) -> Value {
         json!({"hasProject":!self.project.is_empty(),"count":self.count, "values":self.values, "activityRows":self.activity_rows,
+            "scope":self.project, "compactAction":self.indicator.action,
             "compactWidth": self.indicator.frame().width, "compactLabel":self.indicator.title(), "compactTone":self.indicator.tone})
     }
 
@@ -425,16 +426,21 @@ pub fn refresh_activity(app: &AppHandle, revision: u64, activity_rows: u8) {
 }
 
 #[tauri::command]
-pub async fn island_activity(window: WebviewWindow, preview: Option<bool>) -> Result<Value, String> {
+pub async fn island_activity(
+    window: WebviewWindow,
+    preview: Option<bool>,
+) -> Result<Value, String> {
     let app = window.app_handle();
-    let project = active_project(&window, false).ok_or("请展开顶部提醒")?;
+    let project = active_project(&window, false).ok_or("请展开悬浮窗")?;
     let gateway = app.state::<crate::Desktop>().gateway.clone();
-    let query = json!({"projectId":project,"previewText":preview.unwrap_or(false)});
+    let draft_hint = with(window.app_handle(), |s| s.indicator.action == "draft");
+    let query =
+        json!({"projectId":project,"previewText":preview.unwrap_or(false),"draftHint":draft_hint});
     let data = tauri::async_runtime::spawn_blocking(move || gateway.call("islandActivity", query))
         .await
         .map_err(|_| "无法读取协作动态")??;
     if active_project(&window, false).as_deref() != Some(&project) {
-        return Err("顶部提醒已收起或项目已切换".into());
+        return Err("悬浮窗已收起或项目已切换".into());
     }
     Ok(data)
 }
@@ -447,6 +453,39 @@ fn active_project(window: &WebviewWindow, review: bool) -> Option<String> {
             && !s.project.is_empty())
         .then(|| s.project.clone())
     })
+}
+
+#[tauri::command]
+pub async fn island_reply(
+    window: WebviewWindow,
+    scope: String,
+    message_id: String,
+    ticket: Option<String>,
+    text: Option<String>,
+) -> Result<Value, String> {
+    if active_project(&window, false).as_deref() != Some(&scope)
+        || !valid_id(&message_id)
+        || ticket.is_some() != text.is_some()
+        || ticket.as_ref().is_some_and(|v| v.len() != 36)
+        || text
+            .as_ref()
+            .is_some_and(|v| v.encode_utf16().count() > 600)
+    {
+        return Err("请重新查看问题".into());
+    }
+    let gateway = window
+        .app_handle()
+        .state::<crate::Desktop>()
+        .gateway
+        .clone();
+    let query = json!({"projectId":scope,"messageId":message_id,"ticket":ticket,"text":text});
+    let data = tauri::async_runtime::spawn_blocking(move || gateway.call("islandReply", query))
+        .await
+        .map_err(|_| "无法核对原问题")??;
+    if active_project(&window, false).as_deref() != Some(&scope) {
+        return Err("项目已切换".into());
+    }
+    Ok(data)
 }
 
 #[tauri::command]
@@ -532,8 +571,8 @@ pub fn reset_position(app: &AppHandle) -> bool {
 pub fn reveal(app: &AppHandle) {
     request_panel(app, false);
 }
-// Only a keyboard invocation from the main window may activate this surface.
-// Hover and pointer clicks always keep focus in the user's current program.
+// Only an explicit text reply or keyboard invocation takes focus.
+// Hover and ordinary pointer clicks keep focus in the current program.
 pub fn focus(app: &AppHandle) {
     with(app, |s| s.keyboard = s.active);
     reveal(app)
@@ -605,7 +644,7 @@ fn prepare(app: &AppHandle, hover: bool, warm: bool) {
                         std::mem::take(&mut s.preview)
                     });
                     if requested && enabled(&handle) {
-                        crate::native::error(&format!("顶部提醒展开失败，请重试。{error}"))
+                        crate::native::error(&format!("悬浮窗展开失败，请重试。{error}"))
                     }
                 }
             });
@@ -614,7 +653,11 @@ fn prepare(app: &AppHandle, hover: bool, warm: bool) {
         _ => (),
     }
     if let Some(win) = app.get_webview_window(LABEL) {
-        emit(&win, "reveal", json!({"keyboard":with(app,|s|s.keyboard)}));
+        emit(
+            &win,
+            "reveal",
+            json!({"keyboard":with(app,|s|s.keyboard),"hover":hover}),
+        );
     }
 }
 
@@ -749,7 +792,7 @@ pub fn set_enabled(app: &AppHandle, enabled: bool) -> Result<(), String> {
         let _ = tx.send(set_on_ui(&handle, enabled));
     })
     .map_err(|e| e.to_string())?;
-    rx.recv().map_err(|_| "顶部提醒暂时不可用".to_string())?
+    rx.recv().map_err(|_| "悬浮窗暂时不可用".to_string())?
 }
 
 fn set_on_ui(app: &AppHandle, enabled: bool) -> Result<(), String> {
@@ -844,6 +887,7 @@ pub enum IslandEvent {
     Ready,
     Presented,
     Focus,
+    Compose,
     Release {
         restore: bool,
     },
@@ -853,6 +897,7 @@ pub enum IslandEvent {
         finish: bool,
     },
     Layout {
+        height: Option<u32>,
         #[serde(default)]
         review: bool,
         #[serde(default)]
@@ -870,6 +915,12 @@ pub enum IslandEvent {
         done: bool,
     },
     Connect,
+    #[serde(rename_all = "camelCase")]
+    Offers {
+        scope: String,
+        action: String,
+        draft_id: Option<String>,
+    },
     Open {
         category: Option<usize>,
         decision: Option<String>,
@@ -948,6 +999,19 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
         return Value::Null;
     }
     match event {
+        IslandEvent::Compose => {
+            if !with(app, |s| s.expanded() && !s.project.is_empty()) {
+                return Value::Bool(false);
+            }
+            with(app, |s| s.keyboard = true);
+            if !crate::smoke()
+                && (window.set_focusable(true).is_err() || window.set_focus().is_err())
+            {
+                release_focus(&window, false);
+                return Value::Bool(false);
+            }
+            return Value::Bool(true);
+        }
         IslandEvent::Focus => {
             if !with(app, |s| s.keyboard && s.ready && s.visible) {
                 return Value::Bool(false);
@@ -967,7 +1031,10 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
         // During preloading the WebView must not take the pointer from the
         // native button. Recheck the hover after the renderer is ready.
         IslandEvent::Presented => {
-            return with(app, |s| json!({"preview":s.preview,"keyboard":s.keyboard}));
+            return with(
+                app,
+                |s| json!({"preview":s.preview,"keyboard":s.keyboard,"hover":s.hover_only}),
+            );
         }
         IslandEvent::Ready => {
             return with(app, |s| {
@@ -979,14 +1046,11 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
                 summary
             })
         }
-        IslandEvent::Slide {
-            dx,
-            dy,
-            finish,
-        } => {
+        IslandEvent::Slide { dx, dy, finish } => {
             return Value::Bool(slide(app, dx, dy, finish, false));
         }
         IslandEvent::Layout {
+            height,
             review,
             rows,
             answers,
@@ -1015,6 +1079,13 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
                     target.height = (target.height + 16 * u32::from(answers.min(rows)))
                         .min(320)
                         .min(area.height);
+                }
+                // The UI measures the content (including wrapped CJK). The transparent
+                // native surface stays the same size from peek through inline editing.
+                if expanded {
+                    if let Some(height) = height {
+                        target.height = height.clamp(88, 320).min(area.height);
+                    }
                 }
                 let start = if animate {
                     client_start
@@ -1117,7 +1188,7 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
                 crate::window::dispatch(
                     app,
                     "activity",
-                    json!({"projectId":project_id, "actorId":actor_id, "messageId":message_id, "key":key}),
+                    json!({"projectId":project_id, "origin":key.is_some(),"actorId":actor_id, "messageId":message_id, "key":key}),
                 );
             }
         }
@@ -1125,6 +1196,26 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
             if let Some(project) = active_project(&window, false) {
                 crate::window::show(app);
                 crate::window::dispatch(app, "connect-session", json!(project));
+            }
+        }
+        IslandEvent::Offers {
+            scope,
+            action,
+            draft_id,
+        } => {
+            if active_project(&window, false).as_deref() == Some(&scope)
+                && !action.is_empty()
+                && draft_id
+                    .as_deref()
+                    .is_none_or(|id| action == "draft" && valid_id(id))
+                && with(app, |s| s.indicator.action == action)
+            {
+                crate::window::show(app);
+                crate::window::dispatch(
+                    app,
+                    "offers",
+                    json!({"projectId":scope, "action":action, "draftId":draft_id}),
+                );
             }
         }
         IslandEvent::Open { category, decision } => {

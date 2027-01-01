@@ -23,7 +23,7 @@ test('release identity binds project, version and signing key', () => {
   assert.equal(config.feed, preview ? 'https://api.github.com/repos/example/demo/releases' : 'https://github.com/example/demo/releases/latest/download/latest.json')
   assert.equal(
     config.url,
-    'https://github.com/example/demo/releases/download/' + tag + '/Kude-' + version + '-win-x64.zip',
+    'https://github.com/example/demo/releases/download/' + tag + '/Kude-' + version + '-win-x64-setup.exe',
   )
   assert.throws(() => channel('example/demo?test', key))
   assert.throws(() => channel('example/demo', 'bad key'))
@@ -48,7 +48,7 @@ test('manual runs cannot sign with release secrets or publish', () => {
   assert.ok(publish.if.includes("github.event_name == 'push' && needs.build.result == 'success'"))
   assert.ok(publish.if.includes("needs.sign.result == 'success' &&"))
   assert.ok(!publish.if.includes("skipped"))
-  assert.equal(assets.filter((file) => /\.(sig|json)$/.test(file)).length, 4)
+  assert.equal(assets.filter((file) => /\.(sig|json)$/.test(file)).length, 2)
   assert.ok(build.steps.some(step => step.run?.includes('npm run package:online')))
   assert.ok(sign.steps.some(step => step.run === 'npm run verify:channel'))
   assert.equal(sign.environment, 'release-signing')
@@ -68,7 +68,7 @@ test('publish rechecks the tag and never promotes a partial or changed draft', (
   )
   assert.deepEqual(
     assets.filter((name) => name.endsWith('.zip')).sort(),
-    ['relay', 'site', 'source', 'win-x64', 'win-x64-lite'].map((kind) => 'Kude-' + version + '-' + kind + '.zip').sort(),
+    ['relay', 'site', 'source', 'win-x64'].map((kind) => 'Kude-' + version + '-' + kind + '.zip').sort(),
   )
   const sums = []
   for (const file of assets.filter((x) => /\.(zip|exe)$/.test(x))) {

@@ -1,3 +1,4 @@
+import { localOffers } from '../sdk/host.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
@@ -7,8 +8,32 @@ import { openGateway } from '../gateway/index.mjs'
 import driver from '../sdk/template/driver.mjs'
 import { defineDriver } from '../sdk/index.mjs'
 import { pluginById } from '../gateway/plugins.mjs'
-import { connect, start, listSessions } from '../plugins/agents/deepseek-harness/index.mjs'
+import { connect, start, listSessions, registerShortcuts } from '../plugins/agents/deepseek-harness/index.mjs'
 
+test('Harness exposes native skills before pairing and a model-free help command', async () => {
+  const entries = new Map()
+  const registry = {
+    register(item) {
+      assert.ok(!entries.has(item.name))
+      entries.set(item.name, item)
+      return () => entries.delete(item.name)
+    },
+  }
+  const dispose = registerShortcuts({
+    get: (key) => (['skills', 'commands'].includes(key) ? registry : undefined),
+  })
+  assert.deepEqual([...entries.keys()], ['kude-find', 'kude-dig', 'kude-update', 'kude-handoff', 'kude'])
+  const guide = entries.get('kude').handler({})
+  assert.equal(guide.kind, 'success')
+  for (const item of [...entries.values()].slice(0, 4)) {
+    assert.ok(guide.text.includes('/' + item.name))
+    assert.ok(item.invocation.userInvocable && item.invocation.modelInvocable)
+    assert.match(item.content, /本人在 Kude 最终确认/)
+  }
+  await dispose()
+  assert.equal(entries.size, 0)
+  await registerShortcuts({ get: () => undefined })()
+})
 test('Harness 只登记活动主会话，勾选后按会话隔离通知、项目工具与回复', async (t) => {
   const { root, cleanup } = isolatedProfile()
   const registry = join(root, 'registry')
@@ -50,7 +75,39 @@ test('Harness 只登记活动主会话，勾选后按会话隔离通知、项目
   const rows = (await scan()).sessions
   assert.equal(rows.length, 1)
   assert.equal(rows[0].pluginId, 'deepseek')
-  assert.equal(tools.size, 0)
+  assert.deepEqual([...tools.keys()], ['kude_offer_material', 'kude_request_material', 'kude_ask_team_once'])
+  const offer = tools.get('kude_offer_material')
+  const args = { title: '技术调研', content: '本地保留' }
+  await assert.rejects(offer.execute(args, { agent: {} }))
+  assert.equal(JSON.parse(await offer.execute(args, { agent })).shared, false)
+  assert.equal((await localOffers({ op: 'list' }, registry)).items.length, 1)
+  const borrow = tools.get('kude_request_material')
+  const askOnce = tools.get('kude_ask_team_once')
+  await assert.rejects(askOnce.execute({ query: '同事', question: '请确认' }, { agent: {} }))
+  await assert.rejects(askOnce.execute({ query: '同事' }, { agent }))
+  await assert.rejects(borrow.execute({ query: '同事', question: '错误参数' }, { agent }))
+  await assert.rejects(borrow.execute({ query: '日程' }, { agent: {} }))
+  const reading = borrow.execute({ query: '日程' }, { agent })
+  let lookup
+  for (let i = 0; i < 50 && !lookup; i++) {
+    await wait(30)
+    lookup = (await localOffers({ op: 'list' }, registry)).items.find((r) => r.kind === 'lookup')
+  }
+  assert.ok(lookup)
+  await localOffers(
+    { op: 'grant', id: lookup.id, snapshot: { project: '团队', path: '开会', version: 3, content: '16:30' } },
+    registry,
+  )
+  assert.equal(JSON.parse(await reading).document.content, '16:30')
+  const proposed = askOnce.execute({ query: '同事', question: '可以开始了吗？' }, { agent })
+  let question
+  for (let i = 0; i < 50 && !question; i++) {
+    await wait(30)
+    question = (await localOffers({ op: 'lookups' }, registry)).items.find((r) => r.question)
+  }
+  assert.equal(question.question, '可以开始了吗？')
+  await localOffers({ op: 'dismiss', id: question.id }, registry)
+  await assert.rejects(proposed)
   assert.equal(inbox.length, 0)
   const {
     ids: [id],

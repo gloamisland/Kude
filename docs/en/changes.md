@@ -2,6 +2,15 @@
 
 [Install or update](upgrade.md) · [Desktop and Island](desktop.md)
 
+## 0.80.0
+
+Windows now uses a single installer. **If you are upgrading from 0.79.0 or earlier, quit Kude from the tray and run the new setup once in your existing installation folder.** Back up your data first. Do not delete the old folder.
+
+- Share documents in the project library, review suggested edits and control which Agent plugins can look up project material.
+- Mention a session in a discussion, switch to a private conversation or hand work over to another session.
+- Follow activity in the desktop overlay. Search project content separately from commands.
+- Updates replace program files in place. Uninstall keeps your data unless you explicitly confirm removal of a recognized data folder.
+
 ## 0.79.0
 
 The Windows desktop gateway now runs in Rust. Both the standard and Lite installers work without Node.js. To upgrade an older installation, run the new installer in the original directory to keep your projects and sessions.

@@ -306,6 +306,7 @@ code {
 }
 .empty span {
   color: var(--muted);
+  text-wrap: balance;
   max-width: min(360px, 100%);
   font-size: 13px;
   line-height: 1.7;
@@ -1009,6 +1010,19 @@ details > p {
 }
 .toast > .iconBtn {
   color: white;
+}
+.toastAction {
+  flex-shrink: 0;
+  color: white;
+  border: 1px solid #ffffff33;
+  border-radius: 6px;
+  padding: 3px 8px;
+  background: #ffffff0d;
+  font-size: 12px;
+  font-weight: 600;
+}
+.toastAction:hover {
+  background: #ffffff22;
 }
 .toast > .iconBtn:hover {
   background: #ffffff22;

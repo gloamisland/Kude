@@ -30,9 +30,15 @@ pub fn confirm_exit(state: &str) -> bool {
         "busy" => "有操作尚未完成，退出可能会中断操作。",
         _ => "暂时无法确认是否有未保存的内容。",
     };
-    let prompt = format!("{warning}\n\n退出后，这台电脑上的会话将停止收发协作消息。仍要退出 Kude 吗？");
+    let prompt =
+        format!("{warning}\n\n退出后，这台电脑上的会话将停止收发协作消息。仍要退出 Kude 吗？");
     unsafe {
-        MessageBoxW(None, &HSTRING::from(prompt), w!("退出 Kude"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES
+        MessageBoxW(
+            None,
+            &HSTRING::from(prompt),
+            w!("退出 Kude"),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+        ) == IDYES
     }
 }
 pub fn retry_legacy() -> bool {

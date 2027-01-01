@@ -10,12 +10,12 @@ import { certificates } from './test-certificates.mjs'
 import { folder, validate, editions } from './release-channel.mjs'
 
 validate()
-for (const { file: zip, feed } of editions) {
+for (const { file: installer, feed } of editions) {
   const manifest = JSON.parse(readFileSync(join(folder, feed), 'utf8'))
   const scratch = mkdtempSync(join(tmpdir(), 'kude-test-feed-'))
   let server
   try {
-    const file = join(folder, zip)
+    const file = join(folder, installer)
     const requests = []
     server = createServer(certificates(scratch), (req, res) => {
       requests.push(req.url)
@@ -23,15 +23,15 @@ for (const { file: zip, feed } of editions) {
         res.writeHead(200, { 'Content-Type': 'application/json' })
         return res.end(JSON.stringify(manifest))
       }
-      if (req.url !== '/' + zip) return res.writeHead(404).end()
-      res.writeHead(200, { 'Content-Length': statSync(file).size, 'Content-Type': 'application/zip' })
+      if (req.url !== '/' + installer) return res.writeHead(404).end()
+      res.writeHead(200, { 'Content-Length': statSync(file).size, 'Content-Type': 'application/octet-stream' })
       createReadStream(file).pipe(res)
     })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const base = 'https://127.0.0.1:' + server.address().port
-    // Replace only the download origin in memory. Keep the release ZIP and its signature intact.
-    manifest.platforms['windows-x86_64'].url = base + '/' + zip
+    // Replace only the download origin in memory. Keep the release installer and its signature intact.
+    manifest.platforms['windows-x86_64'].url = base + '/' + installer
     const args = [
       '+1.90.0-x86_64-pc-windows-msvc',
       'test',
@@ -53,9 +53,9 @@ for (const { file: zip, feed } of editions) {
       env: { ...process.env, KUDE_TEST_FEED: base + '/' + feed, KUDE_TEST_CA: join(scratch, 'ca.pem') },
     })
     assert.match(result.stdout, /1 passed; 0 failed/)
-    assert.deepEqual(requests, ['/' + feed, '/' + zip])
+    assert.deepEqual(requests, ['/' + feed, '/' + installer])
     console.log(
-      'Tauri HTTPS OK · manifest, download, double verification, extracted installer, rejected modified version and package',
+      'Tauri HTTPS OK · manifest, download, double verification, NSIS executable, rejected modified version and package',
     )
   } finally {
     server?.close()

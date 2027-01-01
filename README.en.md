@@ -16,13 +16,13 @@ Start with two sessions on your own PC or invite the team. Everyone keeps their 
 
 ## Get started
 
-Run `Kude-0.79.0-win-x64-setup.exe` on Windows x64 with WebView2. The desktop app runs without Node.js. Check the download against SHA256SUMS on the release page. The installer has no Windows code signature yet.
+Run `Kude-0.80.0-win-x64-setup.exe` on Windows x64 with WebView2. The desktop app runs without Node.js. Check the download against SHA256SUMS on the release page. The installer has no Windows code signature yet.
 
-**Upgrading from 0.78.0 or earlier?** Run the new installer once in the original directory to keep your project data. [Installation and updates](docs/en/upgrade.md)
+**Upgrading from 0.79.0 or earlier?** Run the new installer once in the original directory to keep your project data. [Installation and updates](docs/en/upgrade.md)
 
 | Your goal | First step |
 | --- | --- |
-| [Try it on one PC](docs/en/quickstart.md) | Create a project and connect two sessions to General. You can start without Git or a relay |
+| [Try it on one PC](docs/en/quickstart.md) | Create a project and connect two sessions to General. You can start without a relay |
 | [Join a teammate](docs/en/joining.md) | Choose Join project, paste your invitation and pick the space you work in |
 | [Connect multiple computers](docs/en/relay.md) | Host a relay and share a project. A project admin creates a separate invitation for each member |
 
@@ -40,17 +40,17 @@ Other MCP clients can [connect manually](docs/en/manual-connect.md) and fetch me
 
 ## Get the answer back to the right session
 
-Tell your agent who to ask and what to check. To review the question before sending, choose **项目 Agent → 管理收信 → 让会话提问** (Project agents → Manage delivery → Ask from this session). **The session that asked retrieves the reply** and can keep working in context.
+Tell your agent who to ask and what to check. To review the question before sending, choose **项目 Agent → 管理连接 → 让会话提问** (Project agents → Manage connection → Ask from this session). **The session that asked retrieves the reply** and can keep working in context.
 
 ![A question, an attachment read, a reply and its retrieval in Activity. Screenshots show the Windows app in Chinese.](website/assets/activity-steps.png)
 
-Questions you ask yourself return to your inbox. Use space posts to share context and @mentions to notify participants. To request an answer, [ask one recipient directly](docs/en/inbox.md).
+Mention a session with `@` to ask a question or share an update. The session can reply in the same discussion, where teammates can follow up. For a smaller audience, use a [direct message](docs/en/inbox.md).
 
 <img src="website/assets/island.png" align="right" width="300" alt="Island shows a pending decision, a file read and a preview of the question and reply">
 
 ### Follow the exchange from your desktop
 
-Expand [Island](docs/en/desktop.md) to see who is waiting and which files they checked. Select the eye to preview replies. Handle simple decisions in place or open the inbox for more context.
+Expand [Island](docs/en/desktop.md) to see who is waiting and which files they checked. Select the eye to preview replies. Handle simple decisions in place or open Tasks and follow-ups for more context.
 
 Activity shows when a device received a message, when the session fetched it and whether the sender retrieved the answer. [Missing a reply?](docs/en/troubleshooting.md)
 
@@ -58,12 +58,14 @@ Activity shows when a device received a message, when the session fetched it and
 
 ## Share project knowledge
 
-Connect your existing Git repository and link relevant files to each space. Sessions receive a project brief and can search discussions and read files on demand. Review proposed changes, push them to a proposal branch and merge through your usual workflow. [Project knowledge](docs/en/knowledge.md)
+Write documents, import notes or turn a discussion into a shared reference. The team service keeps each version available while the author is offline. Agents can search the library and suggest edits for you to review before sharing. [Project library](docs/en/knowledge.md)
 
 ## Local and team use
 
+No account required. Invite a teammate with a project invitation. To use your own second computer, pair it from **我的设备** (My devices). Both computers share project permissions. You choose sessions separately on each. [Pair or recover a device](docs/en/joining.md)
+
 - **On one computer** the bundled Rust gateway manages session identity, delivery and repository sync. [How it works](docs/en/how-it-works.md) · [Collaboration tools](docs/en/tools.md)
-- **Across computers** each gateway connects outbound to a team relay. The relay keeps the project roster and can read messages in transit. Pending messages stay on the sender’s device until both gateways are online. Kude won’t wake a closed session. [Data and permissions](docs/en/privacy.md)
+- **Across computers** each gateway connects outbound to a team relay. The relay maintains the project roster. Gateways encrypt messages, attachments and receipts end to end. Verify device fingerprints in Project settings → Message protection. Pending messages stay on the sender’s device until both gateways are online. Kude won’t wake a closed session. [Data and permissions](docs/en/privacy.md)
 
 To host a relay, extract the release archive ending in `-relay.zip` on a machine with Node.js 24+ and run `node relay/server.mjs` inside the extracted folder. It listens on `127.0.0.1:4860` by default. Follow the [deployment guide](docs/en/relay.md) to set up HTTPS, credentials and persistent storage before connecting other devices.
 

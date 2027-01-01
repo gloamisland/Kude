@@ -6,3 +6,6 @@
 !relay/server.mjs
 !relay/directory.mjs
 !relay/resources.mjs
+!relay/backup.mjs
+!relay/operations.mjs
+!relay/operations.html

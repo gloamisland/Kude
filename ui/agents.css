@@ -130,8 +130,7 @@
 .agentsScroll {
   --actions: 28px;
   --presence: minmax(59px, 0.45fr);
-  --cols: minmax(134px, 1.03fr) minmax(84px, 0.62fr) minmax(60px, 0.52fr) minmax(110px, 1.2fr)
-    minmax(120px, 1.35fr) var(--presence) var(--actions);
+  --cols: minmax(184px, 1.55fr) minmax(110px, 1.2fr) minmax(120px, 1.35fr) var(--presence) var(--actions);
 }
 .agentsScroll[data-local='true'] {
   --actions: 96px;
@@ -149,16 +148,15 @@
   align-items: center;
   gap: 12px;
   padding-inline: var(--pad);
-  border-bottom: 1px solid var(--line);
 }
 .agentTableHead {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--subtle);
+  background: var(--surface);
   color: var(--muted);
   font-size: 12px;
-  min-height: 31px;
+  min-height: 37px;
 }
 .agentGroupToggle {
   justify-self: start;
@@ -174,13 +172,13 @@
 }
 .agentRow {
   cursor: pointer;
-  min-height: 42px;
+  min-height: 46px;
   color: var(--secondary);
   font-size: 13px;
 }
 .agentRow:hover,
 .agentRow:focus-within {
-  background: var(--subtle);
+  background: var(--hover);
 }
 .agentRow .profileBtn {
   height: 100%;
@@ -636,6 +634,19 @@
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 10px;
 }
+.noticeRoom {
+  min-width: 0;
+  display: grid;
+  color: var(--secondary);
+  font-size: 12px;
+  gap: 5px;
+}
+.noticeRoom bdi {
+  align-self: center;
+  font-size: 13px;
+  color: var(--ink);
+  padding-block: 6px;
+}
 .noticeSettings {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   font-variant-numeric: tabular-nums;
@@ -902,7 +913,7 @@ button.prefLine:hover,
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 5px;
-  padding: 11px 8px 11px 24%;
+  padding: 14px 12px;
   border-bottom: 1px solid var(--line);
   font-size: 13px;
 }
@@ -965,13 +976,6 @@ button.prefLine:hover,
   .agentRow {
     gap: 9px;
   }
-  .agentHost,
-  .agentOwner {
-    display: none;
-  }
-  .agentRow .agentByline {
-    display: block;
-  }
   .agentRow {
     min-height: 51px;
   }
@@ -994,6 +998,9 @@ button.prefLine:hover,
   }
   .agentsScroll {
     --cols: minmax(156px, 1.2fr) minmax(98px, 1fr) 68px var(--actions);
+  }
+  .agentRow .agentByline {
+    display: block;
   }
   .agentDuty {
     display: none;
@@ -1223,4 +1230,295 @@ button.prefLine:hover,
 }
 .teamOption > :not(:first-child) {
   margin-top: 8px;
+}
+
+.inviteItem,
+.inviteConfirm,
+.projectIdentity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.inviteItem {
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.inviteFacts {
+  min-width: 0;
+  flex: 1 1 168px;
+  overflow-wrap: anywhere;
+}
+.inviteFacts small {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.inviteConfirm {
+  width: 100%;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--subtle);
+  justify-content: space-between;
+}
+.inviteConfirm p {
+  margin: 0;
+}
+.projectIdentity {
+  flex-direction: column;
+  align-items: stretch;
+}
+.projectIdentity code {
+  user-select: text;
+}
+
+dialog.memberCard.devicePanel {
+  width: min(410px, calc(100vw - 24px));
+}
+.devicePanel .row {
+  gap: 10px;
+  min-width: 0;
+}
+.devicePanel .ell {
+  flex: 1;
+  min-width: 0;
+}
+.devicePanel .row small,
+.devicePanel .row code {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.devicePanel .row code {
+  user-select: text;
+}
+.deviceGroup,
+.deviceChoices,
+.pairCode {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 13px;
+}
+.deviceChoices {
+  max-height: 150px;
+  overflow: auto;
+  gap: 0;
+  padding: 4px;
+}
+.deviceChoices label {
+  cursor: pointer;
+  padding: 8px;
+  border-radius: 6px;
+}
+.deviceChoices label:hover,
+.deviceChoices label:has(input:checked),
+.pairCode {
+  background: var(--subtle);
+}
+.devicePanel .pairCode {
+  display: flex;
+  justify-content: space-between;
+}
+.devicePanel .pairCode code {
+  color: inherit;
+  font-size: 16px;
+}
+.prefMember.linkedDevice {
+  border-inline-start: 2px solid var(--line);
+  background: var(--subtle);
+}
+.prefMember .deviceOwner > svg {
+  flex: none;
+  color: var(--secondary);
+}
+.prefMember .deviceOwner .ell {
+  font-weight: 550;
+}
+.prefMember .memberBadge {
+  border: 1px solid var(--line);
+  padding: 1px 6px;
+  color: var(--secondary);
+  border-radius: 5px;
+  font-size: 11px;
+}
+.prefMember .memberMeta,
+.prefMember .memberProfiles {
+  margin-inline-start: 23px;
+}
+.prefMember .memberMeta code,
+.transferPanel code {
+  font-size: 12px;
+  background: none;
+  padding: 0;
+  font-weight: 400;
+  color: var(--muted);
+}
+.prefMember.linkedDevice .groupCaption {
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.transferPanel {
+  margin: 12px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 16px;
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.transferPanel .transferActions {
+  justify-content: flex-end;
+}
+.transferPanel p {
+  margin: 0;
+  color: var(--secondary);
+}
+.transferPanel .deviceChoices {
+  background: var(--surface);
+  max-height: 200px;
+}
+.transferPanel .deviceChoices label:has(input:checked) {
+  background: var(--subtle);
+}
+.transferPanel .row {
+  gap: 8px;
+}
+.transferPanel code {
+  user-select: text;
+}
+.transferPanel .deviceChoices small {
+  margin-inline-start: auto;
+}
+
+/* Keep settings rows aligned whether the value is a button, a disclosure or plain text. */
+.prefContent {
+  --pref-inset: clamp(12px, 2.2cqi, 20px);
+  max-width: 820px;
+}
+.prefGroup > h2 {
+  border: 0;
+  padding: 0 0 10px 2px;
+}
+.prefGroup > :is(.prefLine, .prefMembers, .transferPanel) {
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  border-top-width: 0;
+}
+.prefGroup > h2 + :is(.prefLine, .prefMembers) {
+  border-top-width: 1px;
+  border-radius: 12px 12px 0 0;
+}
+.prefGroup > :last-child:is(.prefLine, .prefMembers, .transferPanel) {
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+}
+.prefContent .prefLine,
+.prefContent .prefMembers > summary {
+  gap: 10px;
+  padding: 12px var(--pref-inset);
+  min-height: 50px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.prefContent .prefLabel {
+  display: flex;
+  align-items: center;
+  color: var(--ink);
+  gap: 9px;
+  font-weight: 500;
+  min-width: 124px;
+}
+.prefContent .prefLabel > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--secondary);
+  flex: none;
+}
+.prefContent .prefLine > .grow,
+.prefMembers > summary > span:not(.prefLabel) {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+.prefContent .prefMembers > summary {
+  border: 0;
+  border-radius: inherit;
+}
+.prefContent .prefMembers > summary > svg {
+  margin-left: auto;
+  color: var(--secondary);
+}
+.prefMembers .prefMember {
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  padding: 16px var(--pref-inset);
+  gap: 8px;
+}
+.prefMembers .identityMember .deviceOwner .link {
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.prefMembers .identityMember .deviceOwner .memberRemove:hover {
+  color: var(--red);
+  border-color: currentColor;
+}
+.prefMembers .deviceOwner {
+  gap: 8px;
+}
+.prefGroup + .deviceSecurity,
+.deviceSecurity + .prefGroup {
+  margin-top: 26px;
+}
+.prefContent button.prefLine:hover,
+.prefContent summary.prefLine:hover {
+  background: var(--hover);
+}
+@container (max-width:560px) {
+  .prefContent .prefLine,
+  .prefContent .prefMembers > summary {
+    gap: 6px 9px;
+    min-height: 50px;
+    flex-wrap: wrap;
+  }
+  .prefContent .prefLabel {
+    min-width: 0;
+    width: auto;
+  }
+  .prefContent :is(button.prefLine, summary.prefLine) > .grow {
+    order: 3;
+    flex-basis: 100%;
+    padding-left: 25px;
+    font-size: 12px;
+    white-space: normal;
+  }
+  .prefContent .prefLine > svg {
+    margin-left: auto;
+  }
+  .prefContent .prefMembers > summary > small {
+    order: 3;
+    flex-basis: 100%;
+    padding-left: 25px;
+  }
+  .prefContent .prefMembers > summary > span:not(.prefLabel) {
+    font-size: 12px;
+  }
+  .prefContent .prefLine small.grow {
+    min-width: 64px;
+  }
+  .prefMembers .deviceOwner .link {
+    min-height: 32px;
+  }
 }

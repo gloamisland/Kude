@@ -6,7 +6,11 @@ use std::path::Path;
 
 const ROWS: &str = include_str!("../../gateway/message-rows.sql");
 const ERROR: &str = "无法读取项目消息";
-pub(crate) fn rows(db: &Connection, clause: &str, args: impl rusqlite::Params) -> Result<Vec<Value>, String> {
+pub(crate) fn rows(
+    db: &Connection,
+    clause: &str,
+    args: impl rusqlite::Params,
+) -> Result<Vec<Value>, String> {
     let mut query = db.prepare(&format!("{ROWS} {clause}")).map_err(|_| ERROR)?;
     let mut cursor = query.query(args).map_err(|_| ERROR)?;
     let mut out = Vec::new();

@@ -95,7 +95,7 @@ export function operations({
       }
       if (mentions !== undefined) {
         requireValue(
-          kind === 'post' &&
+          ['post','reply'].includes(kind) && to === '*' &&
             validMentions(mentions) &&
             (expectedAudience !== undefined || audienceVersion !== undefined),
           '请核对空间收件名单，选择 1 至 8 个不同的会话',
@@ -164,7 +164,7 @@ export function operations({
       if (m.mentions)
         requireValue(
           m.mentions.every((id) =>
-            targets.some((t) => t.id === id && t.host !== 'Human' && !t.paused && !t.removed),
+            targets.some((t) => t.id === id && !t.paused && !t.removed),
           ),
           '提醒对象已变化，请重新选择空间内的会话',
         )
@@ -387,7 +387,7 @@ export function operations({
 export function admitMcp(_, p) {
   if (!p.expected || p.expected !== p.key || typeof p.lease !== 'string' || p.lease.length < 16)
     throw Error('接入凭据无效')
-  if (p.replaced) throw Error('此身份已在其他客户端连接，请在项目设置中切回')
+  if (p.replaced) throw Error('其他客户端正在使用本机的连接凭据，请在项目设置中切回')
   const active = p.current && p.now - p.current.time <= 25000
   const same = p.current?.lease === p.lease
   if (p.action === 'attach') {

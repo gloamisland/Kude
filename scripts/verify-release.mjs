@@ -29,13 +29,20 @@ const required = {
       ['plugin.json', 'driver.exe'].map((file) => 'resources/drivers/' + id + '/' + file),
     ),
     'LICENSE',
-    'KudeSetup.exe',
     'UI-LICENSES.txt',
     'RUST-NOTICES.txt',
     'resources/app/dist/index.html',
     'resources/extensions/codex/.agents/plugins/marketplace.json',
     'resources/extensions/codex/plugins/kude/.codex-plugin/plugin.json',
     'resources/extensions/codex/plugins/kude/.mcp.json',
+    'resources/extensions/codex/plugins/kude/skills/dig/SKILL.md',
+    'resources/extensions/codex/plugins/kude/skills/find/SKILL.md',
+    'resources/extensions/codex/plugins/kude/skills/update/SKILL.md',
+    'resources/extensions/codex/plugins/kude/skills/handoff/SKILL.md',
+    'resources/extensions/claude/plugins/kude/skills/dig/SKILL.md',
+    'resources/extensions/claude/plugins/kude/skills/find/SKILL.md',
+    'resources/extensions/claude/plugins/kude/skills/update/SKILL.md',
+    'resources/extensions/claude/plugins/kude/skills/handoff/SKILL.md',
     'resources/extensions/codex/plugins/kude/kude-host.exe',
     'resources/extensions/claude/plugins/kude/kude-host.exe',
     'resources/extensions/codex/plugins/kude/tools.json',
@@ -75,7 +82,12 @@ const required = {
     'package-lock.json',
     'relay/server.mjs',
     'relay/directory.mjs',
+    'relay/backup.mjs',
+    'relay/operations.mjs',
+    'relay/operations.html',
     'node_modules/ws/index.js',
+    'node_modules/tweetnacl/nacl-fast.js',
+    'relay/box.mjs',
     'test/relay.test.mjs',
     'docs/en/relay.md',
     'README.en.md',
@@ -210,8 +222,7 @@ const required = {
     'assets/notice-window.png',
   ],
 }
-required['win-x64-lite'] = [...required['win-x64'], 'resources/app/lite-edition']
-const installers = ['win-x64-setup.exe', 'win-x64-lite-setup.exe']
+const installers = ['win-x64-setup.exe']
 async function digest(file) {
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(file)) hash.update(chunk)
@@ -238,8 +249,15 @@ function safeName(name, kind) {
   if (kind === 'source' || kind === 'site')
     assert.doesNotMatch(name, /^(node_modules|release|artifacts|dist)(\/|$)/i)
   if (kind.startsWith('win-x64') && name.startsWith('resources/app/'))
-    assert.match(name, /^resources\/app\/(?:dist(?:\/.*)?|package\.json|lite-edition)$/)
-  if (name.includes('node_modules/')) assert.match(name, /^(resources\/app\/)?node_modules\/ws(\/|$)/)
+    assert.match(name, /^resources\/app\/(?:dist(?:\/.*)?|package\.json)$/)
+  if (name.includes('node_modules/')) {
+    if (
+      kind === 'relay' &&
+      /^node_modules\/tweetnacl(?:\/(?:LICENSE|nacl-fast\.js|package\.json))?$/.test(name)
+    )
+      return
+    assert.match(name, /^(resources\/app\/)?node_modules\/ws(\/|$)/)
+  }
 }
 function entries(archive, kind) {
   const list = (flag) =>

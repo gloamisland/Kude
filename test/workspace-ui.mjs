@@ -59,7 +59,7 @@ test('桌面与小屏的外观、搜索、置顶与项目草稿隔离', async (t
   const compose = page.locator('#compose')
   await page.goto(g.url)
   await page.getByRole('button', { name: /^进入讨论/ }).click()
-  await page.locator('.miniPatch .plus').first().waitFor()
+  await page.locator('.info').waitFor()
   if (await button('写笔记').isVisible()) await button('写笔记').click()
   await compose.waitFor()
   await snap('workspace')
@@ -77,76 +77,49 @@ test('桌面与小屏的外观、搜索、置顶与项目草稿隔离', async (t
   await sendKeys.getByRole('button', { name: 'Enter', exact: true }).click()
   await page.keyboard.press('Escape')
   await compose.clear()
+  // Select a shared document in the composer. The reference must keep its
+  // revision even if a teammate edits it while the message is still a draft.
   const snapshot = await g.action('state')
-  const list = await g.action('gitList', {
-    projectId: snapshot.project.id,
-    query: '',
-    expectedSnapshot: snapshot.knowledge.snapshotId,
-  })
-  const unlinked = list.find(
-    (f) => !snapshot.spaces.find((space) => space.name === 'API 密钥轮换')?.refs?.includes(f.path),
-  )
-  assert.ok(unlinked)
+  const path = '规则/密钥轮换'
+  const save = (base, content) =>
+    g.action('library', {
+      op: 'save',
+      projectId: snapshot.project.id,
+      expectedTeam: false,
+      path,
+      base,
+      content,
+    })
+  await save(0, '创建新密钥后记录 key_id。')
   await button('引用项目资料').click()
-  await page.getByPlaceholder('搜索空间与项目资料').fill(unlinked.path)
-  const matching = page.locator('.targets').getByText(unlinked.path, { exact: true })
-  await matching.waitFor()
-  await page
-    .locator('.targets')
-    .getByText(/只插入路径/)
-    .waitFor()
+  await page.getByPlaceholder('搜索资料库').fill(path)
+  const matching = page.locator('.targets').getByText(path, { exact: true })
   await matching.click()
-  assert.equal(
-    await compose.inputValue(),
-    String.fromCharCode(96) + unlinked.path + String.fromCharCode(96) + ' ',
-  )
+  const reference = '`资料 v1：' + path + '`'
+  assert.equal(await compose.inputValue(), reference + ' ')
   assert.equal(
     await compose.evaluate((el) => el === document.activeElement && el.selectionStart === el.value.length),
     true,
   )
-  await compose.fill('确认切换后，旧密钥何时停用？')
-  const head = (await g.action('state')).knowledge.head
-  await button('引用项目资料').click()
-  await page.getByRole('button', { name: /引用本机版本/ }).click()
-  const chip = page.locator('.composePad .versionCitation')
-  await chip.getByText(/与本机提交一致/).waitFor()
-  assert.equal(await compose.inputValue(), '确认切换后，旧密钥何时停用？')
-  assert.ok((await chip.getAttribute('title')).includes(head))
-  await button('移除引用').click()
-  await compose.fill('[资料版本 ' + '1'.repeat(40) + '] ' + (await compose.inputValue()))
-  await chip.getByText(/不同/).waitFor()
+  await save(1, '创建新密钥后记录 key_id 和有效期。')
+  assert.equal((await compose.inputValue()).trim(), reference)
   await check()
   await snap('version-review')
-  await button('引用项目资料').click()
-  await page.getByRole('button', { name: /改用本机版本/ }).click()
-  await chip.getByText(/与本机提交一致/).waitFor()
-  await button('引用项目资料').click()
-  await button('移除版本引用').click()
-  assert.equal(await chip.count(), 0)
-  await page.locator('.refLink').filter({ hasText: '密钥轮换.md' }).click()
-  await page.locator('.info .kb-markdown').getByText('创建新密钥', { exact: true }).waitFor()
-  assert.equal(await compose.inputValue(), '确认切换后，旧密钥何时停用？')
-  await snap('workspace-file')
-  await button('返回关联文件').click()
-  await page.locator('.feed .linkedRef').click()
-  await page.locator('.info .kb-markdown').getByText('轮换验收清单', { exact: true }).waitFor()
-  await button('返回关联文件').click()
-  await compose.clear()
-  await button('引用项目资料').click()
-  await page.getByRole('button', { name: /引用本机版本/ }).click()
-  assert.ok(await page.locator('.composeBar .send').isDisabled())
-  await compose.fill('请按这版核对接口。')
+  await compose.fill(reference + ' 确认切换后，旧密钥何时停用？')
   await compose.press('Enter')
-  await page.locator('.feed .versionCitation.same').first().waitFor()
-  assert.ok(
-    (await g.action('state')).messages.some((m) => m.body === '[资料版本 ' + head + '] 请按这版核对接口。'),
-  )
-  await button('审核变更').click()
-  await page.getByText('知识变更审核').waitFor()
-  await page.keyboard.press('Escape')
-  await page.locator('.miniPatch').waitFor()
-  await button('查看参与 Agent').click()
-  assert.equal(await page.locator('.roster').count(), 3)
+  await page.locator('.feed .linkedRef').filter({ hasText: 'v1' }).first().click()
+  await page.locator('.docPeek').getByText('创建新密钥后记录 key_id。').waitFor()
+  await button('看改动').click()
+  await page
+    .locator('.changeSummary .added')
+    .getByText(/有效期/)
+    .waitFor()
+  await snap('workspace-file')
+  await button('返回讨论').click()
+  await button('写笔记').click()
+  assert.equal(await compose.inputValue(), '')
+  await button('查看成员与会话').click()
+  assert.equal(await page.locator('button.roster').count(), 3)
   await page.locator('.peopleList').getByText('3 个演示会话', { exact: true }).waitFor()
   assert.equal(await page.locator('.roster .live').count(), 0)
   assert.equal(await page.locator('.roster').getByText('演示会话', { exact: true }).count(), 3)
@@ -170,12 +143,12 @@ test('桌面与小屏的外观、搜索、置顶与项目草稿隔离', async (t
   await button('收起空间详情').click()
   await page.locator('.info').waitFor({ state: 'detached' })
   await button('展开空间详情').click()
-  await page.locator('.info .miniPatch').waitFor()
+  await page.locator('.info .inspectScroll').waitFor()
   await button('应用设置').click()
   await button('浅色').click()
   await waitTheme('light')
   await page.keyboard.press('Escape')
-  await page.locator('.miniPatch').waitFor()
+  await page.locator('.info').waitFor()
   await snap('light')
   await button('应用设置').click()
   await button('深色').click()
@@ -187,30 +160,47 @@ test('桌面与小屏的外观、搜索、置顶与项目草稿隔离', async (t
   await snap('dark')
   for (const [title, name] of [
     ['项目 Agent', 'dark-agents'],
-    ['收件箱', 'dark-inbox'],
-    ['项目知识', 'dark-knowledge'],
+    ['待办与跟进', 'dark-inbox'],
+    ['资料库', 'dark-knowledge'],
     ['项目设置', 'dark-settings'],
   ]) {
-    await page.locator('.nav').getByTitle(title, { exact: true }).first().click()
+    await page
+      .locator('.nav')
+      .getByTitle(title === '待办与跟进' ? '工作台' : title, { exact: true })
+      .first()
+      .click()
+    if (title === '待办与跟进') await page.locator('.hubBar').getByTitle(title).click()
     if (name === 'dark-knowledge') {
-      await page.locator('.kb-list').getByText('密钥轮换.md', { exact: true }).click()
-      await page.locator('.kb-markdown').getByText('创建新密钥', { exact: true }).waitFor()
+      await page.locator('.docList').getByText('密钥轮换', { exact: true }).click()
+      await page
+        .locator('.docSheet')
+        .getByText(/创建新密钥后记录/)
+        .waitFor()
     }
     await check()
     await snap(name)
   }
   await button('后退 (Alt+←)').click()
-  await page.locator('.kb-markdown').first().waitFor()
+  await page.locator('.docSheet').first().waitFor()
   await page.keyboard.press('Alt+ArrowRight')
   await page.getByRole('heading', { name: '项目设置' }).waitFor()
   await page.locator('.nav .spaceEntry').first().locator('.roomLink').click()
   await page.keyboard.press('Control+k')
   const search = page.getByRole('combobox', { name: '搜索项目' })
   await search.waitFor()
-  await search.press('ArrowDown')
-  await search.press('ArrowUp')
-  await page.getByRole('option', { name: '新建空间', exact: true, selected: true }).waitFor()
+  assert.equal(await page.getByRole('option', { name: '新建空间' }).count(), 0)
+  await search.fill('新建空间')
+  await page.getByText('没有找到匹配的内容').waitFor()
   await search.press('Enter')
+  assert.ok(await search.isVisible())
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+Shift+p')
+  const operations = page.getByRole('combobox', {name: '快捷操作'})
+  await operations.fill('新建空间')
+  await operations.press('ArrowDown')
+  await operations.press('ArrowUp')
+  await page.getByRole('option', { name: '新建空间', exact: true, selected: true }).waitFor()
+  await operations.press('Enter')
   await page.getByText('新建协作空间', { exact: true }).waitFor()
   await page.keyboard.press('Escape')
   await page.keyboard.press('Control+k')
@@ -224,8 +214,11 @@ test('桌面与小屏的外观、搜索、置顶与项目草稿隔离', async (t
   await button('文件').click()
   await page.locator('.omniResults .fileIcon').first().waitFor()
   await search.press('Enter')
-  await page.locator('dialog:not(.searchDialog)').waitFor()
-  assert.match(await page.locator('dialog').innerText(), /密钥轮换/)
+  await page
+    .locator('.docSheet')
+    .getByText(/有效期/)
+    .waitFor()
+  assert.match(await page.locator('.docSheet').innerText(), /密钥轮换/)
   await page.keyboard.press('Escape')
   await button('应用设置').click()
   await button('跟随系统').click()
@@ -261,7 +254,7 @@ test('桌面与小屏的外观、搜索、置顶与项目草稿隔离', async (t
   await waitTheme('system')
   await page.keyboard.press('Control+b')
   await page.locator('.compactNav').waitFor({ state: 'detached' })
-  await page.getByRole('heading', { name: '项目总览' }).waitFor()
+  await page.locator('.hubBar [aria-current=page][title="项目总览"]').waitFor()
   await page.getByTitle('API 密钥轮换', { exact: true }).click()
   await button('写笔记').click()
   await compose.fill('演示项目的草稿')
@@ -269,6 +262,7 @@ test('桌面与小屏的外观、搜索、置顶与项目草稿隔离', async (t
   await button('新建项目').click()
   await page.getByLabel('项目名称', { exact: true }).fill('一个新项目')
   await page.getByPlaceholder('项目成员将看到这个名字').fill('阿夏')
+  await page.getByRole('radio', { name: '接入本机会话' }).check()
   await button('创建项目').click()
   await dismissDiscovery(page)
   await button('综合讨论').waitFor()
@@ -292,7 +286,7 @@ test('桌面与小屏的外观、搜索、置顶与项目草稿隔离', async (t
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.locator('main:not([inert])').waitFor()
   await page.setViewportSize({ width: 390, height: 790 })
-  for (const label of ['收件箱', '项目 Agent', '项目知识', '项目设置']) {
+  for (const label of ['工作台', '项目 Agent', '资料库', '项目设置']) {
     await button('导航').click()
     await page.locator('.mobileOpen .nav').getByTitle(label, { exact: true }).click()
     await check()
@@ -349,6 +343,7 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
     return client.call
   }
   await page.goto(g.url)
+  await page.locator('.projectHome .homeRoom').filter({ hasText: '综合讨论' }).click()
   await page.locator('.firstRun').waitFor()
   await button('写笔记').waitFor()
   assert.equal(await composer.count(), 0)
@@ -389,14 +384,15 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
   await button('空间').click()
   await button('搜索全部').click()
   assert.equal(await finder.inputValue(), 'Codex')
-  await page.getByRole('option', { name: /Agent 插件/ }).waitFor()
+  await modal.getByText('没有找到匹配的内容').waitFor()
+  assert.equal(await page.getByRole('option', { name: /Agent 插件/ }).count(), 0)
   await button('文件').click()
-  await modal.getByRole('button', { name: '连接项目 Git', exact: true }).click()
-  await modal.getByText('仓库地址').waitFor()
+  await modal.getByRole('button', { name: '新建文档', exact: true }).click()
+  assert.equal(await modal.getByLabel('文档标题').inputValue(), 'Codex')
   await page.keyboard.press('Escape')
-  await page.locator('.firstRun').getByText('连接项目 Git').click()
-  await modal.getByText('仓库地址').waitFor()
-  await page.keyboard.press('Escape')
+  await page.locator('.firstRun').getByText('打开资料库').click()
+  await page.getByRole('button', { name: '新建文档', exact: true }).waitFor()
+  await page.keyboard.press('Alt+ArrowLeft')
   await page.locator('.firstRun .manualEntry summary').click()
   await page.locator('.firstRun').getByText('手动配置 MCP').click()
   const a = await add('界面开发', '用户操作与状态', 'Codex')
@@ -443,16 +439,17 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
   assert.ok(received.some((m) => m.id === ask.id))
   await page.keyboard.press('Escape')
   await page.reload()
+  await page.locator('.projectHome .homeRoom').filter({ hasText: '综合讨论' }).click()
   await composer.waitFor()
-  await page.locator('.contextHelp summary').click()
-  await page.locator('.contextHelp').getByText('find_context').waitFor()
+  if (!(await page.locator('.info').isVisible())) await page.getByTitle('展开空间详情').click()
+  assert.equal(await page.locator('.contextHelp').count(), 0)
   await page.locator('.sessionActivity').filter({ hasText: '界面开发' }).click()
-  await modal.getByText('本机网关最近返回的资料', { exact: false }).waitFor()
-  await modal.getByText('向 服务开发 提问').first().waitFor()
+  await modal.getByRole('button', { name: '查阅与联系', pressed: true }).waitFor()
+  await modal.getByText('向 我的服务开发 提问').first().waitFor()
   await snap('activity')
   await page.keyboard.press('Escape')
-  await page.keyboard.press('Control+k')
-  await page.getByRole('combobox', { name: '搜索项目' }).fill('互通')
+  await page.keyboard.press('Control+Shift+p')
+  await page.getByRole('combobox', { name: '快捷操作' }).fill('互通')
   await page.locator('.omniResults [role=option]').filter({ hasText: '验证会话互通' }).click()
   await modal.getByText(/问题已发出/).waitFor()
   assert.ok((await prompt()).includes(ask.id))
@@ -466,7 +463,7 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
   await a('acknowledge', { id: reply.id })
   await modal.getByText('验证通过').waitFor()
   await snap('pass')
-  await modal.getByRole('button', { name: '连接项目 Git' }).waitFor()
+  await modal.getByRole('button', { name: '打开资料库' }).waitFor()
   assert.ok((await prompt()).includes('request_decision') && (await prompt()).includes('propose_change'))
   await page.setViewportSize({ width: 340, height: 695 })
   await button('重新验证').click()
@@ -501,12 +498,12 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
   await modal.locator('.codeBlock pre').waitFor()
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 1310, height: 810 })
-  await button('定向消息').click()
+  await button('私聊').click()
   await composer.press('Enter')
-  await page.getByPlaceholder('查找参与会话、成员或职责').fill('界面开发')
+  await page.getByPlaceholder('搜索成员、会话或职责').fill('界面开发')
   await page.keyboard.press('Enter')
   await composer.fill('仅界面开发可见的草稿')
-  await button('切回空间').click()
+  await button('回到讨论').click()
   assert.equal(await composer.inputValue(), '')
   await composer.fill('空间草稿不会带进定向提问')
   await snap('space-compose')
@@ -519,7 +516,7 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
   assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 360)
   await page.screenshot({ path: 'artifacts/journey/compose-phone.png' })
   await page.setViewportSize({ width: 1310, height: 810 })
-  const pickRecipient = page.getByRole('group', { name: '选择收件范围' })
+  const pickRecipient = page.getByRole('group', { name: '选择私聊对象或空间' })
   const targetA = pickRecipient.locator('button[data-recipient="' + stateA.self + '"]')
   await page.locator('.composeBar .dest').click()
   await targetA.getByText('草稿', { exact: true }).waitFor()
@@ -535,45 +532,60 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
   await button('回到空间草稿').click()
   assert.equal(await composer.inputValue(), '空间草稿不会带进定向提问')
   await composer.clear()
-  await button('定向消息').click()
+  await button('私聊').click()
   await composer.press('Enter')
   await targetA.click()
   assert.equal(await composer.inputValue(), '仅界面开发可见的草稿')
   await button('新建空间').click()
   await page.getByLabel('空间名称', { exact: true }).fill('回归测试')
   await button('创建空间').click()
-  await button('从项目添加').waitFor()
+  await page.locator('.firstRun').waitFor()
+  assert.equal(await button('从项目添加').count(), 0)
   await snap('add-from-project')
   await button('写笔记').click()
   await composer.fill('仅本机的草稿')
-  await button('从项目添加').click()
-  await button('将 界面开发 加入当前空间').click()
-  await button('确认加入（1）').click()
-  await page.locator('.firstRun .firstRoster').getByText('界面开发', { exact: true }).waitFor()
-  await button('核对收件变更').waitFor()
+  const regressionRoom = (await g.action('state')).spaces.find((s) => s.name === '回归测试')
+  await assert.rejects(
+    g.action('setAgent', { projectId, id: stateA.self, spaceIds: [regressionRoom.id] }),
+    /不能把原会话移到另一个空间/,
+  )
+  await page.locator('.firstRun .manualEntry summary').click()
+  await page.locator('.firstRun').getByText('手动配置 MCP').click()
+  const verify = await add('界面回归', '验证桌面交互', 'Codex')
+  await modal.getByRole('button', { name: '完成', exact: true }).click()
+  await page.locator('.firstRun .firstRoster').getByText('我的界面回归', { exact: true }).waitFor()
+  await button('查看谁能看到').waitFor()
   assert.ok(await button('发送消息').isDisabled())
   await composer.press('Enter')
   assert.equal(await composer.inputValue(), '仅本机的草稿')
-  await button('核对收件变更').click()
-  await modal.getByText('新增收件人 · 1').waitFor()
-  await modal.getByText('界面开发', { exact: true }).waitFor()
-  await modal.getByLabel('筛选收件名单').fill('不存在的会话')
-  await modal.getByText('没有符合条件的收件人。').waitFor()
-  assert.equal(await button('改为当前空间草稿').count(), 0)
+  await button('查看谁能看到').click()
+  await modal.getByText('将分享给 · 1').waitFor()
+  await modal.getByText('界面回归', { exact: true }).waitFor()
+  await modal.getByLabel('筛选参与者').fill('不存在的会话')
+  await modal.getByText('没有匹配的成员或会话。').waitFor()
+  assert.equal(await button('改为消息草稿').count(), 0)
   await button('查看完整名单').click()
   await snap('audience-change')
-  await button('改为当前空间草稿').click()
+  await button('改为消息草稿').click()
   assert.ok(await button('发送消息').isEnabled())
   assert.equal(await composer.inputValue(), '仅本机的草稿')
-  await button('查看收件名单').click()
+  await button('查看消息范围').click()
   await modal.getByText('0 位成员 · 1 个会话').waitFor()
   await button('返回草稿').click()
   await composer.clear()
   await snap('reuse')
-  assert.equal((await a('project_context')).spaces.length, 2)
+  assert.deepEqual(
+    (await a('project_context')).spaces.map((s) => s.id),
+    [args.spaceId],
+  )
+  assert.deepEqual(
+    (await verify('project_context')).spaces.map((s) => s.id),
+    [regressionRoom.id],
+  )
   assert.equal((await b('project_context')).spaces.length, 1)
   assert.equal(await composer.inputValue(), '')
-  await page.locator('.firstRun .manualEntry:not([open]) summary').click()
+  if (!(await page.locator('.firstRun .manualEntry').evaluate((el) => el.open)))
+    await page.locator('.firstRun .manualEntry summary').click()
   await button('手动配置 MCP').first().click()
   await modal.getByLabel('回归测试').waitFor()
   assert.ok(await modal.getByLabel('回归测试').isChecked())
@@ -582,22 +594,23 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
   await page.locator('.roomLink').filter({ hasText: '综合讨论' }).click()
   await page.locator('.dest.direct').waitFor()
   assert.equal(await composer.inputValue(), '仅界面开发可见的草稿')
-  assert.equal(await button('定向消息').getAttribute('aria-pressed'), 'true')
+  assert.equal(await button('私聊').getAttribute('aria-pressed'), 'true')
   await page.setViewportSize({ width: 368, height: 740 })
-  await button('查看参与 Agent').click()
-  await button('向 服务开发 定向提问').click()
+  await button('查看成员与会话').click()
+  await button('私聊 我的服务开发').click()
   await page.locator('.info').waitFor({ state: 'detached' })
   await page.locator('#compose:focus').waitFor()
   assert.equal(await composer.inputValue(), '')
   await composer.fill('另一份草稿')
-  await button('查看参与 Agent').click()
-  await button('向 界面开发 定向提问').click()
+  await button('查看成员与会话').click()
+  await button('私聊 我的界面开发').click()
   await page.locator('#compose:focus').waitFor()
   assert.equal(await composer.inputValue(), '仅界面开发可见的草稿')
   await page.setViewportSize({ width: 1310, height: 810 })
   await page.locator('.projectSwitch').click()
   await button('新建项目').click()
   await page.getByLabel('项目名称', { exact: true }).fill('开发者平台')
+  await page.getByRole('radio', { name: '接入本机会话' }).check()
   await button('创建项目').click()
   await dismissDiscovery(page)
   await page.locator('.firstRun').waitFor()
@@ -608,6 +621,9 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
   const menu = page.locator('.projectMenu')
   assert.equal(await menu.locator('.demo').count(), 0)
   assert.doesNotMatch(await menu.innerText(), /体验 API|演示/)
+  assert.doesNotMatch(await menu.innerText(), /快捷操作|邀请成员|关联已有设备|返回欢迎页/)
+  await page.locator('.projectSwitch').click()
+  await page.locator('.profileRow').click()
   await button('返回欢迎页').click()
   await page.locator('.resumeProjects').getByText('开发者平台', { exact: true }).click()
   await page.locator('.firstRun').waitFor()
@@ -617,19 +633,20 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
   await page.locator('.dest.direct').waitFor()
   assert.equal(await composer.inputValue(), '仅界面开发可见的草稿')
   await page.keyboard.press('Alt+i')
-  await page.getByRole('heading', { name: '收件箱', exact: true }).first().waitFor()
+  await page.locator('.hubBar [aria-current=page][title="待办与跟进"]').waitFor()
   await page.keyboard.press('Alt+ArrowLeft')
   await page.locator('.dest.direct').waitFor()
   assert.equal(await composer.inputValue(), '仅界面开发可见的草稿')
   await g.action('setAgent', { projectId, id: stateB.self, name: '界面开发' })
   await page
     .locator('.recipientIdentity')
-    .getByText(new RegExp(stateA.self.slice(-8)))
+    .getByText('我的界面开发（' + stateA.self.slice(-8) + '）')
     .waitFor()
   const directHeader = page.locator('[data-message="' + ask.id + '"] .msgMeta')
-  await directHeader.getByText('界面开发 · Codex', { exact: true }).waitFor()
-  await directHeader.getByText('界面开发 · Claude Code', { exact: true }).waitFor()
-  assert.deepEqual(await directHeader.locator('.messageOwner bdi').allTextContents(), ['阿夏', '阿夏'])
+  for (const state of [stateA, stateB])
+    await directHeader.getByText('界面开发（' + state.self.slice(-8) + '）', { exact: true }).waitFor()
+  assert.doesNotMatch(await directHeader.innerText(), /Codex|Claude Code/)
+  assert.deepEqual(await directHeader.locator('.messageOwner bdi').allTextContents(), ['我', '我'])
   await page.locator('[data-message="' + ask.id + '"]').screenshot({
     path: 'artifacts/journey/session-owners.png',
     animations: 'disabled',
@@ -646,7 +663,7 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
     role: '另一个前端',
     spaceIds: [args.spaceId],
   })
-  await directHeader.getByText('界面开发 · ' + stateA.self.slice(-8), { exact: true }).waitFor()
+  await directHeader.getByText('界面开发（' + stateA.self.slice(-8) + '）', { exact: true }).waitFor()
   assert.ok(await button('发送消息').isEnabled())
   await g.action('setAgent', { projectId, id: stateA.self, role: '仅负责移动端邀请页' })
   await page
@@ -692,7 +709,7 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
   await page.getByText(/已找到上次提交的消息/).waitFor()
   assert.equal(await composer.inputValue(), '')
   assert.equal(await page.locator('.retryNote').count(), 0)
-  await page.locator('[data-message]').filter({ hasText: body }).getByTitle('在收件箱查看问题进度').waitFor()
+  await page.locator('[data-message]').filter({ hasText: body }).getByTitle('查看投递详情').waitFor()
   const receivedCount = async () =>
     (await a('check_inbox', { includeRead: true })).filter((m) => m.body === body).length
   assert.equal(await receivedCount(), 1)
@@ -705,7 +722,7 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
   await b('request_decision', { spaceId: args.spaceId, body: '请确认是否发布。' })
   await page.locator('html[data-attention="1"]').waitFor()
   await page.evaluate(() => window.dispatchEvent(new Event('workspace:inbox')))
-  await page.getByRole('heading', { name: '收件箱', exact: true }).first().waitFor()
+  await page.locator('.hubBar [aria-current=page][title="待办与跟进"]').waitFor()
   assert.deepEqual(errors, [])
 })
 
@@ -787,13 +804,12 @@ test('首次连接直接交付邀请，成员核对地址并手动加入，失�
       },
     }),
   )
-  await admin.locator('.projectSwitch').click()
-  await admin.locator('.projectMenu .projectInvite').click()
+  await button(admin, '连接团队服务').click()
   await admin.getByRole('dialog', { name: '连接团队服务' }).waitFor()
   assert.ok(!actions.includes('hostProject') && !actions.includes('invite'))
   await admin.keyboard.press('Escape')
-  await admin.keyboard.press('Control+k')
-  const search = admin.getByRole('combobox', { name: '搜索项目' })
+  await admin.keyboard.press('Control+Shift+p')
+  const search = admin.getByRole('combobox', { name: '快捷操作' })
   await search.fill('邀请码')
   await admin.getByRole('option', { name: /邀请成员/ }).click()
   await admin.getByRole('dialog', { name: '连接团队服务' }).waitFor()
@@ -979,6 +995,7 @@ test('首次连接直接交付邀请，成员核对地址并手动加入，失�
   assert.ok(await form.locator('.modalBody').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
   assert.equal((await member.action('state')).project.id, mine.id)
   assert.equal(actions.filter((a) => a === 'joinProject').length, 1)
+  await form.getByRole('radio', { name: '接入本机会话' }).check()
   await joinButton.click()
   await form.waitFor({ state: 'detached' })
   await dismissDiscovery(guest)
@@ -988,8 +1005,8 @@ test('首次连接直接交付邀请，成员核对地址并手动加入，失�
   assert.equal(joined.project.id, team.id)
   assert.equal(joined.project.owner, '测试')
   await guest.setViewportSize({ width: 1100, height: 740 })
-  await guest.locator('.projectSwitch').click()
-  await guest.locator('.projectMenu .projectInvite').click()
+  await guest.locator('.nav').getByTitle('项目设置', { exact: true }).first().click()
+  await button(guest, '邀请成员').click()
   await button(guest, '知道了').waitFor()
   assert.equal(await button(guest, '生成邀请码').count(), 0)
   await button(guest, '知道了').click()
@@ -1003,30 +1020,42 @@ test('首次连接直接交付邀请，成员核对地址并手动加入，失�
     spaceIds: [room.id],
   })
   await guest.locator('.nav').getByTitle('项目 Agent', { exact: true }).first().click()
-  const profile = guest.locator('.profileBtn[title="查看 验收端 详情"]')
+  const profile = guest.locator('.profileBtn[title*="验收端"][title$="详情"]')
   await profile.click()
   const audience = guest.getByRole('group', { name: '会话资料可见范围' })
   await audience.getByText('当前范围内只有你。').waitFor()
   assert.ok(!(await host.action('state')).agents.some((a) => a.id === limited.id))
   const publicRoom = joined.spaces.find((s) => !s.memberIds)
-  const include = guest.getByRole('checkbox', { name: publicRoom.name, exact: true })
+  await assert.rejects(
+    create('setAgent', { id: limited.id, spaceIds: [publicRoom.id] }),
+    /不能把原会话移到另一个空间/,
+  )
+  await guest.keyboard.press('Escape')
+  await button(guest, '接入 Agent').click()
+  await button(guest, '手动配置 MCP').click()
+  const form2 = guest.getByRole('dialog')
+  await form2.getByPlaceholder('例如，邀请页面').fill('公开验收端')
+  await form2.getByPlaceholder('例如，处理加入团队时的页面提示').fill('核对邀请状态')
+  const include = guest.getByRole('radio', { name: publicRoom.name, exact: true })
   await include.check()
   await audience.getByText(/全项目可见/).waitFor()
-  await audience.getByRole('status').waitFor()
   await audience.locator('summary').click()
   await audience.getByText(/开发 · /).waitFor()
   await guest.setViewportSize({ width: 340, height: 740 })
   assert.ok(await audience.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
   await audience.screenshot({ path: 'artifacts/roster-visibility.png' })
-  await include.uncheck()
-  assert.equal(await audience.getByRole('status').count(), 0)
+  await guest.getByRole('radio', { name: '内部验收', exact: true }).check()
+  await audience.getByText('当前范围内只有你。').waitFor()
   await include.check()
-  await button(guest, '保存修改').click()
+  await button(guest, '生成 MCP 配置').click()
   await audience.waitFor({ state: 'detached' })
+  await guest.keyboard.press('Escape')
   await admin.setViewportSize({ width: 1100, height: 740 })
   await admin.locator('.nav').getByTitle('项目 Agent', { exact: true }).first().click()
-  await admin.locator('.profileBtn[title="查看 验收端 详情"]').waitFor()
-  const peer = (await host.action('state')).agents.find((a) => a.id === limited.id)
+  await admin.locator('.profileBtn[title*="验收端"][title$="详情"]').waitFor()
+  const visible = (await host.action('state')).agents
+  assert.ok(!visible.some((a) => a.id === limited.id))
+  const peer = visible.find((a) => a.name === '公开验收端')
   assert.equal(peer.role, '核对邀请状态')
   assert.deepEqual(peer.spaceIds, [publicRoom.id])
   other = await openGateway({ dir: join(dir, 'other'), demo: false })
@@ -1043,7 +1072,7 @@ test('首次连接直接交付邀请，成员核对地址并手动加入，失�
   await members.screenshot({ path: 'artifacts/team-settings.png' })
   await button(row, '移除成员').click()
   const revoke = admin.getByRole('dialog', { name: '移除团队成员？' })
-  await revoke.getByText(/可见会话 · 验收端/).waitFor()
+  await revoke.getByText(/可见会话 · 公开验收端/).waitFor()
   assert.equal(await revoke.locator('code').innerText(), joined.relay.memberId.slice(-8))
   await button(revoke, '取消').click()
   assert.ok(!actions.includes('revoke'))
@@ -1068,8 +1097,8 @@ test('首次连接直接交付邀请，成员核对地址并手动加入，失�
   assert.deepEqual(errors, [])
 })
 
-import { createProject, createInvite, publishGit } from '../relay/client.mjs'
-test('团队推荐变更时保留输入，确认前不连接', async (t) => {
+import { createProject, createInvite, teamLibrary } from '../relay/client.mjs'
+test('从文件搜索新建共享文档，队友同时写入时保留草稿并显示差异', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'workspace-recommend-'))
   const relay = await createRelay({ port: 0, dbPath: ':memory:' })
   const g = await openGateway({ dir, demo: false })
@@ -1084,41 +1113,39 @@ test('团队推荐变更时保留输入，确认前不连接', async (t) => {
     url: relay.url,
     owner: 'A',
     name: '结算服务',
-    projectId: 'git-recommend-test',
+    projectId: 'workspace-library-overlap',
     spaces: [{ id: 'all', name: 'General' }],
   })
-  const first = { remote: 'https://git.example.invalid/org/public.git', branch: 'main' }
-  await publishGit(admin, first)
   await g.action('joinProject', { url: relay.url, owner: 'B', invite: await createInvite(admin) })
   browser = await chromium.launch({ headless: true, channel: process.env.WORKSPACE_BROWSER || 'msedge' })
   const page = await browser.newPage()
   page.setDefaultTimeout(8000)
   await teamUI(page, g)
-  await page.locator('.nav').getByTitle('项目设置', { exact: true }).first().click()
-  await page.getByRole('button', { name: /核对团队推荐/ }).click()
-  const modal = page.getByRole('dialog', { name: '连接项目 Git' })
-  const branch = modal.getByPlaceholder('例如，main')
-  const submit = modal.getByRole('button', { name: '连接并同步' })
-  assert.equal(await branch.inputValue(), 'main')
-  await branch.fill('feature/refund')
-  await publishGit(admin, { ...first, branch: 'release' })
-  await modal.getByText(/团队推荐已更新/).waitFor()
-  assert.equal(await branch.inputValue(), 'feature/refund')
-  assert.ok(await submit.isDisabled())
-  await mkdir('artifacts/journey', { recursive: true })
-  await modal.screenshot({ path: 'artifacts/journey/git-source-review.png' })
+  const path = '产品/退款'
+  await page.locator('.nav .projectSwitch').waitFor()
+  await page.keyboard.press('Control+k')
+  await page.getByRole('combobox', { name: '搜索项目' }).fill(path)
+  await page.getByRole('dialog').getByRole('button', { name: '文件', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '新建文档', exact: true }).click()
+  const modal = page.getByRole('dialog', { name: '新建文档' })
+  assert.equal(await modal.getByLabel('文档标题').inputValue(), path)
+  const body = modal.getByLabel('文档正文')
+  const own = '原路退回，到账时间以银行为准。'
+  await body.fill(own)
+  const other = '每笔退款都要记录流水号。'
+  await teamLibrary(admin, { op: 'save', path, base: 0, content: other })
+  await modal.getByRole('button', { name: '保存并共享' }).click()
+  await modal.locator('.docConflict').waitFor()
+  assert.equal(await body.inputValue(), own)
+  assert.equal((await teamLibrary(admin, { op: 'read', path })).content, other)
   await page.setViewportSize({ width: 340, height: 690 })
-  assert.ok(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth))
-  await modal.getByText('填入团队推荐').click()
-  assert.equal(await branch.inputValue(), 'release')
-  assert.ok(await submit.isEnabled())
-  await publishGit(admin, null)
-  await modal.getByText(/团队已取消推荐/).waitFor()
-  assert.ok(await submit.isDisabled())
-  await modal.getByText('保留当前输入').click()
-  assert.ok(await submit.isEnabled())
-  assert.equal(await branch.inputValue(), 'release')
-  assert.equal((await g.action('state')).knowledge.configured, false)
+  assert.ok(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  await modal.getByRole('button', { name: '换个标题另存' }).click()
+  await modal.getByLabel('文档标题').fill('产品/到账时间')
+  await modal.getByRole('button', { name: '保存并共享' }).click()
+  await modal.waitFor({ state: 'hidden' })
+  assert.equal((await teamLibrary(admin, { op: 'read', path: '产品/到账时间' })).content, own)
+  assert.equal((await teamLibrary(admin, { op: 'read', path })).content, other)
 })
 
 test('Kude 主导航、详情和窄屏下的页面标题保持一致', async (t) => {
@@ -1140,16 +1167,37 @@ test('Kude 主导航、详情和窄屏下的页面标题保持一致', async (t)
       await el.screenshot({ path: 'artifacts/audit-' + label + '.png', animations: 'disabled', scale: 'css' })
   }
   const full = () => page.setViewportSize({ width: 1220, height: 750 })
+  const state = await g.action('state')
+  await g.action('library', {
+    projectId: state.project.id,
+    op: 'save',
+    expectedTeam: false,
+    base: 0,
+    path: '密钥轮换',
+    content: '测试文档的正文',
+  })
   const module = async (name) => {
     await full()
-    await page.locator('.nav').getByTitle(name, { exact: true }).first().click()
-    await page.locator('.pageHeader h1').filter({ hasText: name }).waitFor()
+    const inWorkspace = ['待办与跟进', '项目总览', '协作动态'].includes(name)
+    await page
+      .locator('.nav')
+      .getByTitle(inWorkspace ? '工作台' : name, { exact: true })
+      .first()
+      .click()
+    if (inWorkspace) {
+      await page.locator('.hubBar').getByTitle(name, { exact: true }).click()
+      await page
+        .locator('.hubBar [aria-current=page]')
+        .filter({ hasText: name === '项目总览' ? '总览' : name === '待办与跟进' ? '待办' : '动态' })
+        .waitFor()
+    } else await page.locator('.pageHeader h1').filter({ hasText: name }).waitFor()
   }
   const testHeader = async (name, width) => {
     const result = await page.evaluate(() => {
-      const header = document.querySelector('.pageHeader')
+      const hub = document.querySelector('.workspaceHeader')
+      const header = hub || document.querySelector('.pageHeader')
       const current = document.querySelector('.nav [aria-current=page]')
-      const title = header.querySelector('h1')
+      const title = hub ? hub.querySelector('[aria-current=page]') : header.querySelector('h1')
       const icon = title.querySelector('svg')
       const clipped = [
         ...document.querySelectorAll(
@@ -1159,11 +1207,15 @@ test('Kude 主导航、详情和窄屏下的页面标题保持一致', async (t)
         .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
         .map((el) => [el.className, el.scrollWidth - el.clientWidth])
       const box = icon?.getBoundingClientRect()
-      const match = !!icon && icon.innerHTML === current?.querySelector('svg')?.innerHTML
+      const match = hub
+        ? current?.title === '工作台' && !!title.getAttribute('aria-label')
+        : !!icon &&
+          (current
+            ? icon.innerHTML === current.querySelector('svg')?.innerHTML
+            : header.dataset.page === 'settings')
       const visible =
-        box?.width === 16 &&
-        box?.height === 16 &&
-        title.clientWidth > 48 &&
+        (hub || (box?.width === 16 && box?.height === 16)) &&
+        title.clientWidth > (hub ? 24 : 48) &&
         title.scrollWidth <= title.clientWidth + 1 &&
         title.getBoundingClientRect().height <= 46
       const buttons = [...header.querySelectorAll('button')].filter(
@@ -1187,17 +1239,17 @@ test('Kude 主导航、详情和窄屏下的页面标题保持一致', async (t)
       errors.push([name, width, result])
   }
   await page.goto(g.url)
-  const root = page.locator('.pageHeader')
+  const root = page.locator('.workspaceHeader, .pageHeader:not([data-page="inbox"])').first()
   for (const [name, key] of [
-    ['收件箱', 'inbox'],
+    ['待办与跟进', 'inbox'],
     ['项目 Agent', 'agents'],
-    ['项目知识', 'library'],
+    ['资料库', 'library'],
     ['项目设置', 'settings'],
     ['协作动态', 'activity'],
     ['项目总览', 'overview'],
   ]) {
     await module(name)
-    if (key === 'library') await page.locator('.kb-doc-head .kb-breadcrumb svg').first().waitFor()
+    if (key === 'library') await page.locator('.docControls svg').first().waitFor()
     if (key === 'inbox') await page.locator('.inboxPreviewBody h2 svg').first().waitFor()
     await snap(key + '-top', root)
     if (key !== 'settings') {
@@ -1232,32 +1284,37 @@ test('Kude 主导航、详情和窄屏下的页面标题保持一致', async (t)
       await page.keyboard.press('Escape')
       await page.locator('.task:focus').waitFor()
       await page.keyboard.press('/')
-      await page.locator('[aria-label="搜索当前收件箱"]:focus').waitFor()
+      await page.locator('[aria-label="搜索当前待办与跟进"]:focus').waitFor()
       await full()
     }
     if (key === 'library') {
-      const search = page.getByLabel('搜索文件路径或文本内容', { exact: true })
+      const search = page.getByLabel('搜索标题和正文', { exact: true })
       await search.fill('密钥轮换')
-      await page.locator('.kb-list').getByText('密钥轮换.md', { exact: true }).click()
-      await page.locator('.kb-breadcrumb').getByText('密钥轮换.md', { exact: true }).waitFor()
-      const tabs = page.locator('.kb-tabs button')
-      await tabs.first().press('ArrowRight')
-      assert.equal(await tabs.nth(1).evaluate((n) => n === document.activeElement), true)
-      await page.keyboard.press('Enter')
-      await search.waitFor({ state: 'detached' })
-      await tabs.first().click()
+      await page.locator('.docList').getByText('密钥轮换', { exact: true }).click()
+      await page
+        .locator('.docSheet')
+        .getByText(/测试文档的正文/)
+        .waitFor()
       assert.equal(await search.inputValue(), '密钥轮换')
-      await page.locator('.kb-breadcrumb').getByText('密钥轮换.md', { exact: true }).waitFor()
-      await page.getByTitle('展开阅读', { exact: true }).click()
-      await page.locator('dialog .kb-breadcrumb svg').first().waitFor()
-      await page.keyboard.press('Escape')
+      await search.clear()
+      const sort = page.getByRole('group', { name: '浏览方式' })
+      await sort.getByRole('button', { name: '最近更新' }).click()
+      assert.equal(await sort.getByRole('button', { name: '最近更新' }).getAttribute('aria-pressed'), 'true')
+      await sort.getByRole('button', { name: '目录' }).click()
+      await search.fill('密钥轮换')
+      await page.locator('.docList').getByText('密钥轮换', { exact: true }).waitFor()
+      await page.setViewportSize({ width: 390, height: 740 })
+      await page.locator('.docList').getByText('密钥轮换', { exact: true }).click()
+      await page.locator('.docSheet').waitFor()
+      await page.keyboard.press('Control+f')
+      await page.locator('.docIndex input:focus').waitFor()
     }
   }
   await page.keyboard.press('Control+b')
   await page.locator('.compactNav').waitFor()
   await testHeader('收起侧栏', 1220)
-  await page.keyboard.press('Control+k')
-  await page.getByRole('combobox', { name: '搜索项目' }).fill('项目 Agent')
+  await page.keyboard.press('Control+Shift+p')
+  await page.getByRole('combobox', { name: '快捷操作' }).fill('项目 Agent')
   await page.getByRole('option').filter({ hasText: '打开项目 Agent' }).click()
   await root.locator('h1').filter({ hasText: '项目 Agent' }).waitFor()
   await testHeader('搜索跳转', 1220)
@@ -1273,9 +1330,445 @@ test('Kude 主导航、详情和窄屏下的页面标题保持一致', async (t)
   await snap('light-agent')
   await page.keyboard.press('Escape')
   await page.locator('.agentRow .profileBtn:focus').waitFor()
-  for (const name of ['收件箱', '项目知识', '项目总览', '协作动态', '项目设置', '项目 Agent']) {
+  for (const name of ['待办与跟进', '资料库', '项目总览', '协作动态', '项目设置', '项目 Agent']) {
     await module(name)
     await testHeader('浅色 · ' + name, 1220)
   }
+  assert.deepEqual(errors, [])
+})
+
+test('项目身份 · 备注只改本机，管理员可在窄屏撤销和更换邀请', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'kude-identity-ui-'))
+  const relay = await createRelay({ port: 0, dbPath: ':memory:' })
+  const host = await openGateway({ dir, demo: false })
+  let browser
+  t.after(async () => {
+    await browser?.close()
+    await host.close()
+    await relay.close()
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 })
+  })
+  const p = await host.action('createProject', { name: '项目', owner: '周' })
+  const { invite } = await host.action('hostProject', { projectId: p.id, url: relay.url })
+  browser = await chromium.launch({ headless: true, channel: process.env.WORKSPACE_BROWSER || 'msedge' })
+  const page = await browser.newPage({ reducedMotion: 'reduce' })
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.setDefaultTimeout(8000)
+  await teamUI(page, host)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await page.locator('.profileRow').click()
+  const name = (await host.action('state')).relay.memberId
+  const dialog = page.getByRole('dialog')
+  await dialog.getByText('…' + name.slice(-8)).waitFor()
+  await button('添加备注').click()
+  await dialog.getByLabel('本机备注', { exact: true }).fill('测试电脑')
+  await button('保存备注').click()
+  await dialog.getByText('测试电脑', { exact: true }).waitFor()
+  assert.equal((await host.action('state')).relay.memberId, name)
+  await page.keyboard.press('Escape')
+  await page.locator('.nav').getByTitle('项目设置', { exact: true }).first().click()
+  await button('邀请记录').click()
+  await page.setViewportSize({ width: 360, height: 740 })
+  await dialog.getByText('尾号 ' + invite.slice(-4)).waitFor()
+  assert(!(await dialog.innerText()).includes(invite))
+  await button('撤销并换新').click()
+  await button('确认换新').click()
+  await dialog.getByText(/新邀请码已生成/).waitFor()
+  const second = (await host.action('state')).relay.invite
+  assert.ok(second && second !== invite)
+  await dialog.getByRole('button', { name: '邀请记录' }).click()
+  await dialog.getByText('尾号 ' + second.slice(-4)).waitFor()
+  await button('撤销').click()
+  await button('确认撤销').click()
+  await dialog.getByText('已撤销', { exact: true }).nth(1).waitFor()
+  assert.equal(await button('撤销').count(), 0)
+  assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  assert.ok(!(await host.action('state')).relay.invite)
+  assert.deepEqual(errors, [])
+})
+
+test('Kude Relay · 独立只读运维页启动、刷新和锁定，不保存密钥', async (t) => {
+  const opsKey = 'local-test-'.repeat(4)
+  const relay = await createRelay({ port: 0, dbPath: ':memory:', opsKey, opsPort: 0 })
+  const browser = await chromium.launch({
+    headless: true,
+    channel: process.env.WORKSPACE_BROWSER || 'msedge',
+  })
+  t.after(async () => {
+    await browser.close()
+    await relay.close()
+  })
+  const dir = await mkdtemp(join(tmpdir(), 'kude-ops-ui-'))
+  const a = await openGateway({ dir: join(dir, 'a'), demo: false })
+  const b = await openGateway({ dir: join(dir, 'b'), demo: false })
+  t.after(async () => {
+    await b.close()
+    await a.close()
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 })
+  })
+  const project = await a.action('createProject', { name: '隐私测试项目', owner: '隐私成员一' })
+  const { invite } = await a.action('hostProject', { projectId: project.id, url: relay.url })
+  await b.action('joinProject', { owner: '隐私成员二', url: relay.url, invite })
+  await a.action('invite', { projectId: project.id })
+  const page = await browser.newPage({ viewport: { width: 920, height: 740 } })
+  page.setDefaultTimeout(5000)
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto(relay.opsUrl)
+  const login = async (v) => {
+    await page.getByLabel('运维密钥').fill(v)
+    await page.getByRole('button', { name: '查看状态' }).click()
+  }
+  await login('wrong')
+  await page.getByText(/运维密钥无效/).waitFor()
+  await login(opsKey)
+  await page.getByText('名册可读').waitFor()
+  assert.equal(await page.locator('.strip small').first().innerText(), '在线网关')
+  assert.equal(await page.locator('#online').textContent(), '2')
+  assert.equal(await page.locator('#members').textContent(), '2')
+  assert.equal(await page.locator('#projects').textContent(), '1')
+  assert.ok(!(await page.locator('body').innerText()).includes('隐私'))
+  await page.getByRole('button', { name: '刷新' }).click()
+  await page.waitForFunction(() => !document.getElementById('refresh').disabled)
+  await page.screenshot({ path: 'artifacts/kude-relay-ops.png', fullPage: true })
+  await page.setViewportSize({ width: 320, height: 740 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.getByRole('button', { name: '锁定' }).click()
+  assert.equal(await page.getByLabel('运维密钥').inputValue(), '')
+  assert.equal(await page.locator('#panel').isVisible(), false)
+  assert.equal(await page.evaluate(() => sessionStorage.length + localStorage.length), 0)
+  assert.deepEqual(errors, [])
+})
+
+test('项目身份 · 同名成员独立、添加设备、任命与撤销、移交和密钥恢复', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'kude-devices-'))
+  const relay = await createRelay({ port: 0, dbPath: ':memory:' })
+  let browser, a, b, extra, replacement, rescued
+  t.after(async () => {
+    await browser?.close()
+    await a?.close()
+    await b?.close()
+    await extra?.close()
+    await replacement?.close()
+    await rescued?.close()
+    await relay.close()
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 })
+  })
+  const native = process.env.KUDE_IDENTITY_FIXTURE === 'stdin'
+  const urls = native ? JSON.parse((await import('node:fs')).readFileSync(0, 'utf8')) : []
+  async function profile(name) {
+    if (!native) return openGateway({ dir: join(dir, name), demo: false })
+    const url = urls.shift()
+    const { origin, hash } = new URL(url)
+    assert.ok(origin.startsWith('http://127.0.0.1:'))
+    return {
+      url,
+      origin,
+      close: async () => {},
+      async action(action, data = {}) {
+        const response = await fetch(origin + '/api', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer ' + hash.slice(9) },
+          body: JSON.stringify({ action, data }),
+        })
+        const result = await response.json()
+        if (!response.ok) throw Error(result.error)
+        return result
+      },
+    }
+  }
+  a = await profile('one')
+  b = await profile('two')
+  const p = await a.action('createProject', { name: '移动端工作组', owner: '周然' })
+  const { invite } = await a.action('hostProject', { projectId: p.id, url: relay.url })
+  await b.action('joinProject', { url: relay.url, owner: '周然', invite })
+  browser = await chromium.launch({ headless: true, channel: process.env.WORKSPACE_BROWSER || 'msedge' })
+  const errors = []
+  const open = async (gateway) => {
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 360, height: 700 } })
+    page.setDefaultTimeout(8000)
+    page.on('pageerror', (e) => errors.push(e.message))
+    await teamUI(page, gateway)
+    await page.getByRole('button', { name: '导航', exact: true }).click()
+    await page.locator('.profileRow').click()
+    await page.getByRole('button', { name: /我的设备/ }).click()
+    return page
+  }
+  const one = await open(a),
+    two = await open(b)
+  if (native && process.env.KUDE_TEST_REQUEST_DIR) {
+    const path = '交付/预览范围.md'
+    await a.action('library', {
+      projectId: p.id,
+      op: 'save',
+      path,
+      base: 0,
+      content: '本次预览只开放给项目成员。',
+      expectedTeam: true,
+    })
+    const main = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 1240, height: 800 } })
+    main.setDefaultTimeout(10000)
+    main.on('pageerror', (e) => errors.push(e.message))
+    await teamUI(main, a)
+    await main.locator('.nav').getByTitle('资料库', { exact: true }).click()
+    await main.getByText('本次预览只开放给项目成员。').first().waitFor()
+    await main.getByRole('button', { name: '查阅权限', exact: true }).click()
+    const panel = main.getByRole('dialog')
+    await panel.getByRole('switch', { name: 'Codex' }).waitFor()
+    assert.equal(await panel.getByRole('switch').count(), 3)
+    const grant = panel.getByRole('switch', { name: 'Codex' })
+    await grant.focus()
+    await grant.press('Space')
+    await panel.getByRole('switch', { name: 'Codex', checked: true }).waitFor()
+    assert.ok(await grant.evaluate((el) => el === document.activeElement))
+    await panel.locator('.readerExample').filter({ hasText: path }).waitFor()
+    await main.screenshot({ path: 'artifacts/flow-readers.png' })
+    await main.setViewportSize({ width: 380, height: 760 })
+    assert.ok(await panel.locator('.modalBody').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    await main.setViewportSize({ width: 1240, height: 800 })
+    await grant.click()
+    await panel.getByRole('switch', { name: 'Codex', checked: false }).waitFor()
+    assert.equal(await panel.locator('.readerExample').count(), 0)
+    await main.keyboard.press('Escape')
+    const { requestMaterial } = await import('../sdk/host.mjs')
+    const ask = (args) => requestMaterial('codex', 'unpaired', args, process.env.KUDE_TEST_REQUEST_DIR, 0)
+    const ticket = await ask({ query: '周然', question: '预览是否开放？' })
+    await main.locator('.reviewOffers').click()
+    await panel.getByText('预览是否开放？').waitFor()
+    const room = panel.locator('.askTargets select').nth(1)
+    if (!(await room.inputValue())) await room.selectOption({ index: 1 })
+    await panel.locator('.askTargets select').last().selectOption({ index: 1 })
+    await main.screenshot({ path: 'artifacts/flow-question.png' })
+    await panel.getByRole('button', { name: '以我的名义发送一次' }).click()
+    await panel.waitFor({ state: 'hidden' })
+    const pending = await ask({ requestId: ticket.requestId })
+    assert.match(pending.hint, /已发送/)
+    await main.close()
+  }
+  extra = await profile('third')
+  replacement = await profile('new')
+
+  const click = (page, name) => page.getByRole('button', { name, exact: true }).click()
+  const connect = async (gateway, text, reset = false) => {
+    const page = await browser.newPage({ viewport: { width: 360, height: 720 }, reducedMotion: 'reduce' })
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.setDefaultTimeout(8000)
+    await teamUI(page, gateway)
+    await click(page, '关联已有设备')
+    await page.getByPlaceholder('粘贴完整信息').fill(text)
+    await page.getByPlaceholder('例如，办公笔记本').fill('笔记本')
+    if (reset) {
+      assert.ok(await page.getByRole('button', { name: '恢复身份' }).isDisabled())
+      await page.getByRole('checkbox').check()
+    }
+    await click(page, reset ? '恢复身份' : '关联此设备')
+    await page.getByRole('dialog').waitFor({ state: 'hidden' })
+    return page
+  }
+  if (native) await one.getByRole('dialog').screenshot({ path: 'artifacts/identity-devices.png' })
+  await one.getByRole('button', { name: /添加设备/ }).click()
+  await click(one, '生成配对码')
+  const packet = await one.locator('.idPacket').innerText()
+  assert.equal(packet.split('\n').length, 4)
+  assert.ok(await one.getByRole('dialog').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  assert.ok(!JSON.stringify(await a.action('state')).includes(packet.split('\n').at(-1)))
+  await connect(extra, packet)
+  await one.getByText(/设备已关联/).waitFor()
+  await click(one, '返回设备列表')
+  await one.getByText('笔记本', { exact: true }).waitFor()
+  await one.getByRole('button', { name: /身份恢复/ }).click()
+  await click(one, '生成恢复密钥')
+  const recovery = await one.locator('.idPacket').innerText()
+  await one.keyboard.press('Escape')
+  await one.setViewportSize({ width: 1200, height: 760 })
+  await one.locator('.nav').getByTitle('项目设置', { exact: true }).first().click()
+  await one.locator('.prefMembers summary').filter({ hasText: '2 人 · 3 台设备' }).click()
+  await one.locator('.prefMember').filter({ hasText: '笔记本' }).waitFor()
+  if (native) await one.locator('.prefMembers').screenshot({ path: 'artifacts/identity-people.png' })
+  assert.equal(await one.locator('.prefMember').count(), 2)
+  const protection = one.locator('.deviceSecurity')
+  await protection.locator('summary').click()
+  await protection.getByRole('switch').click()
+  const [policyResponse] = await Promise.all([
+    one.waitForResponse(
+      (r) => r.url().endsWith('/api') && r.request().postDataJSON()?.action === 'deviceTrust',
+    ),
+    click(protection, '确认开启'),
+  ])
+  assert.ok(policyResponse.ok(), await policyResponse.text())
+  await protection.getByText('2 台设备暂停收发').waitFor()
+  const peerState = await b.action('state', { projectId: p.id })
+  const account = peerState.relay.members.find((m) => m.id === peerState.relay.memberId)
+  const device = protection.locator('.trustRow').filter({ hasText: account.id.slice(-8) })
+  await click(device, '核对指纹')
+  await device.getByRole('textbox').fill('0'.repeat(64))
+  assert.ok(await device.getByRole('button', { name: '确认一致' }).isDisabled())
+  await device.getByRole('textbox').fill(account.fingerprint)
+  await click(device, '确认一致')
+  await device.getByText(/已核对/).waitFor()
+  await protection.getByText('1 台设备暂停收发').waitFor()
+  if (native) {
+    await one.locator('.toast').first().waitFor({ state: 'hidden' })
+    await protection.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await one.screenshot({ path: 'artifacts/identity-settings-full.png', animations: 'disabled' })
+    await protection.screenshot({ path: 'artifacts/identity-protection.png' })
+  }
+  await one.setViewportSize({ width: 360, height: 700 })
+  assert.ok(await protection.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  if (native) {
+    await protection.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await one.screenshot({ path: 'artifacts/identity-settings-phone.png', animations: 'disabled' })
+  }
+  await one.setViewportSize({ width: 1200, height: 760 })
+  // Same group post, two independently protected devices. One is verified,
+  // the laptop remains queued until its owner confirms its fingerprint.
+  const body = '设备核对后再投递给笔记本'
+  await one.locator('.roomLink').filter({ hasText: '综合讨论' }).click()
+  const draft = one.locator('#compose')
+  await draft.fill(body)
+  const held = one.locator('.deliveryHold')
+  await held.getByText(/其他人仍能看到消息/).waitFor()
+  if (native) await one.screenshot({ path: 'artifacts/identity-before-send.png', animations: 'disabled' })
+  await click(held, '核对设备指纹')
+  const preflight = one.getByRole('dialog', { name: '核对设备指纹' })
+  await preflight.getByText(/笔记本/).waitFor()
+  await click(preflight, '返回编辑')
+  assert.equal(await draft.inputValue(), body)
+  const [post] = await Promise.all([
+    one.waitForResponse((r) => r.url().endsWith('/api') && r.request().postDataJSON()?.action === 'send'),
+    click(one, '发送消息'),
+  ])
+  const sent = await post.json()
+  assert.ok(sent.id, JSON.stringify(sent))
+  const details = () => a.action('deliveryDetails', { projectId: p.id, id: sent.id })
+  const laptop = await extra.action('state', { projectId: p.id })
+  const print = laptop.relay.members.find((m) => m.id === laptop.relay.memberId).fingerprint
+  await one.locator('.nav').getByTitle('工作台', { exact: true }).click()
+  await one.locator('.hubBar').getByTitle('待办与跟进', { exact: true }).click()
+  await one.locator('.inboxTabs button').filter({ hasText: '投递队列' }).click()
+  await one.locator('.inboxRows button.task').filter({ hasText: body }).click()
+  await one
+    .locator('.inboxPreview')
+    .getByRole('button', { name: /投递详情/ })
+    .first()
+    .click()
+  const receipt = one.getByRole('dialog', { name: '投递详情', exact: true })
+  await receipt.getByRole('button', { name: '核对设备指纹' }).waitFor()
+  // The blocked recipient is known locally, before the verified device's
+  // receipt can travel back over the relay. Wait for that receipt only.
+  let partial = await details()
+  for (let i = 0; i < 80 && partial.summary.queued === 2; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    partial = await details()
+  }
+  assert.equal(partial.summary.delivered + partial.summary.read, 1)
+  assert.equal(partial.summary.queued, 1)
+  assert.equal(partial.recipients.find((r) => r.state === 'queued').verifyDevice, laptop.relay.memberId)
+  await click(receipt, '核对设备指纹')
+  const confirm = one.getByRole('dialog', { name: '核对设备指纹' })
+  await confirm.waitFor()
+  await one.keyboard.press('Escape')
+  await receipt.waitFor()
+  await click(receipt, '核对设备指纹')
+  await confirm.waitFor()
+  const bounds = await confirm.boundingBox()
+  assert.ok(Math.abs(bounds.x + bounds.width / 2 - one.viewportSize().width / 2) < 2)
+  const localPrint = await confirm.locator('.idSummary code').innerText()
+  const field = confirm.getByRole('textbox')
+  for (const [wrong, reason] of [
+    [localPrint, '这是本机指纹'],
+    [account.fingerprint, '另一台设备的指纹'],
+    [print.slice(0, 16), '指纹不完整'],
+  ]) {
+    await field.fill(wrong)
+    await confirm.getByText(reason).waitFor()
+    assert.ok(await confirm.getByRole('button', { name: '确认一致' }).isDisabled())
+  }
+  assert.equal((await details()).summary.queued, 1)
+  await field.fill(print.toUpperCase().match(/.{8}/g).join(' '))
+  await confirm.getByText(/确认后会自动发送/).waitFor()
+  await one.setViewportSize({ width: 360, height: 700 })
+  assert.ok(await confirm.locator('.modalBody').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  await one.setViewportSize({ width: 1200, height: 760 })
+  if (native) await confirm.screenshot({ path: 'artifacts/identity-confirm.png' })
+  await click(confirm, '确认一致')
+  await receipt.waitFor()
+  for (let i = 0; i < 80 && (await details()).summary.queued; i++) await new Promise((r) => setTimeout(r, 60))
+  assert.equal((await details()).summary.queued, 0)
+  await one.keyboard.press('Escape')
+  await one.locator('.nav').getByTitle('项目设置', { exact: true }).first().click()
+  await one.locator('.prefMembers:not([open]) summary').click()
+  await protection.locator('summary').click()
+  await click(device, '查看指纹')
+  await click(device, '撤销核对')
+  await device.getByText(/待核对/).waitFor()
+  await protection.getByRole('switch').click()
+  await click(protection, '确认关闭')
+  await protection.getByText('端到端加密', { exact: true }).waitFor()
+  await protection.locator('summary').click()
+  await click(one, '设为管理员')
+  await click(one.getByRole('dialog'), '设为管理员')
+  await one.getByRole('dialog').waitFor({ state: 'hidden' })
+  const peerRow = one.locator('.prefMember').filter({ hasNotText: '笔记本' })
+  await click(peerRow, '取消管理员权限')
+  await click(one.getByRole('dialog'), '取消管理员权限')
+  await peerRow.getByRole('button', { name: '设为管理员' }).waitFor()
+  await two.keyboard.press('Escape')
+  await two.setViewportSize({ width: 1150, height: 730 })
+  await two.locator('.nav').getByTitle('工作台', { exact: true }).click()
+  await two.locator('.hubBar').getByTitle('项目总览', { exact: true }).click()
+  const button = (page, name) => page.getByRole('button', { name, exact: true })
+  const offer = async (viaNotice = false) => {
+    await button(one, '移交管理权').click()
+    const send = button(one, '发起移交')
+    assert.ok(await send.isDisabled())
+    await one.getByRole('radiogroup', { name: '接任设备' }).getByRole('radio').check()
+    await send.click()
+    if (viaNotice) await button(two, '查看管理员移交请求').click()
+    await button(two, '确认接任管理员').waitFor()
+    assert.equal(await button(two, '邀请记录').count(), 0)
+  }
+  await offer(true)
+  await button(one, '撤回移交').click()
+  await button(two, '确认接任管理员').waitFor({ state: 'hidden' })
+  await offer()
+  await two.setViewportSize({ width: 360, height: 700 })
+  assert.ok(await two.locator('.transferPanel').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  await button(two, '确认接任管理员').click()
+  await button(one, '邀请记录').waitFor({ state: 'hidden' })
+  await button(two, '邀请记录').click()
+  await two.getByRole('dialog', { name: '邀请记录' }).waitFor()
+  assert.equal((await b.action('state')).relay.admin, true)
+  assert.equal((await a.action('state')).relay.admin, false)
+  await assert.rejects(a.action('invite', { projectId: p.id }), /管理员/)
+  assert.ok((await b.action('invite', { projectId: p.id })).invite)
+  const returned = await connect(replacement, recovery, true)
+  const restored = await replacement.action('state')
+  assert.equal(restored.project.owner, '周然')
+  assert.equal(restored.relay.admin, false)
+  await two.keyboard.press('Escape')
+  await two.locator('.prefMembers summary').filter({ hasText: '2 人' }).waitFor()
+  assert.equal((await a.action('state')).relay.status, 'unauthorized')
+  assert.equal((await extra.action('state')).relay.status, 'unauthorized')
+  await returned.getByRole('button', { name: '导航', exact: true }).click()
+  await returned.locator('.profileRow').click()
+  await returned.getByRole('button', { name: /我的设备/ }).click()
+  await returned.locator('.idContact summary').click()
+  await returned.getByRole('radio').check()
+  await click(returned, '确认委托')
+  await returned.getByRole('button', { name: '取消委托' }).waitFor()
+  if (native) await returned.getByRole('dialog').screenshot({ path: 'artifacts/identity-contact.png' })
+  await two.locator('.prefMembers summary').click()
+  await click(two, '协助恢复')
+  const assist = two.getByRole('dialog')
+  assert.ok(await button(assist, '生成一次性恢复信息').isDisabled())
+  await assist.getByRole('checkbox').check()
+  await click(assist, '生成一次性恢复信息')
+  const assisted = await assist.locator('.idPacket').innerText()
+  rescued = await profile('recovered')
+  await connect(rescued, assisted, true)
+  assert.equal((await rescued.action('state')).project.owner, '周然')
+  assert.equal((await replacement.action('state')).relay.status, 'unauthorized')
   assert.deepEqual(errors, [])
 })

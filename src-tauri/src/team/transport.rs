@@ -92,7 +92,20 @@ fn send(c: &mut Core, pid: &str, packet: &Value) -> bool {
     {
         return false;
     }
-    link.write(&c.tx, json!({"op":"route","data":packet}))
+    let Some(peer) = rows(&c.projects[pid]["peers"])
+        .iter()
+        .find(|a| a["id"] == packet["to"])
+    else {
+        return false;
+    };
+    let Some(sealed) = link
+        .channel
+        .as_ref()
+        .and_then(|ch| ch.seal(name(&peer["memberId"]), packet))
+    else {
+        return false;
+    };
+    link.write(&c.tx, json!({"op":"route","data":sealed}))
 }
 
 fn batch(c: &mut Core, pid: &str) -> Result<bool, String> {
@@ -115,6 +128,14 @@ fn batch(c: &mut Core, pid: &str) -> Result<bool, String> {
             continue;
         }
         let local = a["local"] == true;
+        if !local
+            && !c.team.links[pid]
+                .channel
+                .as_ref()
+                .is_some_and(|ch| ch.allows(name(&a["memberId"])))
+        {
+            continue;
+        }
         let list = if local && a["paused"] == true {
             &mut paused
         } else {

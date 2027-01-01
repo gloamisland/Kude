@@ -2,13 +2,14 @@
 //! mirror per source. The desktop and standalone server share the disk format.
 mod changes;
 mod discovery;
+pub(crate) use discovery::library_context;
 mod discussions;
 pub use discussions::brief;
 mod git;
 mod proposals;
 mod questions;
 mod scheduler;
-pub use scheduler::{busy, migrate_reads, Background};
+pub use scheduler::{busy, migrate_reads};
 #[cfg(test)]
 mod tests;
 pub use git::file_path;

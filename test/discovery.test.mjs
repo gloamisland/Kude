@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { discoveryTool, findContext } from '../gateway/discovery.mjs'
@@ -9,7 +7,7 @@ import { attach } from '../scripts/mcp-client.mjs'
 import { isolatedProfile } from './host-fixture.mjs'
 
 test(
-  'find_context 使用真实 MCP 和本机 Git 版本，先查空间关联，再按页查看 60 条以后的文件，不登记阅读',
+  '真实 MCP 按页发现关联标题，正文按需搜索，旧引用仍可核实，不泄露本机仓库内容',
   { timeout: 40000 },
   async (t) => {
     const profile = isolatedProfile(t)
@@ -20,37 +18,8 @@ test(
       await g.close()
       profile.cleanup()
     })
-    const { cwd, env } = profile
-    const git = (...args) =>
-      execFileSync(
-        'git',
-        [
-          '-c',
-          'init.templateDir=',
-          '-c',
-          'core.hooksPath=' + join(profile.root, 'no-hooks'),
-          '-c',
-          'user.name=Fixture',
-          '-c',
-          'user.email=fixture@localhost',
-          '-c',
-          'commit.gpgSign=false',
-          '-c',
-          'core.autocrlf=false',
-          ...args,
-        ],
-        { cwd, env, windowsHide: true, encoding: 'utf8', stdio: 'pipe' },
-      ).trim()
-    git('init', '-b', 'release/v2')
-    for (let i = 0; i < 64; i++) writeFileSync(join(cwd, 'a' + i + '.md'), 'amount PRIVATE_EXCERPT')
-    mkdirSync(join(cwd, '退款'))
     const path = '退款/契约.md'
-    writeFileSync(join(cwd, path), 'amount PRIVATE_EXCERPT')
-    git('add', '.')
-    git('commit', '-m', 'PRIVATE_TITLE')
-    const head = git('rev-parse', 'HEAD')
-    writeFileSync(join(cwd, path), 'PRIVATE_WORKTREE')
-
+    const head = 'b'.repeat(40)
     const { id: projectId } = await g.action('createProject', { name: '项目', owner: '甲' })
     const act = (op, data = {}) => g.action(op, { projectId, ...data })
     const spaceId = (await act('state')).spaces[0].id
@@ -60,9 +29,9 @@ test(
     const find = (options = {}) =>
       host.call('find_context', { spaceId, query: 'amount 退款，AMOUNT', ...options })
     const empty = await find()
-    assert.equal(empty.knowledge.status, 'unconfigured')
-    assert.equal(empty.knowledge.total, null)
-    assert.deepEqual(await host.call('check_updates'), { configured: false, changes: null, snapshotId: null })
+    assert.equal(empty.knowledge.source, 'library')
+    assert.equal(empty.knowledge.total, 0)
+    assert.deepEqual(await host.call('check_updates'), { configured: true, changes: [] })
     assert.equal(empty.collaborators[0].id, peer.id)
     const reference = '[资料版本 ' + head + '] 请核对本次验收结果。'
     const post = await act('send', { spaceId, kind: 'post', to: '*', body: reference })
@@ -72,31 +41,50 @@ test(
       comparison: 'not_connected',
       stale: false,
     })
-    await act('gitConfigure', { remote: cwd })
-    assert.equal((await thread()).post.citation.comparison, 'same')
+    await assert.rejects(act('gitConfigure', { remote: profile.cwd }), /项目资料已改用资料库/)
     const viaInbox = (await host.call('check_inbox')).find((item) => item.id === post.id)
     assert.equal(viaInbox.body, reference)
-    assert.equal(viaInbox.citation.comparison, 'same')
+    assert.equal(viaInbox.citation.comparison, 'not_connected')
     const messagesBefore = (await act('state')).messages
-    assert.deepEqual(messagesBefore.map((m) => m.id), [post.id])
-    await act('setRefs', { spaceId, refs: [path, '../PRIVATE_LOCAL'] })
+    assert.deepEqual(
+      messagesBefore.map((m) => m.id),
+      [post.id],
+    )
+    const refs = [path, ...Array.from({ length: 64 }, (_, i) => '资料/amount-' + i)]
+    for (const title of refs)
+      await act('library', {
+        op: 'save',
+        path: title,
+        base: 0,
+        content: 'amount PRIVATE_EXCERPT',
+        expectedTeam: false,
+      })
+    await act('setRefs', { spaceId, refs: [...refs, '../PRIVATE_LOCAL', '../退款_PRIVATE'] })
+    const brief = await host.call('space_brief', { spaceId })
+    assert.deepEqual(brief.knowledge.paths, refs.slice(0, 16))
+    assert.equal(brief.knowledge.nextRefOffset, 16)
+    assert.equal(brief.knowledge.referenceCount, 65)
+    const last = await host.call('space_brief', { spaceId, refOffset: 64 })
+    assert.deepEqual(last.knowledge.paths, refs.slice(64))
+    assert.equal(last.knowledge.nextRefOffset, null)
+    const available = await host.call('search_files', { query: 'PRIVATE_EXCERPT' })
+    assert.equal(available.length, 60)
+    assert.ok(!JSON.stringify(available).includes('PRIVATE_EXCERPT'))
     const before = (await act('state')).knowledge.readsVersion
     const result = await find()
     assert.deepEqual(result.keywords, ['amount', '退款'])
     assert.equal(result.knowledge.total, 65)
     assert.equal(result.knowledge.truncated, true)
-    assert.equal(result.knowledge.branch, 'release/v2')
-    assert.equal(result.knowledge.head, head)
-    assert.ok(result.knowledge.snapshotId)
-    assert.equal(result.knowledge.files[0].path, path)
-    assert.ok(result.knowledge.files[0].linked)
-    assert.deepEqual(result.knowledge.files[0].matchedBy, { path: ['退款'], content: ['amount'] })
+    assert.equal(result.knowledge.scope, 'linkedTitles')
+    assert.equal(result.knowledge.head, undefined)
+    assert.ok(result.knowledge.files.every((row) => row.linked))
     assert.deepEqual(result.collaborators[0].matchedBy, { name: ['退款'], role: ['amount'] })
     assert.equal(result.nextOffset, 10)
     const paths = new Set()
     let page = result
     for (;;) {
-      assert.equal(page.knowledge.head, head)
+      assert.equal(page.knowledge.source, 'library')
+      assert.ok(!JSON.stringify(page).includes(head))
       assert.ok(!JSON.stringify(page).includes('PRIVATE'))
       assert.ok(!JSON.stringify(page).includes('workspace-cli-'))
       for (const row of page.knowledge.files) {
@@ -104,21 +92,16 @@ test(
         paths.add(row.path)
       }
       if (page.nextOffset === null) break
-      page = await find({
-        offset: page.nextOffset,
-        expectedHead: head,
-        expectedSnapshot: result.knowledge.snapshotId,
-      })
+      page = await find({ offset: page.nextOffset })
     }
     assert.equal(paths.size, 65)
+    assert.deepEqual(paths, new Set(refs))
     assert.equal(page.knowledge.truncated, false)
     assert.equal((await act('state')).knowledge.readsVersion, before)
     assert.deepEqual((await act('state')).messages, messagesBefore)
-    git('commit', '-am', 'new')
-    await act('gitSync')
-    assert.equal((await thread()).post.citation.comparison, 'different')
+    await assert.rejects(act('gitSync'), /项目资料已改用资料库/)
     await assert.rejects(find({ expectedHead: head, offset: 10 }), /重新查询/)
-    await assert.rejects(find({ expectedSnapshot: result.knowledge.snapshotId, offset: 10 }), /重新查询/)
+    await assert.rejects(find({ expectedSnapshot: head, offset: 10 }), /重新查询/)
     assert.deepEqual((await host.call('check_updates')).changes, [])
   },
 )
