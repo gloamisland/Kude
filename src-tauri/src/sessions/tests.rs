@@ -128,10 +128,10 @@ fn notch_renderer() {
     p["agents"][0]["name"] = json!("图像处理");
     p["agents"][1]["name"] = json!("分享页");
     if website {
-        p["name"] = json!("团队通讯录");
-        p["spaces"][0]["name"] = json!("综合讨论");
-        p["agents"][0]["name"] = json!("联系人导入");
-        p["agents"][1]["name"] = json!("文档整理");
+        p["name"] = json!("电商平台项目");
+        p["spaces"][0]["name"] = json!("优惠叠加需求");
+        p["agents"][0]["name"] = json!("订单结算");
+        p["agents"][1]["name"] = json!("规则整理");
     }
     c.db.execute("UPDATE projects SET data=? WHERE id='p'", [p.to_string()])
         .unwrap();
@@ -145,9 +145,9 @@ fn notch_renderer() {
     )
     .unwrap()
     .unwrap();
-    let sizing = if website { "导入与导出/导入失败怎么办.md" } else { "设计/相册缩略图.md" };
+    let sizing = if website { "业务规则/优惠计算规则.md" } else { "设计/相册缩略图.md" };
     let text = if website {
-        "打开原任务，查看失败的记录。".to_owned()
+        "先计算活动满减，再按剩余金额判断优惠券是否可用。".to_owned()
     } else {
         "预览图使用长边缩放。\n".repeat(160)
     };
@@ -258,7 +258,7 @@ fn notch_renderer() {
                 )
                 .unwrap(),
             "question" => {
-                let body = if website { "把只重试失败记录的步骤补进原文档吗？" } else { "分享页需要显示具体的拍摄时间吗？" };
+                let body = if website { "把满减和优惠券的叠加顺序写进规则吗？" } else { "分享页需要显示具体的拍摄时间吗？" };
                 sent = c.route("p","send",json!({"actor":"writer","message":{"kind":"ask","spaceId":"s","to":"me","body":body}})).unwrap();
                 sent["id"].clone()
             }
@@ -331,7 +331,7 @@ fn notch_renderer() {
     assert_eq!(reply["from"], "me");
     assert_eq!(reply["to"], "writer");
     if website {
-        assert_eq!(reply["body"], "可以，记得说明不用重新上传整个文件。");
+        assert_eq!(reply["body"], "可以，补上未达到用券门槛的情况。");
         return;
     }
     assert_eq!(reply["body"], "只显示日期，具体时间也隐藏吧。");

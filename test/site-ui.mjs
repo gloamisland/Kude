@@ -115,6 +115,13 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
       assert.equal(url.searchParams.get('theme'), 'dark')
       assert.equal(url.searchParams.get('lang'), en ? 'en' : 'zh-CN')
     }
+    const navigation = page.locator('nav a')
+    assert.deepEqual(await navigation.allTextContents(), en ? ['Get started', 'Docs'] : ['快速开始', '文档'])
+    assert.equal(await navigation.first().getAttribute('href'), '#start')
+    assert.doesNotMatch(
+      await page.locator('#tour').innerText(),
+      /通讯录|联系人导入|contacts|\b(?:Alex|Sam|Max|Jo)\b/i,
+    )
     const paths = ['quickstart', 'joining', 'relay']
     const cards = page.locator('#start .columns > div')
     assert.equal(await cards.count(), paths.length)
@@ -149,12 +156,27 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
       await awaitState('playing')
       await playback.click()
       await awaitState('paused')
+      await scene.locator('.zoom').click()
+      const pausedClip = page.locator('dialog[open] video')
+      await pausedClip.waitFor()
+      assert.equal(await pausedClip.evaluate((v) => v.paused), true)
+      await page.keyboard.press('Escape')
+      await awaitState('paused')
       await playback.click()
       await awaitState('playing')
-      await scene.locator('.zoom').click()
+      if (await scene.evaluate((el) => el.closest('article').classList.contains('f0'))) {
+        // Open in the same turn as a new load, before the first frame can arrive.
+        await scene.evaluate((el) => {
+          el.querySelector('video').load()
+          el.querySelector('.zoom').click()
+        })
+      } else await scene.locator('.zoom').click()
       await awaitState('away')
       await page.locator('dialog[open] video').waitFor()
+      await page.waitForFunction(() => document.querySelector('dialog[open] video')?.currentTime > 0)
       assert.equal(await page.locator('#caption').isVisible(), false)
+      await page.locator('dialog[open] video').dispatchEvent('error')
+      await page.locator('dialog[open] img').waitFor()
       await page.keyboard.press('Escape')
       await awaitState('playing')
       await scene.locator('video').evaluate(async (v) => {
@@ -175,9 +197,12 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     await page.locator('.demo').click()
     await page.waitForFunction(() => document.querySelector('.viewer video').currentTime > 0)
     await page.locator('.viewer video').evaluate((v) => {
-      v.currentTime = 21
+      v.currentTime = 22
     })
-    await page.locator('#caption').filter({ hasText: '12' }).waitFor()
+    await page
+      .locator('#caption')
+      .filter({ hasText: en ? 'original session' : '原对话' })
+      .waitFor()
     await page.locator('.viewer button').click()
     await page.waitForFunction(() => !document.querySelector('.viewer video').hasAttribute('src'))
     await width(1440)

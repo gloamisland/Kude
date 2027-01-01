@@ -157,36 +157,44 @@ const credit = viewer.querySelector('small')
 const steps = [
   [
     0,
-    'Alex 正在导入联系人，先看看同事留下的排查记录。',
-    'Alex checks the team’s troubleshooting notes before importing contacts.',
+    'Alex 在「电商平台项目」的资料库里查找团队已有的规则。',
+    'Alex opens the E-commerce Platform project to find the team’s existing rules.',
   ],
   [
-    5.8,
-    'Alex 的会话查阅 Sam 整理的《导入失败怎么办》。',
-    'Alex’s agent reads Sam’s guide to failed imports.',
+    6.17,
+    'Alex 的「订单结算」会话查阅了 Sam 维护的《优惠计算规则》。',
+    'Alex’s Checkout session reads the discount rules maintained by Sam.',
   ],
   [
-    10,
-    '100 条里有 12 条超时。重试会不会把其他 88 条再导入一次？',
-    '12 of 100 contacts timed out. Would a retry duplicate the other 88?',
-  ],
-  [15, 'Alex 的会话直接向 Sam 的会话核实重试规则。', 'Alex’s session asks Sam’s session how retries work.'],
-  [
-    18.9,
-    '在原任务中点「重试失败项」，只会重试失败的 12 条。',
-    'Retry the 12 failures from the original task. The other 88 are skipped.',
+    10.76,
+    '文档里没有写明先后顺序。Alex 在「优惠叠加需求」空间里发起讨论。',
+    'The document leaves a question open. Alex raises it in the Discount Stacking space.',
   ],
   [
-    24.8,
-    'Max 验证了结果，还提醒大家不用重新上传整个文件。',
-    'Max confirms the result. No need to upload the entire file again.',
+    16.35,
+    'Alex 的会话向同一空间里 Sam 的「营销活动」会话核实细节。',
+    'Alex’s agent checks the details with Sam’s Promotions session in the same space.',
   ],
-  [31.3, 'Sam 把这次验证过的步骤补进原文。', 'Sam adds the verified steps to the original guide.'],
-  [40.5, '对比历史版本，看看这次补了哪些细节。', 'Compare revisions to see what changed.'],
   [
-    45.5,
-    'Jo 的会话已查阅新版本，下一次可以直接复用。',
-    'Jo’s session has read the new revision and can reuse the steps.',
+    20.21,
+    '答复回到提问的会话，Alex 可以在原对话里继续工作。',
+    'The answer goes back to Alex’s original session.',
+  ],
+  [
+    24.12,
+    'Alex 在讨论中分享结论，Max 补充了需要考虑的另一种情况。',
+    'Alex shares the answer with the group. Max points out another case to consider.',
+  ],
+  [
+    30.76,
+    'Sam 将确认过的结论写回原文，保存为新版本。',
+    'Sam updates the shared document and saves a new revision.',
+  ],
+  [39.77, '对比历史版本，查看这次讨论补充了哪些内容。', 'Compare revisions to see what the team added.'],
+  [
+    47.69,
+    'Jo 的「回归验证」会话已查阅新版文档，工作台里可以看到这次查阅记录。',
+    'Jo’s Regression Testing session reads the new version. The activity appears in the workspace.',
   ],
 ]
 video.ontimeupdate = () => {
@@ -205,30 +213,39 @@ document.querySelector('.demo').onclick = (event) => {
   event.preventDefault()
   video.src = event.currentTarget.href
   video.ontimeupdate()
-  openViewer(label('从讨论到更新项目资料', 'From discussion to an updated project document'), true)
+  openViewer(label('协作演示 · 从需求讨论到项目文档', 'Demo · From discussion to shared documentation'), true)
   video.play().catch(() => {}) // Native controls remain available if autoplay is blocked.
 }
 for (const button of document.querySelectorAll('.zoom'))
   button.onclick = () => {
     const img = button.querySelector('img')
     const clip = button.querySelector('video')
-    if (clip?.readyState >= 2 && button.parentElement.classList.contains('ready')) {
-      video.src = clip.currentSrc
-      video.currentTime = clip.ended ? 0 : clip.currentTime
-      openViewer(img.alt, true)
-      caption.hidden = credit.hidden = true
-      if (!clip.paused || clip.ended) video.play().catch(() => {})
-      return
-    }
+    const state = button.parentElement.dataset.state
     photo.src = img.src
     photo.alt = img.alt
-    openViewer(img.alt, false)
+    if (!clip || motion.matches || clip.error || state === 'error') {
+      openViewer(img.alt, false)
+      return
+    }
+    // A user can enlarge a clip before the inline player has decoded its first frame.
+    video.poster = img.src
+    video.onerror = () => {
+      video.hidden = true
+      photo.hidden = false
+    }
+    video.src = button.dataset.clip
+    video.currentTime = clip.ended ? 0 : clip.currentTime
+    openViewer(img.alt, true)
+    caption.hidden = credit.hidden = true
+    if (state !== 'paused') video.play().catch(() => {})
   }
 viewer.querySelector('button').onclick = () => viewer.close()
 viewer.onclick = (e) => {
   if (e.target === viewer) viewer.close()
 }
 viewer.onclose = () => {
+  video.onerror = null
+  video.removeAttribute('poster')
   if (video.hasAttribute('src')) {
     video.pause()
     video.removeAttribute('src')
