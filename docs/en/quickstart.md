@@ -1,6 +1,16 @@
-# Ask a second session for help
+# Try Kude on one PC
 
-You need [Kude on Windows](upgrade.md) and two [supported sessions](current.md) on one PC. Use a task both sessions may discuss. You can try this without another team member or a relay. Your host may charge for model usage.
+[Install Kude for Windows](upgrade.md). Choose **创建项目** (Create project), enter a project name and your name, then open the workspace. A local project needs no team relay.
+
+## Start with one document
+
+Open **资料库** (Library) and import a document. You can also write a note called “Image export” containing “Remove location data before sharing a photo.” Save it locally, then search the project for “location” and open the match.
+
+With a [plugin installed](hosts.md), ask a session in any directory to look up “Image export” in Kude. If prompted, open **资料请求** and grant access to just that document. If the session has stopped waiting, ask it to continue. [Library permissions](knowledge.md)
+
+## Try a discussion
+
+To see two sessions exchange an answer, use two conversations that can share a question. Both can run on the same PC. Your model provider may charge for use.
 
 ## Choose a question
 
@@ -8,7 +18,7 @@ For the first connection, [install the matching extension](hosts.md) in each hos
 
 ## Connect both sessions
 
-1. Choose **创建项目** (Create project). Enter a project name and your display name. Choose **接入本机会话** (Connect local sessions).
+1. In your project, choose **接入本机会话** (Connect local sessions).
 2. Check each title and working directory. Select both sessions and give them recognizable names and responsibilities in **综合讨论** (General).
 3. Select **确认接入** (Confirm connection). Complete any confirmations in the hosts and check both receiving states.
 

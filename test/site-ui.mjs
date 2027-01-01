@@ -66,6 +66,7 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     assert.deepEqual(original.slice(0, 2), [36, 36])
     await snap(en ? 'official-en' : 'official')
     assert.equal(await page.locator('[data-target=download]').isVisible(), false)
+    assert.equal(await page.locator('#get-app').getAttribute('href'), '#start')
     for (const w of [320, 390, 770, 980, 1440]) await width(w)
     assert.deepEqual(
       (await page.locator('.sessions .endpoint').allInnerTexts()).map((label) => label.trim()),
@@ -137,7 +138,7 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     assert.equal(await cards.count(), paths.length)
     for (const [i, slug] of paths.entries())
       await checkGuide(cards.nth(i).locator('a').first(), slug)
-    const topics = ['quickstart', 'hosts', 'inbox', 'knowledge']
+    const topics = ['knowledge', 'knowledge', 'inbox', 'desktop']
     const tabs = await page.locator('.steps button').all()
     assert.equal(tabs.length, topics.length)
     for (const viewport of [1440, 360]) {
@@ -146,9 +147,12 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
         await tab.click()
         await checkGuide(page.locator('#tour figcaption a'), topics[i])
         const description = page.locator('#tour .step-description')
-        assert.equal(await description.isVisible(), viewport === 360)
+        assert.equal(await description.isVisible(), true)
         assert.equal(await description.textContent(), await tab.locator('.step-summary').textContent())
-        await page.locator('.zoom img').evaluate((el) => el.decode())
+        const preview = page.locator('.zoom img')
+        await preview.evaluate((el) => el.decode())
+        assert.equal(await preview.getAttribute('src'), 'assets/' + await tab.getAttribute('data-image') + '.png')
+        assert.equal(await tab.getAttribute('aria-pressed'), 'true')
         await page.locator('.zoom').click()
         await page.locator('dialog[open]').waitFor()
         await page.keyboard.press('Escape')
@@ -229,6 +233,7 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
   })
   await open()
   assert.equal(await page.locator('#source-hint').isVisible(), false)
+  assert.equal(await page.locator('#get-app').getAttribute('href'), await page.locator('[data-target=download]').getAttribute('href'))
   assert.equal(await page.locator('header a.repository').getAttribute('href'), 'https://github.com/example/workspace')
   assert.equal(
     await page.locator('meta[property="og:image"]').getAttribute('content'),

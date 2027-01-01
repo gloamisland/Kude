@@ -2,7 +2,7 @@
 // Only the agent decisions are scripted. No real sessions or model APIs are involved.
 import {launchTauri} from './tauri-test.mjs'
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -135,7 +135,7 @@ async function enroll(admin, member) {
   await admin.getByLabel('项目名称', { exact: true }).fill('项目交接验收')
   await admin.getByPlaceholder('项目成员将看到这个名字').fill('前端开发')
   await button(admin.getByRole('dialog'), '创建项目').click()
-  await button(admin, '稍后接入').click()
+  await admin.locator('.projectHome').waitFor()
   await admin.locator('.nav').getByTitle('项目设置', { exact: true }).first().click()
   await button(admin, '连接团队服务').click()
   await admin.evaluate(() => {
@@ -152,6 +152,7 @@ async function enroll(admin, member) {
   await admin.getByText(/首个邀请码已生成/).waitFor()
   await button(admin, '使用本机地址').click()
   await button(admin, '复制入组信息').click()
+  await button(admin, '已复制').waitFor()
   const invitation = await admin.evaluate(() => {
     const text = window.testInvite
     delete window.testInvite
@@ -185,38 +186,9 @@ async function enroll(admin, member) {
   await member.unroute('**/api', loseResponse)
   assert.deepEqual(requests, ['joinProject', 'projectResult'])
   console.log('PASS · lost join response recovered by local receipt without redeeming twice')
-  await button(member, '稍后接入').click()
+  await member.locator('.projectHome').waitFor()
 }
 
-function git(cwd, ...args) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k)))
-  return execFileSync(
-    'git',
-    [
-      '-c',
-      'user.name=Kude Test',
-      '-c',
-      'user.email=qa@localhost',
-      '-c',
-      'core.autocrlf=false',
-      '-c',
-      'commit.gpgSign=false',
-      '-c',
-      'core.hooksPath=' + join(root, 'no-hooks'),
-      '-c',
-      'init.templateDir=',
-      ...args,
-    ],
-    {
-      cwd,
-      env: { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(root, 'no-global') },
-      encoding: 'utf8',
-      timeout: 12000,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  ).trim()
-}
 async function run() {
   await startRelay()
   let a = await launch('client-a')
@@ -434,171 +406,6 @@ async function run() {
   await sender.call('acknowledge', { id: more.id })
   console.log('PASS · original attribution retained, follow-up visible in both logs and the asking session')
 
-  const remote = join(root, 'shared.git')
-  const author = join(root, 'review')
-  git(root, 'init', '--bare', '-b', 'main', remote)
-  git(root, 'init', '-b', 'main', author)
-  const handler = 'invitation.ts'
-  const before = '# 团队邀请\n[实现](./invitation.ts)\n',
-    after = before + '已有成员重试时进入项目，成员数不变。\n'
-  await writeFile(join(author, path), before)
-  await writeFile(join(author, handler), 'export const retryStatus = 200\n')
-  git(author, 'add', '--', path, handler)
-  git(author, 'commit', '-m', 'Initial rules')
-  git(author, 'push', remote, 'main')
-  for (const client of [a, b]) await act(client, 'gitConfigure', { remote, branch: 'main' })
-  await act(a, 'setRefs', { spaceId, refs: [path], shared: true, expectedRefs: [] })
-  await until('空间关联同步', async () =>
-    (await state(b)).spaces.find((s) => s.id === spaceId)?.refs.includes(path),
-  )
-  const brief = async (client) => (await client.call('space_brief', { spaceId })).knowledge
-  const { version: base, snapshotId } = await sender.call('read_file', { path })
-  const source = await act(a, 'questionSource', { id })
-  assert.deepEqual(
-    source.answers.map((a) => a.body),
-    [update, answer],
-  )
-  const localDraft = await act(a, 'propose', {
-    sourceId: (await state(a)).knowledge.sourceId,
-    path,
-    base,
-    content: after,
-    question: { id, stamp: source.stamp },
-  })
-  assert.equal((await state(b)).proposals.length, 0)
-  const extra = await receiver.call('reply', { id, body: '内部验收工单 QA-42 请留在讨论里。' })
-  await until(
-    '审核期间收到跨端补充',
-    async () => (await sender.call('delivery_status', { id })).latestAnswerId === extra.id,
-  )
-  await assert.rejects(
-    act(a, 'approve', {
-      id: localDraft.id,
-      base,
-      revision: localDraft.revision,
-      reviewedAnswers: source.stamp,
-    }),
-    /原答复已变化/,
-  )
-  assert.equal(git(remote, 'branch', '--list', localDraft.branch), '')
-  const replacement = await act(a, 'propose', {
-    sourceId: (await state(a)).knowledge.sourceId,
-    path,
-    base,
-    content: after + '重试返回 200。\n',
-    question: { id, stamp: (await act(a, 'questionSource', { id })).stamp },
-    reviseFrom: { id: localDraft.id, revision: localDraft.revision },
-  })
-  const revised = await act(a, 'review', { id: replacement.id })
-  assert.equal(revised.previous, localDraft.id)
-  assert.match(revised.revisionDiff, /重试返回 200/)
-  await assert.rejects(
-    act(a, 'approve', {
-      id: localDraft.id,
-      base,
-      revision: localDraft.revision,
-      reviewedAnswers: revised.question.stamp,
-      confirmUpdate: true,
-    }),
-    /已经处理/,
-  )
-  await act(a, 'approve', {
-    id: replacement.id,
-    base,
-    revision: replacement.revision,
-    reviewedAnswers: revised.question.stamp,
-  })
-  assert.equal(git(remote, 'branch', '--list', localDraft.branch), '')
-  assert.doesNotMatch(git(remote, 'show', replacement.branch), /QA-42/)
-  console.log('PASS · revised draft pushed separately, superseded branch stayed absent')
-  console.log('PASS · cross-client update blocked outdated Git approval, private discussion stayed local')
-  const proposal = await sender.call('propose_change', {
-    path,
-    base,
-    expectedSnapshot: snapshotId,
-    content: after,
-    note: '已确认重试规则',
-  })
-  const review = await act(a, 'review', { id: proposal.id })
-  assert.match(review.diff, /成员数不变/)
-  assert.equal(git(remote, 'branch', '--list', proposal.branch), '')
-  assert.equal((await state(b)).proposals.length, 0)
-  await act(a, 'approve', { id: proposal.id, base: review.base, revision: review.revision })
-  const old = await receiver.call('read_file', { path })
-  assert.equal(old.content, before)
-  assert.equal((await brief(receiver)).references[0].state, 'current')
-  git(author, 'fetch', remote, proposal.branch)
-  git(author, 'merge', '--ff-only', 'FETCH_HEAD')
-  git(author, 'push', remote, 'main')
-  await act(b, 'gitSync')
-  await assert.rejects(receiver.call('read_file', { path, expectedSnapshot: old.snapshotId }), /快照已变化/)
-  assert.equal((await brief(receiver)).references[0].state, 'changed')
-  const qa = await bind(b, await add(b, '验收会话', 'Codex', '验证页面和接口规则'))
-  const assigned = await brief(qa)
-  assert.equal(assigned.references[0].state, 'unread')
-  assert.equal((await qa.call('read_file', { path, expectedSnapshot: assigned.snapshotId })).content, after)
-  assert.equal((await brief(qa)).references[0].state, 'current')
-  assert.equal((await brief(receiver)).references[0].state, 'changed')
-  const history = (await state(b)).messages.filter((m) => m.id === id)
-  assert.equal(history.length, 1)
-  console.log('PASS · old snapshot refused, unread and changed isolated, fresh session verified merged rule')
-  await writeFile(join(author, handler), 'export const retryStatus = 204\n')
-  git(author, 'add', '--', handler)
-  git(author, 'commit', '-m', 'Change handler only')
-  git(author, 'push', remote, 'main')
-  await act(b, 'gitSync')
-  const recheck = await brief(qa)
-  assert.deepEqual(recheck.references, [{ path, state: 'review', linkedPaths: [handler] }])
-  const alerts = await qa.call('check_updates')
-  assert.deepEqual(alerts.changes[0].linkedPaths, [handler])
-  assert.equal(JSON.stringify(alerts).includes('retryStatus'), false)
-  await b.page.locator('.nav').getByTitle('项目知识', { exact: true }).click()
-  await b.page
-    .locator('.kb-tabs')
-    .getByText(/同步记录/)
-    .click()
-  const affected = b.page.locator('.kb-refs .linkedReview').filter({ hasText: handler })
-  await affected.first().waitFor()
-  const clip = await b.page.locator('.kb-refs').boundingBox()
-  assert.ok(clip?.height > 0)
-  assert.ok(clip.width > 0)
-  await affected.first().getByRole('button', { name: handler }).press('Enter')
-  await b.page
-    .locator('dialog')
-    .getByText(/retryStatus = 204/)
-    .first()
-    .waitFor()
-  assert.equal((await brief(receiver)).references[0].state, 'changed')
-  assert.match(
-    (await qa.call('read_file', { path: handler, expectedSnapshot: recheck.snapshotId })).content,
-    /204/,
-  )
-  assert.equal((await brief(qa)).references[0].state, 'review')
-  await qa.call('read_file', { path, expectedSnapshot: recheck.snapshotId })
-  assert.equal((await brief(qa)).references[0].state, 'current')
-  console.log(
-    'PASS · implementation-only change surfaced for the unchanged guide and verified against the same snapshot',
-  )
-  // A is still on the original commit. A visible citation must compare
-  // against the reader's own HEAD, including when the same mail is reopened.
-  const refAsk = await sender.call('ask', {
-    spaceId,
-    to: back,
-    body: '[资料版本 ' + base + '] 这版的重试状态码是多少？',
-  })
-  const citedMail = async () =>
-    (await receiver.call('check_inbox', { includeRead: true })).find((m) => m.id === refAsk.id)
-  await until('收到版本引用', async () => !!(await citedMail()))
-  assert.deepEqual((await citedMail()).citation, { commit: base, comparison: 'different', stale: false })
-  const versionReply = await receiver.call('reply', {
-    id: refAsk.id,
-    body: '[资料版本 ' + recheck.head + '] 当前验收版本返回 204。',
-  })
-  const responseWithVersion = async () => (await sender.call('wait_for_reply', { id: refAsk.id })).response
-  assert.equal((await responseWithVersion()).id, versionReply.id)
-  assert.equal((await responseWithVersion()).citation.comparison, 'different')
-  assert.equal((await brief(sender)).head, base)
-  console.log('PASS · both directions detect cited commits diverging without fetching')
   const delegated = await sender.call('ask', { spaceId, to: back, body: '重试成功后直接进入项目吗？' })
   const referId = delegated.id
   await until('收到待判断的问题', async () =>
@@ -683,8 +490,8 @@ async function run() {
   assert.equal((await receiver.call('read_attachment', { id: post.id, spaceId })).content, '临时验收附件')
   assert.equal((await act(b, 'readAttachment', { id: post.id, spaceId })).content, '临时验收附件')
   const lateId = await add(b, '新增会话', 'Other', '核对过期策略')
-  const late = await bind(b, lateId)
-  await assert.rejects(late.call('read_attachment', { id: post.id, spaceId }))
+  const newcomer = await bind(b, lateId)
+  await assert.rejects(newcomer.call('read_attachment', { id: post.id, spaceId }))
   await until('发件端已看到新会话', async () => (await state(a)).agents.some((x) => x.id === lateId))
   const audience = await act(a, 'replyAudience', { spaceId, id: post.id })
   assert.ok(audience.includes(back) && audience.includes(front) && !audience.includes(lateId))
@@ -703,108 +510,52 @@ async function run() {
   )
   const thread = await sender.call('read_update', { spaceId, id: post.id })
   assert.equal(thread.replies[0].id, revision.id)
-  assert.deepEqual(await updates(late), [])
-  await assert.rejects(late.call('read_update', { spaceId, id: post.id }), /空间讨论/)
+  assert.deepEqual(await updates(newcomer), [])
+  await assert.rejects(newcomer.call('read_update', { spaceId, id: post.id }), /空间讨论/)
   console.log(
     'PASS · cross-client public thread lookup includes latest correction and excludes later sessions',
   )
-  await act(a, 'gitSync')
-  assert.equal((await responseWithVersion()).citation.comparison, 'same')
-  console.log('PASS · the original reply compares against the newly synced commit')
-  const topic = () => act(a, 'questionSource', { id: post.id })
-  const discussion = await topic()
-  assert.equal(discussion.answers[0].id, revision.id)
-  const destination = 'invitation-errors.md'
-  const sharedRule = '邀请过期或已使用时，统一提示链接不可用。\n'
-  const snapshot = (await state(a)).knowledge
-  const input = {
-    path: destination,
-    createOnly: true,
-    base: snapshot.head,
-    sourceId: snapshot.sourceId,
-    content: sharedRule,
-    question: { id: post.id, stamp: discussion.stamp },
-  }
-  const decision = await act(a, 'propose', input)
-  const checkApproval = {
-    id: decision.id,
-    base: decision.base,
-    revision: decision.revision,
-    reviewedAnswers: discussion.stamp,
-  }
-  const correction = await receiver.call('reply', { id: post.id, body: '仅供内部核对 QA-948，不要发布。' })
-  await until('整理讨论期间有新回复', async () => (await topic()).answers[0].id === correction.id)
-  await assert.rejects(act(a, 'propose', input), /空间讨论已变化/)
-  await assert.rejects(act(a, 'approve', { ...checkApproval, confirmUpdate: true }), /空间讨论已变化/)
-  assert.equal(git(remote, 'branch', '--list', decision.branch), '')
-  const currentDiscussion = await topic()
-  await act(a, 'approve', { ...checkApproval, reviewedAnswers: currentDiscussion.stamp, confirmUpdate: true })
-  const published = git(remote, 'show', decision.branch)
-  for (const privateText of [post.id, discussion.stamp, 'QA-948', 'INVITE_EXPIRED'])
-    assert.ok(!published.includes(privateText))
-  git(author, 'fetch', remote, decision.branch)
-  git(author, 'merge', '--ff-only', 'FETCH_HEAD')
-  const earlierFiles = Array.from({ length: 16 }, (_, i) => 'policy-' + (i + 1) + '.md')
-  for (const file of earlierFiles) await writeFile(join(author, file), '# Existing policy\n')
-  git(author, 'add', '--', ...earlierFiles)
-  git(author, 'commit', '-m', 'Add existing policies')
-  git(author, 'push', remote, 'main')
-  await act(b, 'gitSync')
-  await act(a, 'gitSync')
-  const links = await act(a, 'publishedLinks')
-  const link = links.items.find((row) => row.id === decision.id)
-  assert.deepEqual(link, { id: decision.id, path: destination, spaceId })
-  assert.ok(!(await brief(late)).references.some((row) => row.path === destination))
-  const saveLink = {
-    ...link,
-    expectedRefs: [path],
-    stamp: currentDiscussion.stamp,
-    shared: true,
-    confirm: true,
-    snapshotId: links.snapshotId,
-  }
-  await assert.rejects(act(a, 'linkPublished', { ...saveLink, expectedRefs: [] }), /关联资料已变化/)
-  await assert.rejects(act(a, 'linkPublished', { ...saveLink, stamp: discussion.stamp }), /原讨论已变化/)
-  await assert.rejects(
-    act(a, 'linkPublished', { ...saveLink, snapshotId: snapshot.snapshotId }),
-    /项目文件已更新/,
-  )
-  await assert.rejects(act(a, 'linkPublished', { ...saveLink, shared: false }), /共享范围/)
-  await assert.rejects(act(a, 'linkPublished', { ...saveLink, confirm: false }))
-  const previousPaths = [path, ...earlierFiles]
-  await act(a, 'setRefs', { spaceId, shared: true, expectedRefs: [path], refs: previousPaths })
-  await assert.rejects(act(a, 'linkPublished', saveLink), /关联资料已变化/)
-  await act(a, 'linkPublished', { ...saveLink, expectedRefs: previousPaths })
-  await until('原空间资料入口同步给新会话', async () =>
-    (await brief(late)).references.some((r) => r.path === destination && r.state === 'unread'),
-  )
-  assert.deepEqual((await state(b)).spaces.find((s) => s.id === spaceId).refs, [
-    destination,
-    ...previousPaths,
-  ])
-  const firstPage = await brief(late)
-  assert.equal(firstPage.references[0].path, destination)
-  assert.equal(firstPage.nextRefOffset, 16)
-  const nextPage = await late.call('space_brief', {
-    spaceId,
-    refOffset: 16,
-    expectedSnapshot: firstPage.snapshotId,
+  // A shared version is readable without the author online. Proposals remain
+  // local to the proposing device until a member publishes a reviewed version.
+  const save = (client, base, content) =>
+    act(client, 'library', { op: 'save', path, base, content, expectedTeam: true })
+  const draft = (op, id) => act(b, 'libraryDraft', { op, id, expectedTeam: true })
+  const initial = '首次加入后返回成员编号。'
+  await save(a, 0, initial)
+  const first = await receiver.call('read_file', { path })
+  assert.equal(first.content, initial)
+  const proposed = initial + answer
+  const proposal = await receiver.call('propose_change', {
+    path, base: String(first.version), content: proposed, expectedSnapshot: first.snapshotId,
+    note: '补充重复邀请的处理规则',
   })
-  assert.deepEqual(nextPage.knowledge.refs, previousPaths.slice(15))
-  assert.deepEqual((await act(a, 'publishedLinks')).items, [])
-  console.log('PASS · confirmed published path reaches late session brief without keywords or prior messages')
-  const found = await late.call('find_context', { spaceId, query: '链接不可用' })
-  assert.deepEqual(found.spaceUpdates, [])
-  assert.ok(found.knowledge.files.some((file) => file.path === destination))
-  assert.equal(
-    (await late.call('read_file', { path: destination, expectedSnapshot: found.knowledge.snapshotId }))
-      .content,
-    sharedRule,
-  )
-  await assert.rejects(late.call('read_update', { spaceId, id: post.id }), /空间讨论/)
-  console.log(
-    'PASS · reviewed post summary shared via Git after merge, new session sees the rule without original discussion',
-  )
+  assert.equal((await receiver.call('change_status', { id: proposal.id })).status, 'pending')
+  await assert.rejects(sender.call('change_status', { id: proposal.id }))
+  assert.equal((await sender.call('read_file', { path })).content, initial)
+  const review = await draft('draft', proposal.id)
+  assert.equal(review.content, proposed)
+  const concurrent = initial + '仅项目管理员可生成邀请码。'
+  await save(a, 1, concurrent)
+  await assert.rejects(save(b, Number(review.base), review.content))
+  assert.equal((await draft('draft', proposal.id)).content, proposed)
+  const current = await receiver.call('read_file', { path })
+  assert.equal(current.content, concurrent)
+  const resolved = concurrent + answer
+  await save(b, current.version, resolved)
+  await draft('published', proposal.id)
+  assert.equal((await receiver.call('change_status', { id: proposal.id })).status, 'published')
+  await assert.rejects(sender.call('read_file', { path, expectedSnapshot: first.snapshotId }))
+  assert.equal((await sender.call('read_file', { path, version: 1 })).content, initial)
+  assert.equal((await sender.call('read_file', { path })).content, resolved)
+  console.log('PASS · private draft, competing revision, conflict recovery and pinned version')
+  await b.app.close()
+  running.delete(b.app)
+  const late = await bind(a, await add(a, '文档核对', 'Other', '同步项目规则'))
+  const [hit] = await late.call('search_files', { query: '成员数不变' })
+  assert.equal(hit.path, path)
+  assert.equal((await late.call('read_file', { path, expectedSnapshot: hit.snapshotId })).content, resolved)
+  assert.deepEqual(await late.call('check_inbox', { spaceId }), [])
+  console.log('PASS · new session reused the shared version while the author was offline without private history')
 }
 try {
   await run()

@@ -1,8 +1,14 @@
 # Desktop and Island
 
-Run the Windows installer. Both editions use WebView2. The Rust desktop gateway, bundled connectors and registered plugins work without Node.js. Optional third-party JavaScript drivers use a separate Node.js process. If you use 0.78.0 or earlier, [install the new build over your existing copy](upgrade.md). A second launch against the same data directory returns to the existing window. Closing the window leaves the gateway in the tray. Right-click the tray icon to open the inbox, show or hide Island, or open settings. Select **退出 Kude** to stop delivery on this PC. Kude checks for unsaved work before exiting.
+Run the Windows installer. Kude requires WebView2. The Rust desktop gateway, bundled connectors and registered plugins work without Node.js. Optional third-party JavaScript drivers use a separate Node.js process. If you use 0.79.0 or earlier, [install the new build over your existing copy](upgrade.md). A second launch against the same data directory returns to the existing window. Closing the window leaves the gateway in the tray. Right-click the tray icon to open the inbox, show or hide Island, or open settings. Select **退出 Kude** to stop delivery on this PC. Kude checks for unsaved work before exiting.
 
 For offline documentation, open **应用设置 → 版本与更新 → 离线文档**.
+
+## Return to the workspace
+
+Open **工作台** to pick up a recent document or return to a discussion. Check **待办与跟进** for decisions and replies that need you. Open **协作动态** to see which sessions consulted a document. In a new project, start with [one useful document](knowledge.md).
+
+![Workspace showing shared documents, discussions and session activity](../../website/assets/overview.png)
 
 ## Follow collaboration from Island
 

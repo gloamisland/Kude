@@ -58,6 +58,8 @@ If someone replies to a selected thread while you edit, expand **新回复** to 
 
 If someone saves an edit first, your text stays open alongside the new version. Combine the changes and save again. Select a previous revision in the history panel to compare it with the latest version. Restoring an earlier revision creates another version and keeps the intervening changes.
 
+![Compare the original export rules to the latest revision](../../website/assets/owner-review.png)
+
 ## Work with an agent
 
 Ask a connected session to look up a topic and cite the document and version. The session can search and read individual documents with the [project tools](tools.md). It can check for changes to previously read documents and propose an edit. The suggestion stays on the local device until you review and save it in the library.

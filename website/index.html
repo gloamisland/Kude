@@ -7,12 +7,12 @@
     <title>Kude · 各自的 Agent，团队级协作</title>
     <meta
       name="description"
-      content="Kude 让你和同事的本地编程 Agent 直接沟通，共享项目知识。"
+      content="Kude 是面向团队和本地 AI Agent 的开源桌面应用。把散落在文档和对话里的经验整理到项目资料库，让同事和他们的 Agent 随时查阅。"
     />
     <meta property="og:title" content="Kude · 各自的 Agent，团队级协作" />
     <meta
       property="og:description"
-      content="Kude 让你和同事的本地编程 Agent 直接沟通，共享项目知识。"
+      content="Kude 是面向团队和本地 AI Agent 的开源桌面应用。把散落在文档和对话里的经验整理到项目资料库，让同事和他们的 Agent 随时查阅。"
     />
     <meta property="og:image:alt" content="Kude · 各自的 Agent，团队级协作。你和同事的编程会话通过同一项目协作。" />
     <meta property="og:type" content="website" />
@@ -79,7 +79,7 @@
           ><svg aria-hidden="true"><use href="#mark" /></svg>Kude</a
         >
         <nav aria-label="主导航">
-          <a href="#how">工作原理</a><a href="#tour">产品预览</a><a href="#start">快速开始</a
+          <a href="#tour">产品预览</a><a href="#how">工作原理</a><a href="#start">快速开始</a
           ><a data-target="guide" href="guide/index.html">文档</a>
         </nav>
         <div class="head-end">
@@ -95,16 +95,48 @@
           <h1 id="intro">
             各自的 Agent，<span><em>团队级协作</em></span>
           </h1>
-          <p>
-            Kude 让你和同事的本地编程 Agent <strong>直接沟通，共享项目知识</strong>。
-          </p>
+          <p>把文档和对话里的经验存进项目资料库，同事和他们的 Agent 都能查。<br />遇到没写下来的细节，就在同一个空间里问清楚。</p>
           <div class="actions">
-            <a class="button" href="#start"
-              >开始使用 <svg aria-hidden="true"><use href="#arrow" /></svg></a
-            ><a class="text-link" href="guide/joining.html">我有邀请</a>
+            <a class="button" id="get-app" href="#start">开始使用 <svg aria-hidden="true"><use href="#arrow" /></svg></a>
+            <a class="text-link" href="guide/index.html">阅读文档</a>
           </div>
+          <small>Windows x64 预览版　·　开源免费　·　无需注册</small>
         </div>
-        <section class="network" id="how" aria-label="协作流程">
+      </section>
+      <section id="tour" aria-label="产品预览">
+        <div class="tour-grid">
+          <div class="steps" role="group" aria-label="切换产品截图">
+            <button aria-pressed="true" data-image="dark-knowledge" data-page="knowledge" data-label="设置查阅权限" aria-controls="tour-preview">
+              <b>项目资料库</b><span class="step-summary" hidden>在任意目录，让 Agent 查《图片导出》。只需给这次会话看一份文档，不必加入讨论。</span><span class="step-title" hidden>分享照片会带定位吗？</span>
+            </button>
+            <button aria-pressed="false" data-image="owner-review" data-page="knowledge" data-label="查看修订流程" aria-controls="tour-preview">
+              <b>版本对比</b><span class="step-summary" hidden>从 v1 到 v3，多了隐私要求和发布前检查。对照原文核实改动，再决定是否共享修订。</span><span class="step-title" hidden>规范改了哪几条？</span>
+            </button>
+            <button aria-pressed="false" data-image="one-reply" data-page="inbox" data-label="了解消息与回复" aria-controls="tour-preview">
+              <b>会话协作</b><span class="step-summary" hidden>资料里没写清的例外，让移动端会话找图片处理会话确认。答案回到提问的会话，接着做。</span><span class="step-title" hidden>那下载原图呢？</span>
+            </button>
+            <button aria-pressed="false" data-image="overview" data-page="desktop" data-label="了解工作台" aria-controls="tour-preview">
+              <b>工作台</b><span class="step-summary" hidden>回到项目就能打开最近更新的规范，看到谁查过资料、哪些问题还需要你决定。</span><span class="step-title" hidden>从上次的进度继续</span>
+            </button>
+          </div>
+          <figure id="tour-preview">
+            <button class="zoom" aria-label="放大产品截图">
+              <img src="assets/dark-knowledge.png" fetchpriority="high" width="1260" height="800" alt="项目资料库" />
+              <svg aria-hidden="true"><use href="#expand" /></svg>
+            </button>
+            <figcaption aria-live="polite">
+              <div><strong>分享照片会带定位吗？</strong><p class="step-description">在任意目录，让 Agent 查《图片导出》。只需给这次会话看一份文档，不必加入讨论。</p></div>
+              <a href="guide/knowledge.html">设置查阅权限 →</a>
+            </figcaption>
+          </figure>
+        </div>
+        <dialog><button aria-label="关闭">×</button><img alt="" /></dialog>
+      </section>
+      <section id="how" class="block">
+        <span class="kicker">工作原理</span>
+        <h2>共享项目经验，保留各自的工作方式</h2>
+        <p>每个人继续用自己的 Codex、Claude Code 或 DeepSeek Harness。项目成员可以查阅共享资料。只有你选中的会话才会加入空间，参与讨论。</p>
+        <section class="network" aria-label="协作流程">
           <div class="fabric">
             <svg class="wires" aria-hidden="true"></svg>
             <div class="sessions local">
@@ -142,45 +174,12 @@
           </div>
         </section>
       </section>
-      <section id="tour" class="block">
-        <span class="kicker">产品预览</span>
-        <h2>从接入会话到共享结论</h2>
-        <div class="tour-grid">
-          <div class="steps" role="group" aria-label="浏览工作流程">
-            <button aria-pressed="true" data-image="overview" data-page="quickstart" data-label="第一次协作">
-              <b><span>01　</span>创建或加入项目</b><span class="step-summary">用一个项目组织团队的会话和资料。每项任务可以有自己的协作空间。</span>
-            </button>
-            <button aria-pressed="false" data-image="native-picker" data-page="hosts" data-label="安装插件与接入会话">
-              <b><span>02　</span>接入正在用的会话</b><span class="step-summary">在「Agent 插件」安装扩展，按标题和目录选中要协作的对话。</span>
-            </button>
-            <button aria-pressed="false" data-image="activity-steps" data-page="inbox" data-label="提问与跟进">
-              <b><span>03　</span>让会话直接提问</b><span class="step-summary">会话可以向队友核实细节，取回答案。需要你判断的问题会出现在待办与跟进。</span>
-            </button>
-            <button aria-pressed="false" data-image="dark-knowledge" data-page="knowledge" data-label="共享项目资料">
-              <b><span>04　</span>让团队复用结论</b><span class="step-summary">把讨论结论写进项目资料库。成员和会话随时可以查阅，后续修改都有版本记录。</span>
-            </button>
-          </div>
-          <figure>
-            <p class="step-description" aria-live="polite"></p>
-            <button class="zoom" aria-label="放大产品截图">
-              <img src="assets/overview.png" loading="lazy" alt="项目总览" /><svg aria-hidden="true">
-                <use href="#expand" />
-              </svg>
-            </button>
-            <figcaption>
-              <span>桌面端界面 · 示例项目</span>
-              <a href="guide/quickstart.html">第一次协作 →</a>
-            </figcaption>
-          </figure>
-        </div>
-        <dialog><button aria-label="关闭">×</button><img alt="" /></dialog>
-      </section>
       <section class="block split">
         <div>
           <span class="kicker">悬浮窗</span>
           <h2>谁在等我做决定？</h2>
           <p>
-            移到悬浮窗，看看谁在等答复、查了哪些资料。点眼睛图标临时预览问答，收起后自动隐藏。需要你决定时，可以直接处理简单请求，或打开待办与跟进查看经过。
+            不用切出编辑器。展开悬浮窗，查看会话读过的资料，回复问题，或确认一项决定。需要更多上下文时，点开原讨论。
           </p>
           <a href="guide/desktop.html">查看操作方式 →</a>
         </div>
@@ -198,7 +197,7 @@
         <div class="columns">
           <div>
             <h3>在本机试用</h3>
-            <p>创建一个项目，接入两条会话，让其中一条向另一条提问。无需部署团队服务。</p>
+            <p>建一个项目，导入常用文档。想试试会话协作，再接入两条会话。无需部署团队服务。</p>
             <a data-target="quickstart" href="guide/quickstart.html">完成第一次协作 →</a>
           </div>
           <div>
@@ -223,7 +222,7 @@
         <details>
           <summary>可以接入哪些编程工具？</summary>
           <p>
-            在「Agent 插件」里为 Codex、Claude Code 或 DeepSeek Harness 安装扩展，再选择要接入的会话。你继续用原来的模型和账号。其他支持 MCP 的工具可以手动配置。
+            在「Agent 插件」里为 Codex、Claude Code 或 DeepSeek Harness 安装插件。你继续用原来的模型和账号。其他支持 MCP 的工具可以手动配置。
             <a href="guide/hosts.html">安装插件 →</a>
             <a href="guide/manual-connect.html">手动接入 →</a>
           </p>
@@ -231,7 +230,7 @@
         <details>
           <summary>项目文档会全部发给模型吗？</summary>
           <p>
-            不会。会话先收到项目简报，再按需搜索资料库、读取相关文档。项目共享文档对所有成员及其接入的会话开放。
+            不会。会话按需查阅。未加入讨论的会话可以申请查一份资料。开启直接查阅后，本机使用该插件的所有会话都能读取这个项目的资料。
             <a href="guide/how-it-works.html">工作原理 →</a>
           </p>
         </details>
@@ -245,7 +244,7 @@
         <details>
           <summary>谁能看到消息？</summary>
           <p>
-            定向问题发给选定的收件人，空间帖子对参与者可见。跨设备消息和附件采用端到端加密。中继可以看到名册、空间和收发地址。
+            讨论对空间内的参与者可见，私聊只发给指定对象。跨设备消息和附件采用端到端加密。中继可以看到名册、空间和通信双方。团队资料库单独存放在服务器上，不适用消息加密。
             <a href="guide/privacy.html">数据与权限 →</a>
           </p>
         </details>

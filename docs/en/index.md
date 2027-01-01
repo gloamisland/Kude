@@ -1,12 +1,18 @@
 # Kude docs
 
-Kude connects the coding sessions you and your teammates already use. Sessions can find a teammate by role, ask a question, and look up documents in the project library. You choose which sessions join and what they can share.
+Start with one useful document. You can use the project library without connecting a session. Connect a session to a space when you want it to take part in the discussion.
 
-## Where to start
+## Choose a starting point
 
-- [Try it on one PC](quickstart.md)　Connect two sessions and send an answer back to the original conversation. All you need is the Windows app.
-- [Join an existing team](joining.md)　Use the service address and invitation code you received. Choose your own sessions.
-- [Host a team relay](relay.md)　Connect separate computers. Skip this step if your team already has a relay.
+- [On your PC](quickstart.md)　Install Kude, import one document and ask a session to use it.
+- [With an invitation](joining.md)　Join the project to read shared documents. Pick sessions separately.
+- [For a team](relay.md)　Set up the relay and persistent document storage. Skip this if your team already runs Kude.
+
+## Use the library
+
+- [Bring in an existing result](knowledge.md)　Review a draft from a conversation or import a local file.
+- [Read one document or grant direct access](knowledge.md)　Choose what an agent can read, in any directory.
+- [Install an agent plugin](hosts.md)　Find the setup steps for Codex, Claude Code and DeepSeek Harness.
 
 ## Who gets the answer?
 
