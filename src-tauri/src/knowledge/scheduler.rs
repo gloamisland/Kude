@@ -1,10 +1,5 @@
-//! Preserve old read markers when an installation first opens a second Git
-//! source. Refresh configured mirrors at startup and then every five minutes.
+//! Preserve local read markers from earlier installations.
 use super::*;
-use std::{
-    thread,
-    time::{Duration, Instant},
-};
 
 pub fn migrate_reads(home: &Path, project: &mut Value) -> Result<bool> {
     if !array(&project["agents"])
@@ -42,47 +37,4 @@ pub fn busy(home: &Path) -> bool {
                 && slot.view.lock().map_or(true, |v| v.pending > v.scans)
         })
     })
-}
-
-#[derive(Default)]
-pub struct Background {
-    next: Option<Instant>,
-    jobs: HashMap<String, thread::JoinHandle<()>>,
-}
-impl Background {
-    pub fn tick(&mut self, home: &Path, projects: &HashMap<String, Value>) -> bool {
-        let count = self.jobs.len();
-        self.jobs.retain(|_, job| !job.is_finished());
-        let changed = count != self.jobs.len();
-        let now = Instant::now();
-        if self.next.is_some_and(|next| next > now) {
-            return changed;
-        }
-        self.next = Some(now + Duration::from_secs(300));
-        for (id, project) in projects {
-            if self.jobs.contains_key(id)
-                || project["accessBlocked"] == true
-                || project["connectionReplaced"] == true
-            {
-                continue;
-            }
-            let Ok(status) = call(home, project, "status", &json!({})) else {
-                continue;
-            };
-            if status["configured"] != true || status["busy"] == true {
-                continue;
-            }
-            let root = home.to_path_buf();
-            let source = json!({"id":id});
-            if let Ok(job) = thread::Builder::new()
-                .name("knowledge-sync".into())
-                .spawn(move || {
-                    let _ = call(&root, &source, "gitSync", &json!({}));
-                })
-            {
-                self.jobs.insert(id.clone(), job);
-            }
-        }
-        changed
-    }
 }

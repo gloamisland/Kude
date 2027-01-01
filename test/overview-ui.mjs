@@ -1,7 +1,6 @@
 import { test } from 'node:test'
-import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { chromium } from 'playwright-core'
@@ -10,7 +9,7 @@ import { attach } from '../scripts/mcp-client.mjs'
 import { build } from 'vite'
 import { createRelay } from '../relay/server.mjs'
 
-test('Kude 导航与总览邀请，搜索在切换顶部提醒和侧栏后保持居中', async (t) => {
+test('Kude 导航与总览邀请，搜索在切换悬浮窗和侧栏后保持居中', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'workspace-navigation-'))
   let browser, g, relay
   const clients = []
@@ -134,64 +133,31 @@ test('Kude 导航与总览邀请，搜索在切换顶部提醒和侧栏后保持
   const { id: projectId } = await g.action('createProject', { name: '团队工作区', owner: '林珂' })
   await g.action('createSpace', { projectId, name: '离线同步' })
   await page.goto(g.url)
-  await button('项目总览').click()
-  await page.locator('.overview').waitFor()
-  await page.getByText('连接团队服务后即可邀请同事').waitFor()
+  await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
+  await page.locator('.projectFacts button').filter({ hasText: '2 个空间' }).click()
+  await page.getByTitle('先连接团队服务，获取邀请码').waitFor()
   await page.locator('.indexRow').filter({ hasText: '离线同步' }).click()
   await page.getByRole('heading', { name: '离线同步' }).waitFor()
   await page.locator('.spaceStart').getByRole('button', { name: '接入本机会话' }).click()
   await page.locator('.sessionTarget').getByText('离线同步').first().waitFor()
   await page.keyboard.press('Escape')
   const filter = page.getByLabel('筛选协作空间')
-  const repo = join(dir, 'local-repo')
-  await mkdir(repo)
-  const git = (...args) =>
-    execFileSync(
-      'git',
-      [
-        '-c',
-        'user.name=QA',
-        '-c',
-        'user.email=qa@localhost',
-        '-c',
-        'core.hooksPath=' + join(dir, 'empty-hooks'),
-        ...args,
-      ],
-      {
-        cwd: repo,
-        windowsHide: true,
-        stdio: 'pipe',
-        encoding: 'utf8',
-        env: {
-          ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k))),
-          GIT_CONFIG_NOSYSTEM: '1',
-          GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
-        },
-      },
-    )
-  git('init', '-b', 'main')
-  await writeFile(join(repo, 'rules.md'), '# 重试策略')
-  git('add', 'rules.md')
-  git('commit', '-m', 'initial')
-  const before = git('show-ref')
-  await page.locator('.spaceStart').getByRole('button', { name: '连接项目 Git' }).click()
-  await page.getByPlaceholder('https://git.example.com/team/project.git').fill(repo)
-  await button('连接并同步').click()
-  const refs = page.getByRole('dialog')
-  await refs.getByText(/关联到 #离线同步/).waitFor({ timeout: 15000 })
-  await refs.getByText('rules.md').first().click()
-  await refs.getByText('待关联').waitFor()
+  const doc = { projectId, path: 'rules.md', expectedTeam: false, content: '网络超时后重试', base: 0 }
+  await g.action('library', { ...doc, op: 'save' })
+  await page.evaluate(() => window.dispatchEvent(new Event('kude-doc')))
+  await button('关联资料').click()
+  await page.getByRole('checkbox', { name: doc.path }).check()
   assert.equal(
     (await g.action('state')).spaces.some((s) => s.refs?.includes('rules.md')),
     false,
   )
   await button('保存关联').click()
-  await page.locator('.briefFile').getByText('rules.md').waitFor()
+  await page.locator('.docRecent').getByText('已关联的资料').waitFor()
   assert.deepEqual(
     (await g.action('state')).spaces.filter((s) => s.refs?.includes('rules.md')).map((s) => s.name),
     ['离线同步'],
   )
-  assert.equal(git('show-ref'), before)
+  assert.equal((await g.action('library', { projectId, path: doc.path, op: 'read' })).version, 1)
   await filter.fill('离线')
   await page.keyboard.press('Escape')
   assert.equal(await filter.inputValue(), '')
@@ -218,20 +184,20 @@ test('Kude 导航与总览邀请，搜索在切换顶部提醒和侧栏后保持
     .waitFor()
   assert.equal(await field.inputValue(), '仍在编辑')
   await page.keyboard.press('Escape')
-  await page.locator('.overview').waitFor()
+  await page.locator('.projectHome, .overview').first().waitFor()
   await page.keyboard.press('Control+,')
   await page.getByRole('dialog', { name: '应用设置' }).waitFor()
   await requestActivity({ projectId })
   await page.getByText('还没有协作记录').waitFor()
   assert.equal(await page.locator('dialog[open],.pendingInbox').count(), 0)
-  await button('项目总览').click()
-  await page.locator('.overview').waitFor()
+  await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
+  await page.locator('.projectHome, .overview').first().waitFor()
   await page.locator('.overviewHeader').getByRole('button', { name: '新建空间' }).click()
   await field.fill('下次仍可取消跳转')
   await page.keyboard.press('Alt+i')
   await page
     .locator('.pendingInbox')
-    .getByText(/收件箱/)
+    .getByText(/待办与跟进/)
     .waitFor()
   await requestInbox(2)
   await page
@@ -248,8 +214,8 @@ test('Kude 导航与总览邀请，搜索在切换顶部提醒和侧栏后保持
   await page.keyboard.press('Alt+i')
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
   assert.equal(calls.includes('createSpace'), false)
-  await button('项目总览').click()
-  await page.locator('.overview').waitFor()
+  await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
+  await page.locator('.projectHome, .overview').first().waitFor()
   await button('邀请成员').click()
   await page.getByRole('dialog', { name: '连接团队服务' }).waitFor()
   assert.ok(!calls.some((action) => ['hostProject', 'invite'].includes(action)))
@@ -263,17 +229,20 @@ test('Kude 导航与总览邀请，搜索在切换顶部提醒和侧栏后保持
   const member = page.getByRole('dialog', { name: '个人资料' })
   await member.getByText('我的会话').click()
   await page.locator('.agentFilters .active').filter({ hasText: '我的会话' }).waitFor()
-  await button('选择已有会话').click()
+  await page
+    .getByRole('button', { name: /选择已有会话|接入本机会话|接入 Agent/ })
+    .first()
+    .click()
   await page.getByRole('dialog', { name: '接入本机会话' }).waitFor()
   await page.keyboard.press('Escape')
   await page.getByLabel('搜索 Agent', { exact: true }).fill('接口')
-  await button('项目总览').click()
+  await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
   await page.keyboard.press('Alt+ArrowLeft')
   await page.locator('.agentFilters .active').filter({ hasText: '我的会话' }).waitFor()
   assert.equal(await page.getByLabel('搜索 Agent', { exact: true }).inputValue(), '接口')
   await page.getByLabel('搜索 Agent', { exact: true }).press('Escape')
   assert.equal(await page.getByLabel('搜索 Agent', { exact: true }).inputValue(), '')
-  await button('项目总览').click()
+  await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
   await button('应用设置').click()
   await page.getByRole('dialog').getByText('本地网关', { exact: true }).waitFor()
   await button('浅色').click()
@@ -324,7 +293,7 @@ test('Kude 导航与总览邀请，搜索在切换顶部提醒和侧栏后保持
   assert.equal(await button('应用设置').getAttribute('aria-keyshortcuts'), 'Control+,')
   assert.equal(await page.locator('.profileRow small').count(), 0)
   await button('应用设置').click()
-  await page.getByRole('dialog').getByText('屏幕顶部提醒').waitFor()
+  await page.getByRole('dialog').getByText('悬浮窗').waitFor()
   await snap('app-settings')
   await page.keyboard.press('Escape')
   await button('收起侧栏 (Ctrl+B)').click()
@@ -338,7 +307,7 @@ test('Kude 导航与总览邀请，搜索在切换顶部提醒和侧栏后保持
   await button('导航').click()
   await button('Agent 插件').waitFor()
   await snap('drawer')
-  await button('项目总览').click()
+  await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
   await fit(1220)
   const state = await g.action('state')
   const spaceId = state.spaces.find((s) => s.name === '离线同步').id
@@ -351,7 +320,10 @@ test('Kude 导航与总览邀请，搜索在切换顶部提醒和侧栏后保持
   const api = await add('同步接口')
   await button('协作动态').click()
   const feed = page.locator('.activityFeed')
-  await api.call('read_file', { path: 'rules.md', expectedSnapshot: state.knowledge.snapshotId })
+  await api.call('search_files', { query: 'rules' })
+  assert.equal((await g.action('state')).knowledge.libraryReads, 0)
+  assert.equal((await api.call('read_file', { path: 'rules.md', version: 1 })).content, doc.content)
+  assert.equal((await g.action('state')).knowledge.libraryReads, 1)
   await feed.getByText('rules.md').waitFor()
   await page.locator('html[data-reminder-activity="1"][data-reminder-revision]').waitFor()
   const question = await front.call('ask', { spaceId, to: api.id, body: '是否自动重试？' })
@@ -367,7 +339,7 @@ test('Kude 导航与总览邀请，搜索在切换顶部提醒和侧栏后保持
   await page.getByRole('button', { name: /^查阅资料/ }).click()
   assert.equal(await feed.locator('article').count(), 1)
   await feed.getByText('rules.md').waitFor()
-  await feed.getByRole('button', { name: '查看当前版本' }).click()
+  await feed.getByRole('button', { name: '打开当时的版本' }).click()
   await page.getByRole('dialog').waitFor()
   await page.keyboard.press('Escape')
   await requestActivity({ projectId, messageId: question.id })
@@ -457,7 +429,7 @@ test('Kude 导航与总览邀请，搜索在切换顶部提醒和侧栏后保持
   await front.call('check_inbox', { spaceId })
   await requestActivity({ projectId, messageId: demo.id })
   await feed.locator('[data-focused]').getByRole('button', { name: '查看经过' }).click()
-  await feed.locator('.activityReceipt').getByText('已取回答复').waitFor()
+  await feed.locator('.activityReceipt').getByText('已查收答复').waitFor()
   assert.equal(await chain.count(), 5)
   const glyphs = await feed.locator('.activityGlyph > svg').evaluateAll((nodes) =>
     nodes.map((svg) => {
@@ -480,10 +452,14 @@ test('Kude 导航与总览邀请，搜索在切换顶部提醒和侧栏后保持
     glyphs.every((g) => g.size === 16 && g.inset >= 6 && g.fill === 'none'),
     JSON.stringify(glyphs),
   )
-  assert.match(await chain.nth(1).innerText(), /已取回问题/)
+  assert.match(await chain.nth(1).innerText(), /已查收问题/)
   assert.match(await chain.nth(2).innerText(), /同步策略.md/)
   assert.doesNotMatch(await feed.innerText(), /断网场景|文件正文仅在查阅时出现/)
   assert.match(await page.locator('.activityTrail').innerText(), /提问方已查收答复/)
+  await feed
+    .locator('.chainOverview')
+    .getByText(/查阅资料 1 次/)
+    .waitFor()
   await snap('chain')
   await page.setViewportSize({ width: 360, height: 740 })
   assert.equal(await feed.evaluate((el) => el.scrollWidth > el.clientWidth + 1), false)
@@ -501,14 +477,14 @@ test('Kude 导航与总览邀请，搜索在切换顶部提醒和侧栏后保持
   await feed
     .locator('article')
     .filter({ hasText: '开启自动重试会增加流量' })
-    .getByRole('button', { name: '去处理' })
+    .getByRole('button', { name: '查看并决定' })
     .click()
   await page
     .locator('.inboxWorkspace')
     .getByText(/开启自动重试会增加流量/)
     .first()
     .waitFor()
-  await button('项目总览').click()
+  await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
   relay = await createRelay({ port: 0, dbPath: ':memory:' })
   await g.action('hostProject', { projectId, url: relay.url })
   await button('项目设置').click()
@@ -517,7 +493,10 @@ test('Kude 导航与总览邀请，搜索在切换顶部提醒和侧栏后保持
     .filter({ hasText: /^在线$/ })
     .waitFor()
   await page.locator('.profileRow').click()
-  await member.getByText('名字和角色来自当前团队的成员名册。').waitFor()
+  const identity = (await g.action('state', { projectId })).relay.memberId
+  await member.getByText('…' + identity.slice(-8), { exact: true }).waitFor()
+  await member.getByRole('button', { name: /我的设备/ }).waitFor()
+  await member.getByText(/成员编号仅在本项目中使用/).waitFor()
   assert.equal(await button('改名').count(), 0)
   await page.keyboard.press('Escape')
   await assert.rejects(
@@ -525,14 +504,14 @@ test('Kude 导航与总览邀请，搜索在切换顶部提醒和侧栏后保持
     /本机项目/,
   )
   assert.equal(await page.locator('.gatewayStatus').count(), 0)
-  await button('项目总览').click()
+  await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
   await button('邀请成员').click()
   await page.getByRole('dialog', { name: '邀请成员' }).waitFor()
   assert.ok(!calls.includes('invite'))
   assert.deepEqual(errors, [])
 })
 
-test('空间总览跨页定位、窄屏返回与最小交接指引', async (t) => {
+test('空间总览跨页定位、窄屏返回、创建项目与会话问答跟进', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'workspace-brief-'))
   let browser, g
   const clients = []
@@ -543,11 +522,9 @@ test('空间总览跨页定位、窄屏返回与最小交接指引', async (t) =
     await rm(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 300 })
   })
   await mkdir('artifacts', { recursive: true })
-  await writeFile(join(dir, 'example'), '模拟本地目录暂时不可用')
   g = await openGateway({ dir, demo: true })
   const state = await g.action('state')
   const projectId = state.project.id
-  const space = state.spaces[0]
   browser = await chromium.launch({
     headless: true,
     channel: process.env.WORKSPACE_BROWSER || 'msedge',
@@ -575,28 +552,19 @@ test('空间总览跨页定位、窄屏返回与最小交接指引', async (t) =
     )
   }
   await page.goto(g.url)
-  await page.getByRole('heading', { name: '项目总览' }).waitFor()
+  await page.locator('.hubBar [aria-current=page]').filter({ hasText: '总览' }).waitFor()
   await page.getByText(/示例成员不会回复/).waitFor()
   await page.locator('.briefItem').filter({ hasText: '等我决策' }).waitFor()
-  await page.getByText(/示例资料未就绪/).waitFor()
-  await rm(join(dir, 'example'))
-  await button('重试加载示例资料').click()
-  await page.locator('.briefItem').filter({ hasText: '等我审核' }).waitFor({ timeout: 20000 })
-  await page
-    .locator('.toast')
-    .filter({ hasText: '示例资料已就绪' })
-    .getByRole('button', { name: '关闭' })
-    .click()
-  assert.equal(await page.locator('.demoSetupWarning').count(), 0)
+  await page.locator('.briefItem').filter({ hasText: '等我审核' }).first().waitFor()
   assert.equal((await g.action('state')).project.id, projectId)
-  assert.equal(await page.locator('.briefFile').count(), 3)
+  assert.equal(await page.locator('.briefFile').count(), 0) // demo repositories stay out of the library
   assert.equal(await page.locator('#compose').count(), 0)
   await snap('overview')
   await button('创建我的项目').click()
   await page.getByLabel('项目名称', { exact: true }).waitFor()
   await page.keyboard.press('Escape')
   await page.locator('.briefItem').filter({ hasText: '等我审核' }).click()
-  await page.getByText('知识变更审核').waitFor()
+  await page.getByRole('dialog').waitFor()
   await page.keyboard.press('Escape')
   assert.equal(await page.locator('.indexRow').count(), 3)
   await page.locator('.indexRow').first().focus()
@@ -610,48 +578,6 @@ test('空间总览跨页定位、窄屏返回与最小交接指引', async (t) =
   await page.keyboard.press('Alt+ArrowLeft')
   await page.locator('.briefHeader').waitFor()
   assert.equal(await search.inputValue(), '验收清单')
-  await button('生成交接指引').click()
-  assert.equal(await page.getByRole('dialog').getByText('复制指引').count(), 0)
-  await page.keyboard.press('Escape')
-  const { id } = await g.action('addAgent', {
-    projectId,
-    host: 'Codex',
-    name: '联调复核',
-    role: '开发',
-    spaceIds: [space.id],
-  })
-  // Simulate a short Git write that finishes between UI refreshes. No state
-  // change will arrive to make the handoff recheck these paths.
-  let deferred = false
-  await page.route('**/api', (route) => {
-    if (!deferred && route.request().postDataJSON()?.action === 'handoffKnowledge') {
-      deferred = true
-      return route.fulfill({ json: { busy: true, changes: null } })
-    }
-    return route.continue()
-  })
-  await page.reload()
-  await button('生成交接指引').click()
-  await button('设为优先空间').click()
-  await button('取消优先').waitFor()
-  const readings = page.getByRole('region', { name: '交接资料核对' })
-  await readings.getByText('本会话未读').first().waitFor()
-  assert.ok(deferred)
-  assert.equal(await readings.getByText('本会话未读').count(), 3)
-  const focused = (await g.action('state', { projectId })).agents.find((a) => a.id === id)
-  assert.equal(focused.focusSpaceId, space.id)
-  assert.equal(focused.online, false)
-  await snap('handover')
-  await button('取消优先').click()
-  await button('设为优先空间').waitFor()
-  await page.getByText('手动交给会话').click()
-  const guide = await page.getByLabel('交接指引', { exact: true }).inputValue()
-  assert.ok(guide.includes(space.id) && guide.includes(id))
-  assert.match(guide, /space_brief/)
-  assert.match(guide, /expectedSnapshot/)
-  assert.doesNotMatch(guide, /联调复核|轮换|林溪|开发者平台|token|grant|localhost/)
-  await snap('handover-manual')
-  await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 375, height: 780 })
   await page.locator('.indexRow').first().click()
   await snap('overview-mobile')
@@ -660,15 +586,18 @@ test('空间总览跨页定位、窄屏返回与最小交接指引', async (t) =
   await button('创建我的项目').click()
   await page.getByLabel('项目名称', { exact: true }).fill('我的工作区')
   await page.getByPlaceholder('项目成员将看到这个名字').fill('余桐')
+  await page.getByRole('radio', { name: '接入本机会话' }).check()
   await button('创建项目').click()
   const picker = page.getByRole('dialog', { name: '接入本机会话' })
   await picker.getByRole('button', { name: '关闭', exact: true }).click()
   await picker.waitFor({ state: 'detached' })
-  await page.locator('.firstRun').waitFor()
+  await page.locator('.projectHome,.firstRun').first().waitFor()
   assert.equal(await page.locator('.demoOverviewHint').count(), 0)
   await page.setViewportSize({ width: 1360, height: 844 })
-  await button('项目总览').click()
-  await page.locator('.topbar').getByRole('button', { name: '新建空间' }).waitFor()
+  await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
+  await page.locator('.workspaceActions').getByRole('button', { name: '新建空间' }).waitFor()
+  const directory = () => page.locator('.projectFacts button').filter({ hasText: '1 个空间' }).click()
+  await directory()
   assert.equal(await button('创建我的项目').count(), 0)
   const local = await g.action('state')
   const pid = local.project.id
@@ -680,10 +609,14 @@ test('空间总览跨页定位、窄屏返回与最小交接指引', async (t) =
   const front = await add('邀请页面')
   const api = await add('成员接口')
   const peer = (await g.action('state')).agents.find((a) => a.name === '成员接口')
-  await page.locator('.spaceBrief').getByRole('button', { name: '向 成员接口 定向提问' }).click()
-  await page.locator('.askRoute').getByText('你本人提问，答复只回给你').waitFor()
+  await page
+    .locator('.spaceBrief')
+    .getByRole('button', { name: /私聊 .*成员接口/ })
+    .click()
+  await page.locator('.dest.direct').filter({ hasText: '成员接口' }).waitFor()
   assert.equal((await g.action('state')).messages.length, 0)
-  await button('项目总览').click()
+  await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
+  await directory()
   const ask = await front('ask', { spaceId: sid, to: peer.id, body: '重试会重复创建成员吗？' })
   await page.locator('.spaceBrief').getByText('待会话查收', { exact: true }).waitFor()
   await api('check_inbox')
@@ -700,6 +633,8 @@ test('空间总览跨页定位、窄屏返回与最小交接指引', async (t) =
   assert.equal(await recent.getByText('提问会话已查收').count(), 0)
   await front('check_inbox')
   await recent.getByText('提问会话已查收').waitFor()
+  // The directory only needs a space filter when more than one space exists.
+  await g.action('createSpace', { projectId: pid, name: '成员同步' })
   await search.fill('重试返回')
   assert.equal(await recent.getByRole('button').count(), 1)
   assert.doesNotMatch(await recent.innerText(), /201/)

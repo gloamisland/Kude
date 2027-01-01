@@ -847,3 +847,144 @@
 .manualBrief button {
   margin-top: 6px;
 }
+
+.chainOverview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 2px 0 18px;
+  padding: 16px 18px;
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.chainOverview > div {
+  min-width: 0;
+  flex: 1 1 210px;
+}
+.chainOverview strong {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.chainOverview strong svg {
+  color: var(--muted);
+}
+.chainOverview small {
+  display: block;
+  margin-top: 6px;
+  color: var(--secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.chainOverview .btn {
+  min-height: 32px;
+  gap: 6px;
+  padding-inline: 12px;
+}
+.activityFeed .activityGlyph {
+  background: color-mix(in srgb, var(--tone) 7%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--tone) 14%, transparent);
+}
+.activityFeed .activityItem[data-tone='resolved'] {
+  --tone: var(--success);
+}
+.activityItem .activityActions {
+  gap: 6px;
+  margin-left: 0;
+}
+.activityItem .activityActions button {
+  min-height: 29px;
+  padding-inline: 8px;
+  border-radius: 7px;
+}
+.activityItem .activityActions button:hover {
+  text-decoration: none;
+  background: var(--hover);
+}
+.activityItem .activityFoot:has(.activityReason, .activityLocation) .activityActions {
+  margin-left: auto;
+}
+.activityItem[data-tone='mine'] .activityActions .link {
+  background: color-mix(in srgb, var(--amber) 9%, transparent);
+  padding-inline: 10px;
+}
+.activityItem[data-tone='mine'] .activityActions .link:hover {
+  background: color-mix(in srgb, var(--amber) 18%, transparent);
+}
+.activityFeed .activityItem[data-tone='mine'] .activityReason strong {
+  margin-right: 5px;
+}
+.activityItem .activityPath {
+  padding: 6px 10px;
+  background: var(--subtle);
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 7px;
+}
+@container (max-width: 530px) {
+  .activityFeed .activityItem .activityFoot .activityActions {
+    margin-left: 0;
+    gap: 4px;
+  }
+  .chainOverview {
+    padding: 13px 14px;
+  }
+}
+
+.overview.singleSpace > .spaceIndex,
+.singleSpace .briefBack {
+  display: none;
+}
+.overview.singleSpace > .spaceBrief {
+  display: block;
+}
+.singleSpace .spaceBrief > * {
+  max-width: 790px;
+}
+.singleSpace .briefHeader h2 {
+  font-size: clamp(21px, 3cqw, 27px);
+}
+.singleSpace .spaceStart h3,
+.spaceBrief .docRecent .row b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+@container (min-width:650px) {
+  .singleSpace .spaceStart {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding-block: 24px 30px;
+  }
+  .singleSpace .spaceStart h3 {
+    grid-column: 1/-1;
+    margin-bottom: 2px;
+  }
+  .singleSpace .spaceStart > button {
+    margin: 0;
+    padding: 19px 16px;
+    width: auto;
+    border: 1px solid var(--line);
+    background: var(--subtle);
+    border-radius: 13px;
+  }
+  .singleSpace .spaceStart > button:hover {
+    background: var(--hover);
+  }
+  .singleSpace .spaceStart small {
+    line-height: 1.6;
+  }
+  .singleSpace .spaceBrief {
+    padding-top: clamp(28px, 6cqw, 72px);
+  }
+  .singleSpace .briefStartHeader {
+    margin-bottom: 32px;
+  }
+}

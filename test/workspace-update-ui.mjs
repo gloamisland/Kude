@@ -23,10 +23,6 @@ test('桌面桥只在已配置在线渠道时查询，失败后可重试，准�
     const installHost = (online) => {
       const real = window.setTimeout
       window.setTimeout = (callback, ms, ...args) => {
-        if (ms === 15000) {
-          window.cleanup = callback
-          return 0
-        }
         if (ms === 5000) {
           window.autoCheck = callback
           return 0
@@ -39,7 +35,8 @@ test('桌面桥只在已配置在线渠道时查询，失败后可重试，准�
         async invoke(cmd, { action, data }) {
           window.calls.push([action, data])
           if (action === 'state') return { version: '1.2.0', desktopPlugins: [] }
-          if (action === 'installed-update') return { online, installed: online, version: ready ? '1.2.1' : '' }
+          if (action === 'installed-update')
+            return { online, installed: online, version: ready ? '1.2.1' : '' }
           if (action === 'check-online') {
             if (window.calls.filter(([a]) => a === action).length === 1) throw '无法检查更新'
             window.dispatchEvent(new CustomEvent('workspace:download', { detail: 61 }))
@@ -69,14 +66,8 @@ test('桌面桥只在已配置在线渠道时查询，失败后可重试，准�
       await page.evaluate(() => {
         document.documentElement.dataset.workspaceUpdateReady = 'busy'
       })
-      assert.equal(await page.evaluate(() => !!window.cleanup), false)
-      await page.evaluate(() => (document.documentElement.dataset.workspaceUpdateReady = 'ready'))
-      await page.waitForFunction(() => !!window.cleanup)
-      await page.evaluate(() => {
-        window.cleanup()
-        document.documentElement.dataset.workspaceUpdateReady = 'busy'
-      })
-      assert.equal(await page.evaluate(() => calls.filter(([a]) => a === 'prune-versions').length), 1)
+      await page.waitForFunction(() => typeof window.autoCheck === 'function')
+      assert.equal(await page.evaluate(() => calls.some(([a]) => a === 'prune-versions')), false)
       await page.evaluate(() => window.autoCheck())
       await page.locator('html[data-update-error="无法检查更新"]').waitFor()
       await page.getByText('检查更新').click()
@@ -201,6 +192,7 @@ test('更新保护覆盖欢迎页、编辑框、跨项目草稿、附件、提�
   const state = await g.action('state', { projectId })
   await g.action('addAgent', { projectId, name: '接口', host: 'Codex', spaceIds: [state.spaces[0].id] })
   await page.goto(g.url)
+  await page.locator('.projectHome .homeRoom').filter({ hasText: '综合讨论' }).click()
   const compose = page.locator('#compose')
   await compose.fill('私有草稿内容')
   await page.waitForFunction(() => document.documentElement.dataset.workspaceUpdateReady === 'draft')
@@ -231,6 +223,7 @@ test('更新保护覆盖欢迎页、编辑框、跨项目草稿、附件、提�
     await button('切换项目 · ' + name).waitFor()
   }
   await switchTo('资料校对')
+  await page.locator('.projectHome .homeRoom').filter({ hasText: '综合讨论' }).click()
   await button('写笔记').click()
   await status('draft')
   assert.equal(await compose.inputValue(), '')
@@ -251,11 +244,11 @@ test('更新保护覆盖欢迎页、编辑框、跨项目草稿、附件、提�
   await button('移除附件').click()
   await status('ready')
   await switchTo('团队项目')
-  await button('在空间中提醒会话').click()
+  await button('提及成员或会话').click()
   await page.locator('.targets [aria-pressed=false]').click()
-  await button('完成选择 · 1/8').click()
+  await page.locator('.targets').waitFor({ state: 'hidden' })
   await status('draft')
-  await page.locator('button[title^="移除 接口"]').click()
+  await page.locator('button[title^="移除 我的接口"]').click()
   await status('ready')
   block = 'send'
   await compose.fill('未确认的消息')
@@ -336,8 +329,8 @@ test('更新保护覆盖欢迎页、编辑框、跨项目草稿、附件、提�
   await expand()
   await notice.getByText('暂不更新').click()
   await notice.waitFor({ state: 'detached' })
-  await page.keyboard.press('Control+k')
-  await page.getByRole('combobox', { name: '搜索项目' }).fill('更新')
+  await page.keyboard.press('Control+Shift+p')
+  await page.getByRole('combobox', { name: '快捷操作' }).fill('更新')
   await page.getByRole('option').filter({ hasText: '版本与更新' }).click()
   await page.locator('.versionPage [data-desktop-action=launch-installed]').waitFor()
   await page.keyboard.press('Escape')

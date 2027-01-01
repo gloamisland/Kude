@@ -1,0 +1,468 @@
+.idFlow {
+  gap: 14px;
+}
+.idFlow h3,
+.idFlow p {
+  margin: 0;
+}
+.idFlow p,
+.idFlow small,
+.idList small {
+  color: var(--muted);
+  line-height: 1.6;
+}
+.idList,
+.idSummary,
+.idPacket {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  min-width: 0;
+}
+.idRow {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 13px 14px;
+  width: 100%;
+  text-align: left;
+  height: auto;
+  color: inherit;
+  background: transparent;
+  white-space: normal;
+}
+.idRow > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.idRow > span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex: 1;
+}
+.idRow + .idRow {
+  border-top: 1px solid var(--line);
+}
+button.idRow {
+  border-radius: 0;
+  cursor: pointer;
+}
+button.idRow:is(:hover, :focus-visible) {
+  background: var(--hover);
+}
+.idRow b,
+.idSummary b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.idSummary,
+.idPacket {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  overflow-wrap: anywhere;
+  background: var(--hover);
+}
+.idPacket {
+  display: block;
+  user-select: text;
+  white-space: pre-wrap;
+  font-size: 12px;
+  line-height: 1.65;
+  max-height: 180px;
+  overflow: auto;
+}
+.idInput {
+  resize: vertical;
+  min-height: 84px;
+}
+.idFlow .check {
+  align-items: flex-start;
+  line-height: 1.6;
+}
+.idFlow .check input {
+  margin-top: 4px;
+}
+.idFlow .row {
+  min-width: 0;
+}
+.idFlow .row button {
+  flex-shrink: 0;
+}
+.prefMember .idDevices {
+  display: grid;
+  gap: 5px;
+  margin-top: 8px;
+}
+.idDevices .idDevice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 5px 0;
+}
+.idDevice > span:first-of-type {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex: 1;
+}
+.idDevice button {
+  flex-shrink: 0;
+}
+.prefMember .deviceOwner {
+  flex-wrap: wrap;
+}
+.prefMember .deviceOwner > .ell {
+  max-width: min(100%, 230px);
+}
+.prefMember .deviceOwner button {
+  font-size: 12px;
+}
+
+.idContact summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.idContact[open] {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.idContact[open] > * + * {
+  margin-top: 10px;
+}
+.idContact small {
+  display: block;
+}
+.idContact .btn {
+  justify-self: start;
+}
+.idRow .idGlyph,
+.identityMember .idGlyph {
+  display: grid;
+  place-items: center;
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  color: var(--secondary);
+}
+.identityMember .idGlyph {
+  border-radius: 50%;
+}
+.idRow .connState {
+  white-space: nowrap;
+}
+.idProject {
+  text-align: right;
+  color: var(--muted);
+  font-size: 12px;
+}
+.prefMember.identityMember .memberMeta,
+.prefMember.identityMember .memberProfiles,
+.prefMember.identityMember .idDevices {
+  margin-inline-start: 38px;
+  min-width: 0;
+}
+.prefMember.identityMember .idDevices {
+  background: var(--subtle);
+  padding: 6px 12px;
+  border-radius: 9px;
+}
+.prefMember.identityMember .idDevice + .idDevice {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.prefMember.identityMember .deviceOwner .link {
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--secondary);
+}
+.prefMember.identityMember .deviceOwner .link:hover {
+  background: var(--hover);
+}
+@media (max-width: 540px) {
+  .prefMember.identityMember .memberMeta,
+  .prefMember.identityMember .memberProfiles,
+  .prefMember.identityMember .idDevices {
+    margin-inline-start: 0;
+  }
+  .prefMember.identityMember .deviceOwner .link {
+    padding-inline: 2px;
+  }
+  .prefMember.identityMember .idDevice {
+    flex-wrap: wrap;
+  }
+}
+
+.deviceSecurity,
+.deviceSecurity .grow {
+  min-width: 0;
+}
+.deviceSecurity summary {
+  list-style: none;
+  cursor: pointer;
+}
+.deviceSecurity summary::-webkit-details-marker {
+  display: none;
+}
+.deviceSecurity[open] summary > svg {
+  transform: rotate(180deg);
+}
+.securityBody,
+.fingerCheck {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 6px 0 18px;
+  font-size: 13px;
+}
+.securityBody p,
+.securityBody small,
+.securityBody label {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.securityBody code,
+.securityBody textarea {
+  font:
+    12px/1.75 ui-monospace,
+    Consolas,
+    monospace;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.securityBody textarea {
+  margin-top: 6px;
+  width: 100%;
+  display: block;
+  min-height: 68px;
+  padding: 9px 11px;
+  background: var(--subtle);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  resize: vertical;
+}
+.verifyDevice .idFlow > .link {
+  align-self: flex-start;
+  gap: 6px;
+}
+.verifyDevice .securityBody {
+  padding: 0;
+}
+.verifyDevice .fingerCheck .btn {
+  justify-self: end;
+  min-height: 32px;
+  padding: 0 14px;
+}
+.fingerCheck small[role='status'] {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: var(--amber);
+}
+.fingerCheck small.matched {
+  color: var(--success);
+}
+.fingerCheck small svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.trustRow + .trustRow {
+  border-top: 1px solid var(--line);
+}
+.trustRow > p,
+.fingerCheck {
+  padding: 0 14px 14px;
+}
+.fingerCheck .btn {
+  justify-self: start;
+}
+.trustPolicy {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  justify-content: space-between;
+  padding: 4px 0;
+}
+.trustPolicy small {
+  display: block;
+  margin-top: 4px;
+}
+button.trustToggle {
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  width: 34px;
+  min-width: 34px;
+  height: 20px;
+  border-radius: 12px;
+  background: var(--muted);
+  border: 0;
+  cursor: pointer;
+}
+.trustToggle span {
+  display: block;
+  border-radius: 50%;
+  width: 14px;
+  height: 14px;
+  background: var(--surface);
+}
+button.trustToggle[aria-checked='true'] {
+  background: var(--solid);
+}
+
+.deviceSecurity .prefLabel {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.trustToggle[aria-checked='true'] span {
+  margin-left: auto;
+}
+
+/* Use the same content gutter for the disclosure, fingerprint, recipient list and policy. */
+details.deviceSecurity {
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--subtle);
+}
+details.deviceSecurity > summary.prefLine {
+  border: 0;
+  border-radius: inherit;
+}
+details.deviceSecurity[open] > summary.prefLine {
+  border-radius: 13px 13px 0 0;
+  border-bottom: 1px solid var(--line);
+}
+.deviceSecurity .protectionState {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.deviceSecurity .protectionState svg {
+  color: var(--success);
+  flex: none;
+}
+.prefContent .deviceSecurity .pendingTrust,
+.deviceSecurity .pendingTrust svg {
+  color: var(--amber);
+}
+details.deviceSecurity > .securityBody {
+  padding: 16px var(--pref-inset) 18px;
+  gap: 16px;
+}
+.deviceSecurity .idSummary,
+.deviceSecurity .idList {
+  background: var(--surface);
+}
+.deviceSecurity .idSummary {
+  gap: 10px;
+  padding: 12px 16px 15px;
+}
+.deviceSecurity .idSummary > .row {
+  gap: 8px;
+}
+.deviceSecurity .idSummary > .row > svg {
+  color: var(--secondary);
+}
+.deviceSecurity .idSummary > code {
+  padding: 10px 12px;
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--bodyText);
+  letter-spacing: 0.025em;
+  text-wrap: balance;
+}
+.deviceSecurity .securityBody :is(small, p, label) {
+  color: var(--secondary);
+  line-height: 1.65;
+}
+.securityBody .trustRow .idRow {
+  padding: 14px 16px;
+  gap: 12px;
+}
+.trustRow .idRow > .idGlyph {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+}
+.trustRow .idRow .btn {
+  min-height: 32px;
+  padding-inline: 12px;
+  flex: none;
+}
+.trustRow .idRow small {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+}
+.trustRow .trustStatus {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.trustStatus::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.trustStatus.verified {
+  color: var(--success);
+}
+.trustStatus.warn {
+  color: var(--amber);
+}
+.deviceSecurity .trustPolicy {
+  padding: 2px 0 0;
+  gap: 18px;
+}
+.deviceSecurity .trustPolicy small {
+  display: block;
+  margin-top: 5px;
+}
+.deviceSecurity .trustPolicy button {
+  flex: none;
+  min-width: 38px;
+  width: 38px;
+  height: 22px;
+}
+.deviceSecurity .trustToggle span {
+  width: 16px;
+  height: 16px;
+}
+.deviceSecurity .trustSearch {
+  width: 100%;
+  min-width: 0;
+}
+@container (max-width:480px) {
+  .deviceSecurity .idSummary,
+  .deviceSecurity .trustRow .idRow {
+    padding: 12px;
+    gap: 8px;
+  }
+  .deviceSecurity .trustRow .idRow > .idGlyph {
+    display: none;
+  }
+  .deviceSecurity .trustPolicy {
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .deviceSecurity .trustRow .idRow .btn {
+    padding-inline: 9px;
+  }
+}

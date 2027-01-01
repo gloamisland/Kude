@@ -15,8 +15,8 @@ await promisify(execFile)(process.execPath, ['scripts/driver-check.mjs', process
   windowsHide: true,
   timeout: 15000,
 })
-for (const edition of ['win-x64', 'win-x64-lite']) {
-  const binary = resolve(process.argv[2] || 'release', 'Kude-' + version + '-' + edition, 'Kude.exe')
+{
+  const binary = resolve(process.argv[2] || 'release', 'Kude-' + version + '-win-x64', 'Kude.exe')
   const home = await mkdtemp(join(tmpdir(), 'kude-desktop-'))
   const read = (file) =>
     readFile(join(home, file + '.json'), 'utf8')
@@ -30,7 +30,7 @@ for (const edition of ['win-x64', 'win-x64-lite']) {
     CODEX_HOME: join(home, 'codex'),
     CLAUDE_CONFIG_DIR: join(home, 'claude'),
   }
-  // The full edition must work on a new Windows account. Do not let the
+  // The client must work on a new Windows account. Do not let the
   // builder's Node installation hide missing desktop resources.
   {
     for (const key of Object.keys(env)) if (/^path$/i.test(key)) delete env[key]
@@ -67,14 +67,14 @@ for (const edition of ['win-x64', 'win-x64-lite']) {
         (await readFile(join(dir, 'driver.exe'))).equals(await readFile(join(seeds, id, 'driver.exe'))),
       )
     }
-    console.log(edition, 'verified installed drivers', ids.join(', '))
+    console.log('win-x64', 'verified installed drivers', ids.join(', '))
     const page = await fetch('http://127.0.0.1:' + endpoint.port + '/', { signal: AbortSignal.timeout(5000) })
     assert.equal(page.status, 200)
     assert.match(await page.text(), /<script\b/)
     await promisify(execFile)(binary, [], { env, timeout: 15000, windowsHide: true })
     assert.equal((await read('desktop-owner'))?.pid, client.pid)
     assert.equal((await read('endpoint'))?.pid, endpoint.pid)
-    console.log(edition, 'started and reused its desktop and gateway')
+    console.log('win-x64', 'started and reused its desktop and gateway')
     // Allow cold WebView2 profiles to initialize before sending the same
     // version negotiation as a newer client. Never accept a timeout or cancel.
     await delay(process.env.GITHUB_ACTIONS ? 12000 : 5000)
@@ -93,7 +93,7 @@ for (const edition of ['win-x64', 'win-x64-lite']) {
     assert.equal(reply?.id, id)
     assert.equal(reply?.status, 'accept', 'The renderer did not approve idle handoff')
     assert.deepEqual(result, [0, null])
-    console.log(edition, 'renderer confirmed idle state and completed handoff')
+    console.log('win-x64', 'renderer confirmed idle state and completed handoff')
   } finally {
     if (client.exitCode == null) {
       await writeFile(join(home, 'benchmark-stop'), 'stop')

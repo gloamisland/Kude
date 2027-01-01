@@ -72,6 +72,8 @@ const files = [
   'gateway/pending.sql',
   'gateway/receipts.sql',
   'sdk/index.mjs',
+  'sdk/host.mjs',
+  'sdk/client.mjs',
   'sdk/process.mjs',
   'sdk/template/driver.mjs',
   'plugins/catalog.mjs',
@@ -88,7 +90,8 @@ const files = [
     'attachment binding bridge changes citation claude-live codex-live db demo discovery driver-sdk index native notice-bridge notices overview pairing plugin-runtime plugin-worker plugins project routing standalone-operations session tools',
   ),
   ...modules('knowledge', 'changes git index query'),
-  ...modules('relay', 'client resources'),
+  ...modules('relay', 'client resources box library'),
+  ...['LICENSE', 'package.json', 'nacl-fast.js'].map((file) => 'node_modules/tweetnacl/' + file),
   ...['LICENSE', 'package.json', 'wrapper.mjs', 'index.js'].map((file) => 'node_modules/ws/' + file),
   ...'buffer-util constants event-target extension limiter permessage-deflate receiver sender stream subprotocol validation websocket websocket-server'
     .split(' ')

@@ -1,37 +1,38 @@
 #![windows_subsystem = "windows"]
-#[cfg(feature = "online-updates")]
-mod channel;
-mod agent;
+mod activity;
 mod admission;
+mod agent;
 mod agent_view;
 mod catalog;
+#[cfg(feature = "online-updates")]
+mod channel;
+mod documents;
+mod driver_process;
+mod engine;
+mod enrollment;
 mod extensions;
 mod gateway;
+mod inbound;
+mod island;
+mod knowledge;
+mod mcp;
+mod messages;
+mod native;
+mod notice_text;
+mod offers;
+mod operations;
+mod outbox;
+mod overview;
+mod packages;
 mod registry;
 mod relay_http;
 mod relay_socket;
-mod enrollment;
-mod island;
-mod mcp;
-mod notice_text;
-mod messages;
-mod outbox;
-mod inbound;
 mod routing;
-mod native;
-mod runtime;
 mod service;
-mod engine;
 mod sessions;
-mod team;
-mod knowledge;
-mod overview;
-mod activity;
-mod operations;
-mod tools;
-mod driver_process;
-mod packages;
 mod store;
+mod team;
+mod tools;
 mod tray;
 mod update;
 mod vault;
@@ -87,12 +88,62 @@ fn data_is_shared_across_versions_without_redirecting_old_profiles() {
     let root = local.join("自选路径");
     let data = root.join("data");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    assert!(window::write(&path,json!({"root":root})));
-    assert_eq!(profile_dir(&local,fallback.clone()).unwrap(),fallback);
-    assert!(window::write(&path,json!({"root":root,"data":data})));
-    assert!(profile_dir(&local,fallback.clone()).is_err());
+    assert!(window::write(&path, json!({"root":root})));
+    assert_eq!(profile_dir(&local, fallback.clone()).unwrap(), fallback);
+    assert!(window::write(&path, json!({"root":root,"data":data})));
+    assert!(profile_dir(&local, fallback.clone()).is_err());
     std::fs::create_dir_all(&data).unwrap();
-    assert_eq!(profile_dir(&local,fallback).unwrap(),data);
+    assert_eq!(profile_dir(&local, fallback).unwrap(), data);
+    std::fs::remove_dir_all(local).unwrap();
+}
+
+// Older installers could bind data outside the installation folder. Honor
+// that binding only for the same installation, never for a new location.
+fn installed_profile(local: &std::path::Path, root: &std::path::Path) -> Result<PathBuf, String> {
+    let record = window::read(&local.join("Kude/install-location.json"));
+    let original = record["root"].as_str().map(std::path::Path::new);
+    let fallback = root.join("data");
+    if original.is_some_and(|path| {
+        path == root
+            || path
+                .canonicalize()
+                .is_ok_and(|p| Some(p) == root.canonicalize().ok())
+    }) {
+        if fallback.join("workspace.sqlite").is_file()
+            && !record["data"]
+                .as_str()
+                .is_some_and(|p| std::path::Path::new(p).is_dir())
+        {
+            return Ok(fallback);
+        }
+        return profile_dir(local, fallback);
+    }
+    Ok(fallback)
+}
+
+#[test]
+fn legacy_data_is_only_reused_by_its_own_installation() {
+    let local = env::temp_dir().join(format!("kude-nsis-{}", std::process::id()));
+    let file = local.join("Kude/install-location.json");
+    let original = local.join("old");
+    let moved = local.join("moved");
+    let other = local.join("other");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(&moved).unwrap();
+    assert!(window::write(&file, json!({"root":original, "data":moved})));
+    assert_eq!(installed_profile(&local, &original).unwrap(), moved);
+    assert_eq!(
+        installed_profile(&local, &other).unwrap(),
+        other.join("data")
+    );
+    std::fs::remove_dir(&moved).unwrap();
+    assert!(installed_profile(&local, &original).is_err());
+    std::fs::create_dir_all(original.join("data")).unwrap();
+    std::fs::write(original.join("data/workspace.sqlite"), b"fixture").unwrap();
+    assert_eq!(
+        installed_profile(&local, &original).unwrap(),
+        original.join("data")
+    );
     std::fs::remove_dir_all(local).unwrap();
 }
 
@@ -109,7 +160,14 @@ impl Paths {
             (h.clone(), h.join("electron"))
         } else {
             (
-                profile_dir(&dirs::data_local_dir().ok_or("无法定位系统目录")?, data.join(".tandem"))?,
+                if let Some(dir) = update::install_root() {
+                    installed_profile(&dirs::data_local_dir().ok_or("无法定位系统目录")?, &dir)?
+                } else {
+                    profile_dir(
+                        &dirs::data_local_dir().ok_or("无法定位系统目录")?,
+                        data.join(".tandem"),
+                    )?
+                },
                 dirs::data_dir()
                     .ok_or("无法定位系统目录")?
                     .join("tandem-agent-workspace"),
@@ -131,8 +189,7 @@ impl Paths {
                 .to_path_buf();
             app = root.clone();
         }
-        if !app.join("dist/index.html").is_file()
-        {
+        if !app.join("dist/index.html").is_file() {
             return Err("缺少 Kude 文件，请完整解压并保留 resources 目录。".into());
         }
         Ok(Self {
@@ -166,6 +223,9 @@ fn exit(app: &AppHandle, code: i32) {
     });
 }
 fn quit(app: &AppHandle, update: bool) {
+    shutdown(app, update, false);
+}
+fn shutdown(app: &AppHandle, update: bool, restart: bool) {
     let app = app.clone();
     if app.state::<Desktop>().closing.swap(true, Ordering::SeqCst) {
         return;
@@ -176,7 +236,11 @@ fn quit(app: &AppHandle, update: bool) {
         match state.gateway.stop(update) {
             Ok(()) => {
                 state.update.finish(update);
-                exit(&app, 0);
+                if restart {
+                    app.request_restart();
+                } else {
+                    exit(&app, 0);
+                }
             }
             Err(e) => {
                 state.closing.store(false, Ordering::SeqCst);
@@ -245,17 +309,39 @@ async fn desktop_action(
                 data["revision"].as_u64().unwrap_or(0),
                 data["activityRows"].as_u64().unwrap_or(0).min(4) as u8,
             );
-            tray::attention(app, n, &values, data["signal"].as_str().unwrap_or_default(),
-                data["workspace"] == true, data["settings"] == true);
+            tray::attention(
+                app,
+                n,
+                &values,
+                data["signal"].as_str().unwrap_or_default(),
+                data["workspace"] == true,
+                data["settings"] == true,
+            );
         }
         "check-exit" => {
-            tray::finish_exit(app, data["nonce"].as_str().unwrap_or_default(), data["state"].as_str().unwrap_or_default());
+            tray::finish_exit(
+                app,
+                data["nonce"].as_str().unwrap_or_default(),
+                data["state"].as_str().unwrap_or_default(),
+            );
+        }
+        "restart-gateway" | "stop-gateway" => {
+            if !window.is_visible().unwrap_or(false)
+                || !window.is_focused().unwrap_or(false)
+                || state.closing.load(Ordering::SeqCst)
+                || !state.update.detail().is_null()
+            {
+                return Err("请先完成当前操作，再从 Kude 主窗口重试。".into());
+            }
+            tray::request_exit(app, Some(action == "restart-gateway"));
         }
         "extension-check" | "extension-folder" | "extension-install" => {
             // Automated checks use a background WebView with isolated host profiles.
             // In a real profile, mutating commands require the visible, foreground Kude window.
-            if !smoke() && (!window.is_visible().unwrap_or(false)
-                || (action != "extension-check" && !window.is_focused().unwrap_or(false))) {
+            if !smoke()
+                && (!window.is_visible().unwrap_or(false)
+                    || (action != "extension-check" && !window.is_focused().unwrap_or(false)))
+            {
                 return Err("请在 Kude 主窗口中管理扩展。".into());
             }
             let id = data["pluginId"].as_str().ok_or("扩展标识无效")?;
@@ -289,14 +375,10 @@ async fn desktop_action(
             };
             return Ok(Value::Bool(opened));
         }
-        "prune-versions" => {
-            update::prune_after_startup();
-        }
         "installed-update" => {
             #[allow(unused_mut)]
-            let mut result = update::inspect();
+            let mut result = json!({});
             result["installed"] = json!(update::install_root().is_some());
-            result["lite"] = json!(runtime::is_lite(&state.gateway.paths.root));
             #[cfg(feature = "online-updates")]
             channel::status(app, &mut result);
             return Ok(result);
@@ -304,12 +386,15 @@ async fn desktop_action(
         #[cfg(feature = "online-updates")]
         "check-online" => return channel::check(app).await,
         #[cfg(feature = "online-updates")]
-        "set-update-track" => return channel::select_track(app, data["stable"].as_bool().ok_or("无效通道")?),
+        "set-update-track" => {
+            return channel::select_track(app, data["stable"].as_bool().ok_or("无效通道")?)
+        }
         "launch-installed" => {
             if !window.is_visible().unwrap_or(false) || !window.is_focused().unwrap_or(false) {
                 return Err("请在 Kude 中确认更新。".into());
             }
             if state.update.detail().is_null() {
+                #[cfg(feature = "online-updates")]
                 let expected = data["version"].as_str().unwrap_or_default().to_owned();
                 #[cfg(feature = "online-updates")]
                 {
@@ -321,7 +406,8 @@ async fn desktop_action(
                     .await
                     .map_err(|_| "无法安装更新")??;
                 }
-                update::launch_registered(&expected)?;
+                #[cfg(not(feature = "online-updates"))]
+                return Err("当前构建未启用在线更新。".into());
             } else {
                 state.update.check(app);
             }
@@ -464,6 +550,7 @@ fn run() -> Result<(), String> {
         .invoke_handler(tauri::generate_handler![
             desktop_action,
             island::island_review,
+            island::island_reply,
             island::island_activity,
             island::island_event
         ])
@@ -504,8 +591,12 @@ fn main() {
         std::process::exit(crate::driver_process::run())
     }
     if mode.as_deref() == Some(std::ffi::OsStr::new("--session")) {
-        let Some(file) = args.next() else { std::process::exit(2) };
-        let Ok(words) = args.map(|s| s.into_string()).collect::<Result<Vec<_>, _>>() else { std::process::exit(2) };
+        let Some(file) = args.next() else {
+            std::process::exit(2)
+        };
+        let Ok(words) = args.map(|s| s.into_string()).collect::<Result<Vec<_>, _>>() else {
+            std::process::exit(2)
+        };
         match mcp::session::run(std::path::Path::new(&file), &words) {
             Ok(value) => println!("{value}"),
             Err(error) => {
@@ -516,7 +607,9 @@ fn main() {
         return;
     }
     if mode.as_deref() == Some(std::ffi::OsStr::new("--mcp-stdio")) {
-        let Some(path) = args.next() else { std::process::exit(2) };
+        let Some(path) = args.next() else {
+            std::process::exit(2)
+        };
         let channel = match args.next() {
             None => false,
             Some(v) if v == "--claude-channel" => true,

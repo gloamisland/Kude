@@ -322,7 +322,7 @@ function patternFor(query, mode) {
   return literal.length ? new RegExp(literal.join('|'), 'giu') : null
 }
 
-function Hit({ text, query }) {
+export function Hit({ text, query }) {
   if (!query) return text
   const matches = query instanceof RegExp ? query : patternFor(query, 'exact')
   if (!matches) return text

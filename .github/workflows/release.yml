@@ -50,7 +50,7 @@ jobs:
           npm run package:online
           if ($LASTEXITCODE) { throw 'Package failed' }
           npm run verify:release -- --try
-      - name: Check both packaged renderers and idle handoff without a debug port
+      - name: Check the packaged renderer and idle handoff without a debug port
         if: github.event_name == 'push'
         run: node scripts/desktop-check.mjs
       - name: Verify portable enrollment and WSS delivery after build
@@ -88,17 +88,15 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: node scripts/release-channel.mjs preflight
       - run: node scripts/release-channel.mjs unsigned
-      - name: Sign the exact ZIP and version
+      - name: Sign the Windows installer and version
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if (-not $env:TAURI_SIGNING_PRIVATE_KEY -or -not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) { throw 'Signing secrets required' }
           $version = $env:GITHUB_REF_NAME -replace '^(preview-)?v',''
-          foreach ($suffix in @('', '-lite')) {
-            node node_modules/@tauri-apps/cli/tauri.js signer sign --app-version "$version" "artifacts/channel/Kude-$version-win-x64$suffix.zip"
-            if ($LASTEXITCODE) { throw 'Signing failed' }
-          }
+          node node_modules/@tauri-apps/cli/tauri.js signer sign --app-version "$version" "artifacts/channel/Kude-$version-win-x64-setup.exe"
+          if ($LASTEXITCODE) { throw 'Signing failed' }
       - run: node scripts/release-channel.mjs seal
       - run: npm run verify:channel
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

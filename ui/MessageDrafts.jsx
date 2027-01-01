@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useSyncExternalStore } from 'react'
-import { FilePenLine, Hash, LockKeyhole, Paperclip, Search } from 'lucide-react'
+import { FilePenLine, Hash, MessageCircle, Paperclip, Search } from 'lucide-react'
 import { CopyButton, Modal, useApp } from './kit'
 import { checkUpdateWork } from './updateGuard.mjs'
 import './messageDrafts.css'
@@ -46,7 +46,7 @@ function DraftRow({ item, confirming, confirm, discard }) {
   return (
     <article className="draftEntry">
       <div className="row">
-        {item.private ? <LockKeyhole size={14} /> : <Hash size={14} />}
+        {item.private ? <MessageCircle size={14} /> : <Hash size={14} />}
         <b className="ell grow" title={title}>
           {title}
         </b>
@@ -139,9 +139,9 @@ export function MessageDrafts() {
       const unavailable = !room
         ? '空间已不可用'
         : direct && (!contact?.spaceIds?.includes(spaceId) || contact.removed)
-          ? '原收件人已离开'
+          ? '对方已离开'
           : ''
-      const recipient = saved?.name || contact?.name || '原收件人'
+      const recipient = saved?.name || contact?.name || '原私聊对象'
       const local = !direct && !root && saved === ''
       const humanRecipient = saved?.host === 'Human' || contact?.host === 'Human'
       const displayId = humanRecipient ? contact?.memberId : to
@@ -162,10 +162,10 @@ export function MessageDrafts() {
         : ''
       const scope = root
         ? direct
-          ? '定向回复'
+          ? '私聊回复'
           : '讨论串回复'
         : direct
-          ? '定向提问'
+          ? '私聊'
           : local
             ? '笔记'
             : '空间消息'
@@ -212,7 +212,7 @@ export function MessageDrafts() {
               className="grow"
               value={query}
               aria-label="搜索消息草稿"
-              placeholder="搜索空间、收件人、正文或附件名"
+              placeholder="搜索空间、成员、会话、正文或附件名"
               onChange={(e) => {
                 search(e.target.value)
                 confirm(null)

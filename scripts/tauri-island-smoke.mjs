@@ -169,9 +169,9 @@ try {
   await main.waitForSelector('html[data-tauri-desktop] .launchHome')
   await main.getByRole('button', { name: '创建项目', exact: true }).click()
   const dialog = main.getByRole('dialog', { name: '新建项目' })
-  await dialog.getByLabel('项目名称', { exact: true }).fill('顶部提醒测试')
+  await dialog.getByLabel('项目名称', { exact: true }).fill('开发者平台')
   await dialog.getByLabel('你的名字').fill('本机测试')
-  await dialog.getByLabel('直接进入项目').check()
+  await dialog.getByRole('radio', { name: '打开工作台' }).check()
   await dialog.getByRole('button', { name: '创建项目', exact: true }).click()
   await main.locator('.projectSwitch').waitFor()
   await main.evaluate(() => {
@@ -183,7 +183,7 @@ try {
       document.documentElement.dataset.breakdown = values.join(',')
       document.documentElement.dataset.attention = String(values.reduce((a, b) => a + b, 0))
     }, values)
-  const button = main.getByRole('button', { name: '顶部提醒', exact: true })
+  const button = main.getByRole('button', { name: '悬浮窗', exact: true })
   assert.equal(await main.locator('[data-desktop-action="locate-island"]').count(), 0)
   const setVisible = async (on) => {
     if ((await button.getAttribute('aria-pressed')) !== String(on)) await button.click()
@@ -213,28 +213,33 @@ try {
     }
 
   const checkSize = async (height) => {
+    // Activity and review cards fit their contents. The native clip must match
+    // the actual rendered panel, including after a reply or a layout change.
     await island.waitForFunction(
       (height) => {
         const root = document.querySelector('main')
         if (!root) return false
-        const width = height === 30 ? root.querySelector('.compact').offsetWidth : 354
-        const box = root.getBoundingClientRect()
-        const [top, right, bottom, left] =
-          root.style.clipPath
-            .match(/inset\(([^)]*)/)?.[1]
-            .split(' round')[0]
-            .split(' ')
-            .map(parseFloat) || []
-        const area = {
-          width: box.width - (left ?? right ?? top) - (right ?? top),
-          height: box.height - top - (bottom ?? top),
+        if (height === 'content') {
+          if (!root.classList.contains('expanded')) return false
+          height = root.querySelector('.panel').offsetHeight
+          if (height < 120 || height > 320) return false
         }
+        const width = height === 30 ? root.querySelector('.compact').offsetWidth : 400
+        const outline = getComputedStyle(root).clipPath.match(/^path\("(.+)"\)$/)
+        if (!outline) return false
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+        const path = document.createElementNS(svg.namespaceURI, 'path')
+        path.setAttribute('d', outline[1])
+        svg.style.cssText='position:fixed;visibility:hidden'
+        svg.append(path)
+        document.body.append(svg)
+        const area = path.getBBox()
+        svg.remove()
         return (
-          area &&
           !document.querySelector('main.moving') &&
           Math.abs(area.width - width) < 2 &&
           Math.abs(area.height - height) < 2 &&
-          Math.abs(innerWidth - 354) < 2 &&
+          Math.abs(innerWidth - 400) < 2 &&
           Math.abs(innerHeight - 320) < 2
         )
       },
@@ -242,7 +247,7 @@ try {
       { timeout: 6000 },
     )
   }
-  await checkSize(208)
+  await checkSize('content')
   console.log(
     webviewOnly
       ? 'PASS · hidden renderer, cold locate'
@@ -251,7 +256,7 @@ try {
   await count([0, 0, 0, 0])
   stage = '定位并收起'
   await button.press('ArrowDown')
-  await checkSize(152)
+  await checkSize('content')
   await island.keyboard.press('Escape')
   await checkSize(30)
   stage = '数字和实际占用区域'
@@ -263,7 +268,7 @@ try {
     await strip.waitFor()
     await checkSize(30)
     const box = await strip.boundingBox()
-    assert.ok(box.width > lastWidth && Math.abs(box.x + box.width / 2 - 177) < 1)
+    assert.ok(box.width > lastWidth && Math.abs(box.x + box.width / 2 - 200) < 1)
     lastWidth = box.width
     if (n === 1000) await capture(island, 'large-counter')
   }
@@ -277,7 +282,7 @@ try {
   await delay(255)
   await checkSize(30)
   await enter()
-  await checkSize(208)
+  await checkSize('content')
   assert.deepEqual(await island.locator('section strong:visible').allTextContents(), ['1', '2'])
   await count([1, 2, 3, 1])
   await checkSize(320)
@@ -340,12 +345,11 @@ try {
       new Promise((resolve, reject) => {
         const deadline = performance.now() + 2000
         function watch() {
-          const inset = getComputedStyle(node).clipPath.split(' round')[0].slice(6).split(' ').map(parseFloat)
-          const width =
-            node.getBoundingClientRect().width - (inset[1] ?? inset[0]) - (inset[3] ?? inset[1] ?? inset[0])
+          const d = getComputedStyle(node).clipPath.match(/M\s*([\d.-]+) [\d.-]+ H\s*([\d.-]+)/)
+          const width = d ? Number(d[2]) - Number(d[1]) : NaN
           if (
             node.matches('.moving:not(.expanded)') &&
-            width < 345 &&
+            width < 391 &&
             width > node.querySelector('.compact').offsetWidth + 1
           ) {
             node.dispatchEvent(new MouseEvent('mouseenter'))
@@ -359,7 +363,7 @@ try {
   )
   assert.ok(
     widthAtReturn > (await island.locator('.compact').evaluate((el) => el.offsetWidth)) &&
-      widthAtReturn < 345,
+      widthAtReturn < 391,
   )
   await checkSize(320)
   await leave()
@@ -407,7 +411,7 @@ try {
   await island.emulateMedia({ reducedMotion: 'reduce' })
   await count([0, 0, 0, 0])
   await enter()
-  await checkSize(152)
+  await checkSize('content')
   await island.locator('main.instant.expanded').waitFor()
   await island.getByText('当前项目还没有接入会话').waitFor()
   assert.equal(await island.evaluate(() => document.getAnimations().length), 0)
@@ -455,7 +459,7 @@ try {
   })
   await main.locator('html[data-reminder-activity="1"]').waitFor()
   await enter()
-  await checkSize(152)
+  await checkSize('content')
   const feed = island.locator('.flow')
   await feed.locator('[data-tone="waiting"] [data-symbol="waiting"]').waitFor()
   await capture(island, 'waiting')
@@ -464,7 +468,7 @@ try {
   await peer.call('read_attachment', { spaceId, id: ask.id })
   await feed.getByText(filename).waitFor()
   await feed.locator('[data-symbol="attachment"]').waitFor()
-  await checkSize(208)
+  await checkSize('content')
   await capture(island, 'attachment')
   assert.ok(!(await feed.innerText()).includes(privateText))
   await peer.call('reply_if_open', { id: ask.id, body: '原邀请已生效。' })
@@ -472,7 +476,7 @@ try {
   await call('check_inbox', { spaceId })
   await feed.getByText(/已取回答复/).waitFor()
   await feed.locator('[data-symbol="fetched"]').waitFor()
-  await checkSize(208)
+  await checkSize('content')
   assert.equal(await feed.locator('button').count(), 2)
   assert.equal(await feed.evaluate((el) => el.scrollHeight > el.clientHeight + 1), false)
   await leave()
@@ -480,30 +484,31 @@ try {
   assert.equal(await feed.locator('button').count(), 0)
   console.log('PASS · current participants, wait, attachment read and reply, no body or folded metadata')
   const question = '邀请链接已经过期。是否保留用户填写的姓名，方便申请新邀请时继续使用？'
+  stage = '决策与附件预览'
   await call('request_decision', { spaceId, body: question })
   await main.locator('html[data-attention="1"]').waitFor()
   await enter()
-  const row = island.getByRole('button', { name: /需要你决策/ })
+  const row = feed.locator('button[data-tone="attention"]').filter({ hasText:'等你决定' })
   await row.waitFor()
   assert.equal(await island.getByText(question).count(), 0)
-  await island.locator('.flow [data-tone="attention"]').waitFor()
-  await checkSize(264)
-  await island.locator('section.inline').waitFor()
+  await checkSize('content')
+  await island.locator('section.inline.represented').waitFor({state:'attached'})
+  assert.equal(await island.locator('section.inline').isVisible(),false)
   await feed.getByText(filename).waitFor()
   assert.equal(await row.evaluate((el) => getComputedStyle(el).opacity), '1')
-  await island.locator('footer .project-name').filter({ hasText: '顶部提醒测试' }).waitFor()
+  await island.locator('header .project-name').filter({ hasText: '开发者平台' }).waitFor()
   await capture(island, 'activity')
   await island.getByRole('button', { name: '显示问答预览' }).click()
   await feed.locator('.question').filter({ hasText: '重试后如何处理' }).waitFor()
   await feed.locator('.answer').filter({ hasText: '原邀请已生效' }).waitFor()
   assert.ok(!(await feed.innerText()).includes(privateText))
-  await checkSize(280)
+  await checkSize('content')
   assert.ok(await feed.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
   await capture(island, 'preview')
   await island.getByRole('button', { name: '隐藏问答预览' }).click()
   await feed.locator('.answer').waitFor({ state: 'detached' })
-  await checkSize(264)
-  await island.getByRole('button', { name: '打开收件箱' }).waitFor()
+  await checkSize('content')
+  await island.getByRole('button', { name: '查看原讨论' }).waitFor()
   const iconEffects = () =>
     feed.evaluate((list) =>
       ['decision', 'attachment', 'fetched'].map((kind) => {
@@ -532,7 +537,7 @@ try {
   await island.locator('.flow [data-tone="attention"]').click()
   await island.locator('article').waitFor()
   await island.getByText(question).waitFor()
-  await checkSize(320)
+  await checkSize('content')
   await capture(island, 'review')
   stage = '从决策收起时反向悬停，保持原文'
   await island.emulateMedia({ reducedMotion: 'no-preference' })
@@ -545,7 +550,7 @@ try {
     return before ? 'lost' : 'retained'
   })
   assert.equal(await reversal.jsonValue(), 'retained')
-  await checkSize(320)
+  await checkSize('content')
   await island.getByText(question).waitFor()
   await island.emulateMedia({ reducedMotion: 'reduce' })
   console.log('PASS · reversed fold keeps decision content and focus')
@@ -561,20 +566,22 @@ try {
   assert.ok((await action('state')).openItems.some((m) => m.kind === 'decision'))
   await b('通过').click()
   await b('确认通过').click()
-  await island.getByText(/已通过，/).waitFor()
+  await island.locator('.success').filter({ hasText: '已通过' }).waitFor()
   await main.locator('html[data-attention="0"]').waitFor()
   const inbox = await call('check_inbox', { spaceId })
   assert.equal(inbox.filter((m) => m.body === '已批准').length, 1)
-  await b('返回待办').click()
-  await checkSize(320)
+  await island.locator('main.reviewing').waitFor({ state: 'detached' })
+  await enter()
+  await checkSize('content')
   await call('request_decision', { spaceId, body: '是否对所有成员同时开放？' })
   await row.click()
   await b('驳回').click()
   await b('确认驳回').click()
-  await island.getByText(/已驳回，/).waitFor()
+  await island.locator('.success').filter({ hasText: '已驳回' }).waitFor()
   assert.equal((await call('check_inbox', { spaceId })).filter((m) => m.body === '已驳回').length, 1)
   assert.equal(await main.evaluate(() => window.__testCategories.length), countsAtStart)
-  await b('返回待办').click()
+  await island.locator('main.reviewing').waitFor({ state: 'detached' })
+  await enter()
   await call('request_decision', {
     spaceId,
     body: [
@@ -607,8 +614,9 @@ try {
   await island.locator('article').evaluate((el) => (el.scrollTop = el.scrollHeight))
   await b('驳回').click()
   await b('确认驳回').click()
-  await island.getByText(/已驳回，/).waitFor()
-  await b('返回待办').click()
+  await island.locator('.success').filter({ hasText: '已驳回' }).waitFor()
+  await island.locator('main.reviewing').waitFor({ state: 'detached' })
+  await enter()
   await call('request_decision', { spaceId, body: '需要复核。'.repeat(135) })
   await row.click()
   await island.getByText(/需要查看更多上下文/).waitFor()
@@ -619,17 +627,18 @@ try {
   await main.locator('.inboxWorkspace').waitFor()
   await checkSize(30)
   await enter()
-  await checkSize(320)
+  await checkSize('content')
+  stage = '定位附件'
   await feed.getByText(filename).click()
-  await main.locator('.activityItem[data-focused="true"]').filter({ hasText: filename }).waitFor()
+  await main.locator('[data-message="' + ask.id + '"]').getByText(filename).waitFor()
   await checkSize(30)
-  console.log('PASS · activity deep link to attachment receipt')
+  console.log('PASS · activity deep link to original message and attachment')
   console.log('PASS · private review, cancel, approve, reject, MCP receipts, long content fallback')
   stage = '空闲后释放渲染器，仅键盘定位重新加载'
   await delay(4300)
   assert.equal(island.isClosed(), false, 'A brief pause must keep the same surface')
   await enter()
-  await checkSize(320)
+  await checkSize('content')
   await leave()
   await checkSize(30)
   await until(() => island.isClosed() && !openIslands().length, 25000)
@@ -637,7 +646,7 @@ try {
   const located = await until(() => openIslands()[0])
   await located.locator('main.expanded').waitFor({ timeout: 6000 })
   await located.waitForFunction(
-    () => document.activeElement === document.querySelector('section button'),
+    () => document.activeElement?.matches('section:not(.represented) button, .flow button[data-tone="attention"]'),
     null,
     { timeout: 5000 },
   )

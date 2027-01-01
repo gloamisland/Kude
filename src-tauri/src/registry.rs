@@ -165,6 +165,14 @@ fn generation(r: &Value) -> String {
         Sha256::digest(json!([r["token"], r["pid"], r["port"]]).to_string())
     )
 }
+fn resume_record(dir: &Path, catalog: &Value) -> Option<Value> {
+    let root = dir.join(".resume");
+    if !plain(&root, true) {
+        return None;
+    }
+    let r = record(&root, &filename(catalog["id"].as_str()?))?;
+    (r["pid"] == catalog["pid"] && r["token"] != catalog["token"]).then_some(r)
+}
 pub fn dispatch(profile: &std::path::Path, p: &Value) -> Result<Value, String> {
     let plugin = p["plugin"]
         .as_str()
@@ -185,13 +193,36 @@ pub fn dispatch(profile: &std::path::Path, p: &Value) -> Result<Value, String> {
     let root = base.join("sessions");
     let dir = root.join(plugin);
     let delivery = p["op"] == "deliver";
+    let resume = p["op"] == "resume";
     let offline = "会话已变化，请重新选择";
     if ![&base, &root, &dir].into_iter().all(|d| plain(d, true)) {
-        return if delivery {
+        return if delivery || resume {
             Err(offline.into())
         } else {
             Ok(json!([]))
         };
+    }
+    if resume {
+        let id = p["id"].as_str().filter(|s| valid_id(s)).ok_or(offline)?;
+        let expected = p["resumeKey"]
+            .as_str()
+            .filter(|key| key.len() == 64)
+            .ok_or(offline)?;
+        let catalog = dir.join(".catalog");
+        if !plain(&catalog, true) || record(&dir, &filename(id)).is_some() {
+            return Err(offline.into());
+        }
+        let provider = fs::read_dir(&catalog)
+            .map_err(|_| offline)?
+            .flatten()
+            .filter_map(|f| record(&catalog, f.file_name().to_str()?))
+            .take(16)
+            .filter_map(|r| resume_record(&dir, &r))
+            .find(|r| generation(r) == expected)
+            .ok_or(offline)?;
+        exchange(plugin, &provider, Some(&format!("resume-v1:{id}")))
+            .ok_or("未确认会话已打开，请刷新列表")?;
+        return Ok(json!(true));
     }
     if delivery {
         let id = p["id"].as_str().filter(|v| valid_id(v)).ok_or(offline)?;
@@ -259,6 +290,7 @@ pub fn dispatch(profile: &std::path::Path, p: &Value) -> Result<Value, String> {
     if p["ids"].is_null() || p["includeCatalog"] == true {
         let catalog = dir.join(".catalog");
         if plain(&catalog, true) {
+            let mut offers = std::collections::HashMap::<String, Option<String>>::new();
             let records = fs::read_dir(&catalog)
                 .into_iter()
                 .flatten()
@@ -270,16 +302,36 @@ pub fn dispatch(profile: &std::path::Path, p: &Value) -> Result<Value, String> {
                     .map(|r| {
                         scope.spawn(move || {
                             let rows = request(plugin, &r, Some("catalog-v1"), true)?;
-                            Some((r["pid"].clone(), rows))
+                            Some((r, rows))
                         })
                     })
                     .collect::<Vec<_>>();
                 for job in jobs {
-                    if let Ok(Some((pid, rows))) = job.join() {
-                        merge_catalog(&mut result, &sources, &pid, rows);
+                    if let Ok(Some((record, rows))) = job.join() {
+                        let provider = resume_record(&dir, &record).map(|r| generation(&r));
+                        for row in &rows {
+                            if let Some(id) = row["id"].as_str().filter(|s| valid_id(s)) {
+                                let key = if row["canResume"] == true {
+                                    provider.clone()
+                                } else {
+                                    None
+                                };
+                                // Ambiguous ids cannot select a profile safely.
+                                offers
+                                    .entry(id.to_owned())
+                                    .and_modify(|v| *v = None)
+                                    .or_insert(key);
+                            }
+                        }
+                        merge_catalog(&mut result, &sources, &record["pid"], rows);
                     }
                 }
-            })
+            });
+            for row in result.iter_mut().filter(|r| r["history"] == true) {
+                if let Some(Some(key)) = row["id"].as_str().and_then(|id| offers.get(id)) {
+                    row["resumeKey"] = json!(key);
+                }
+            }
         }
     }
     Ok(Value::Array(result))
@@ -351,16 +403,24 @@ fn picker_catalog_never_supplies_a_delivery_handle() {
             let _ = std::fs::remove_dir_all(&self.1);
         }
     }
-    let project=Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().find(|p|p.join("plugins/agents/deepseek-harness").exists()).unwrap();
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .find(|p| p.join("plugins/agents/deepseek-harness").exists())
+        .unwrap();
     let node=Command::new("node").current_dir(project)
         .creation_flags(0x08000000)
         .args(["--input-type=module","-e",r#"
           import {start} from './plugins/agents/deepseek-harness/index.mjs'
           const agent={session:{id:'live',header:{id:'live',title:'旧标题'}},ctx:{}}
+          const running=[agent]
           await start({
-            on(){},agents:{list:()=>[agent]},
+            on(){},agents:{list:()=>running},
+            sessionController:{resolveAgent:async id=>{
+              if(id!=='old-99') throw Error('unexpected resume')
+              running.push({session:{id,header:{id}},ctx:{}})
+            }},
             sessionTitle:{get:()=>({title:'现在的标题'})},
-            sessionQuery:{listSessions:async()=>Array.from({length:150},(_,i)=>({header:{id:'old-'+i,title:'上周的会话'+i,cwd:'工作区'}}))}
+            sessionQuery:{listSessions:async()=>Array.from({length:150},(_,i)=>({header:{id:'old-'+i,title:'上周的会话'+i,cwd:'工作区',archived:i===1}}))}
           },process.argv[1])
           console.log('ready')
         "#]).arg(home.join(".kude/sessions")).stdout(Stdio::piped()).spawn().unwrap();
@@ -402,4 +462,24 @@ fn picker_catalog_never_supplies_a_delivery_handle() {
     )
     .unwrap();
     assert_eq!(active.as_array().unwrap().len(), 1);
+    assert!(old["resumeKey"].is_string());
+    assert!(rows.iter().find(|r| r["id"] == "old-1").unwrap()["resumeKey"].is_null());
+    let resume = |id: &str, key: &Value| {
+        dispatch(
+            &host.1,
+            &json!({"op":"resume","plugin":"deepseek","id":id,"resumeKey":key}),
+        )
+    };
+    assert!(resume("old-99", &json!("a".repeat(64))).is_err());
+    assert!(resume("old-1", &old["resumeKey"]).is_err());
+    assert!(resume("unknown", &old["resumeKey"]).is_err());
+    assert_eq!(resume("old-99", &old["resumeKey"]).unwrap(), true);
+    let activated = dispatch(
+        &host.1,
+        &json!({"op":"discover","plugin":"deepseek","ids":["old-99"]}),
+    )
+    .unwrap();
+    assert_eq!(activated[0]["available"], true);
+    assert!(activated[0]["generation"].is_string());
+    assert!(resume("old-99", &old["resumeKey"]).is_err());
 }

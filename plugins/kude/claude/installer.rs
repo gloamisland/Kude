@@ -2,6 +2,10 @@ const FOLDER: &str = "claude";
 const MANIFEST_PATH: &str = "plugins/kude/.claude-plugin/plugin.json";
 const PACKAGE_NAME: &str = "kude";
 const FILES: &[&str] = &[
+    "plugins/kude/skills/dig/SKILL.md",
+    "plugins/kude/skills/find/SKILL.md",
+    "plugins/kude/skills/update/SKILL.md",
+    "plugins/kude/skills/handoff/SKILL.md",
     "plugins/kude/README.md",
     "plugins/kude/kude-host.exe",
     "plugins/kude/LICENSE",
@@ -41,7 +45,7 @@ impl Client {
             .await?;
         Ok(())
     }
-    async fn activate(&self, current: &Value) -> Result<(), String> {
+    async fn activate(&self, current: &Value, _source: &Path) -> Result<(), String> {
         let action = if current["state"] == "update" {
             "update"
         } else {

@@ -2,8 +2,8 @@
 // No model, browser profile, existing project or Git remote is required.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { build } from 'vite'
@@ -11,7 +11,7 @@ import { chromium } from 'playwright-core'
 import { openGateway } from '../gateway/index.mjs'
 import { attach } from '../scripts/mcp-client.mjs'
 
-test('收件箱区分待办和跟进，保留投递回执并以本人身份回复', async (t) => {
+test('待办与跟进区分待办和跟进，保留投递回执并以本人身份回复', async (t) => {
   const tmp = await realpath(tmpdir())
   const dir = await mkdtemp(join(tmp, 'workspace-inbox-'))
   const clients = []
@@ -34,7 +34,8 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   const { project, spaces } = await act('state')
   const shared = spaces[0].id
   const { id: spaceId } = await act('createSpace', { name: 'API 密钥轮换' })
-  const add = async (name, host) => (await act('addAgent', { name, host, spaceIds: [spaceId, shared] })).id
+  const add = async (name, host, room = spaceId) =>
+    (await act('addAgent', { name, host, spaceIds: [room] })).id
   const ui = await add('控制台', 'Codex')
   const api = await add('密钥服务', 'Claude Code')
   const offline = await add('上线验证', 'Codex')
@@ -42,7 +43,11 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   const b = (await attach(g, projectId, api, clients)).call
   const ask = (to, body, space = spaceId) => a('ask', { to, body, spaceId: space })
   const personal = await ask(project.humanId, '完成切换后需要通知管理员吗？')
-  await ask(api, '开发文档的示例代码放在哪里？', shared)
+  const docs = await add('文档维护', 'Codex', shared)
+  const reviewer = await add('文档校对', 'Claude Code', shared)
+  await (
+    await attach(g, projectId, docs, clients)
+  ).call('ask', { spaceId: shared, to: reviewer, body: '开发文档的示例代码放在哪里？' })
   const idle = await ask(offline, '灰度环境可以开始验收了吗？')
   const owner = await ask(api, '确认切换后，旧密钥是否保留 24 小时？\n控制台要向开发者说明旧密钥何时失效。')
   const read = await ask(api, '切换失败时，接口会返回重试时间吗？')
@@ -86,7 +91,13 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
     await page.screenshot({ path: out + '/' + name + '.png', animations: 'disabled' })
   }
   const btn = (name, parent = page) => parent.getByRole('button', { name, exact: true })
-  const inbox = () => page.locator('.nav').getByTitle('收件箱', { exact: true }).click()
+  const openWorkspace = async (name) => {
+    await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
+    await page.locator('.hubBar').getByTitle(name, { exact: true }).click()
+    if (name === '项目总览')
+      await page.locator('.projectHome .homeTitle').filter({ hasText: '协作空间' }).click()
+  }
+  const inbox = () => openWorkspace('待办与跟进')
   const tab = (label) => page.locator('.inboxTabs button').filter({ hasText: label })
   const row = (label) => page.locator('.inboxRows button.task').filter({ hasText: label })
   const preview = page.locator('.inboxPreview')
@@ -129,16 +140,17 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   assert.equal((await find(idle.id)).status, 'delivered')
   assert.equal((await find(idle.id)).sessionFetchedAt, undefined)
   assert.equal((await find(idle.id)).acceptedBy, undefined)
-  await page.getByLabel('搜索当前收件箱').fill('待会话查收 灰度')
+  await page.getByLabel('搜索当前待办与跟进').fill('待会话查收 灰度')
   await row('验收').waitFor()
   assert.equal(await page.locator('.inboxRows button.task').count(), 1)
-  await page.getByLabel('搜索当前收件箱').clear()
+  await page.getByLabel('搜索当前待办与跟进').clear()
   await row('重试时间').click()
   await text('已读取').waitFor()
   assert.equal(await recovery.count(), 0)
-  await text('暂无接手记录').waitFor()
+  assert.equal(await preview.locator('.askTrail dt').filter({ hasText: '接手人' }).count(), 0)
   await row('创建新密钥').click()
   await text('已接手').waitFor()
+  await preview.locator('.askTrail dt').filter({ hasText: '接手人' }).waitFor()
   assert.equal(await recovery.count(), 0)
   assert.equal(await btn('我来接手', preview).count(), 0)
   assert.equal((await find(claimed.id)).status, 'delivered')
@@ -158,11 +170,11 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   await row('通知管理员').waitFor()
   await tab('跟进').click()
   await picker.selectOption(shared)
-  await page.getByLabel('搜索当前收件箱').fill('灰度环境')
+  await page.getByLabel('搜索当前待办与跟进').fill('灰度环境')
   await btn('在全部空间搜索').click()
-  assert.equal(await page.getByLabel('搜索当前收件箱').inputValue(), '灰度环境')
+  assert.equal(await page.getByLabel('搜索当前待办与跟进').inputValue(), '灰度环境')
   await row('灰度环境').waitFor()
-  await page.getByLabel('搜索当前收件箱').fill('')
+  await page.getByLabel('搜索当前待办与跟进').fill('')
   await picker.selectOption(spaceId)
   assert.match(await tab('跟进').innerText(), /4/)
   assert.equal(await row('开发文档').count(), 0)
@@ -170,14 +182,14 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   assert.equal(await page.locator('.toast').filter({ hasText: '已收到答复' }).count(), 0)
   await snap('follow')
   await page.keyboard.press('/')
-  const search = page.getByLabel('搜索当前收件箱')
+  const search = page.getByLabel('搜索当前待办与跟进')
   await search.fill('密钥服务 保留')
   assert.equal(await row('确认切换').count(), 1)
   await btn('打开原讨论', preview).click()
   const original = page.locator('[data-message="' + owner.id + '"]')
-  await original.getByText('等 密钥服务 回复').waitFor()
+  await original.getByText('等 我的密钥服务 回复').waitFor()
   await btn('我来接手', original).waitFor()
-  await page.getByTitle('返回收件箱', { exact: true }).click()
+  await page.getByTitle('返回待办与跟进', { exact: true }).click()
   assert.equal(await row('确认切换').getAttribute('aria-pressed'), 'true')
   assert.equal(await search.inputValue(), '密钥服务 保留')
   assert.equal(await page.getByLabel('按空间筛选').inputValue(), spaceId)
@@ -230,7 +242,7 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   const originalSize = page.viewportSize()
   await page.setViewportSize({ width: 360, height: 720 })
   await page.locator('.threadHeading svg').waitFor()
-  await page.locator('.threadScope').filter({ hasText: '定向消息' }).waitFor()
+  await page.locator('.threadScope').filter({ hasText: '私聊' }).waitFor()
   assert.equal(
     await page.locator('.focusedThread .roomHeader').evaluate((el) => el.scrollWidth > el.clientWidth + 1),
     false,
@@ -291,7 +303,7 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   await b('reply', { id: owner.id, body: middle })
   await b('reply', { id: owner.id, body: addition })
   await text(addition).waitFor()
-  await text('最新补充 · 密钥服务').waitFor()
+  await text('最新补充 · 我的密钥服务').waitFor()
   await text('最新答复待提问会话查收').waitFor()
   await page.getByText('待会话查收的答复').first().waitFor()
   await snap('history-update')
@@ -315,7 +327,7 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   await snap('narrow')
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
   await btn('打开原讨论', preview).click()
-  await page.getByTitle('返回收件箱', { exact: true }).click()
+  await page.getByTitle('返回待办与跟进', { exact: true }).click()
   await text('已读取').waitFor()
   await page.keyboard.press('Escape')
   await row('重试时间').waitFor()
@@ -333,7 +345,7 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   await thread.getByText('我 已接手').waitFor()
   assert.equal((await find(read.id)).status, 'read')
   // The overview's explicit destination overrides the previous follow filter.
-  await page.locator('.nav').getByTitle('项目总览', { exact: true }).click()
+  await openWorkspace('项目总览')
   await page.locator('.indexRow').filter({ hasText: 'API 密钥轮换' }).click()
   await page.locator('.briefItem').filter({ hasText: '重试时间' }).click()
   await text('重试时间').waitFor()
@@ -361,7 +373,7 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   assert.equal(await page.locator('#compose').inputValue(), privateDraft)
   assert.ok(!(await state()).messages.some((m) => m.body === privateDraft))
   await thread.getByTitle('查看投递详情').click()
-  await page.getByRole('dialog').getByText('问题进度 · 密钥服务 已回复').waitFor()
+  await page.getByRole('dialog').getByText('问题进度 · 我的密钥服务 已回复').waitFor()
   await page.keyboard.press('Escape')
   // Switching between a public post, a private question and a thread must
   // never mix their text, target, selected mentions or local attachment.
@@ -377,26 +389,25 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   }
   assert.equal(await tip.filter({ hasText: '原问题已收到回复' }).count(), 0)
   await snap('kude-question-route')
-  await btn('选择收件人提问').click()
-  const recipients = page.getByRole('group', { name: '选择提问对象' })
-  assert.equal(await recipients.getByText('整个空间').count(), 0)
-  await recipients.locator('input').fill('密钥服务')
-  await recipients.locator('input').press('Enter')
-  await page.getByText('你本人提问，答复只回给你').waitFor()
-  assert.equal(await compose.inputValue(), '今天的计划是什么？')
-  await compose.clear()
-  await btn('切回空间').click()
+  assert.equal(await btn('选择收件人提问').count(), 0)
+  await page.locator('.composeBar .dest').click()
+  const recipients = page.getByRole('group', { name: '选择私聊对象或空间' })
+  const privateAgent = recipients.locator('button').filter({ hasText: '密钥服务' })
+  await privateAgent.click()
+  await page.locator('.askRoute').waitFor()
   assert.equal(await compose.inputValue(), '')
+  await btn('回到空间草稿').click()
+  assert.equal(await compose.inputValue(), '今天的计划是什么？')
   assert.equal((await state()).messages.length, beforeQuestion)
   await compose.fill('发布说明已更新，请')
   assert.equal(await btn('选择收件人提问').count(), 0)
   await compose.press('Shift+Digit2')
-  const mentions = page.getByRole('group', { name: '提醒会话' })
+  const mentions = page.getByRole('group', { name: '提及成员或会话' })
   await mentions.locator('button').filter({ hasText: '密钥服务' }).click()
-  await mentions.getByText(/完成选择/).click()
+  await mentions.waitFor({ state: 'hidden' })
   await page.locator('.composeBar .dest').click()
   await page
-    .getByRole('group', { name: '选择收件范围' })
+    .getByRole('group', { name: '选择私聊对象或空间' })
     .locator('button')
     .filter({ hasText: '上线验证' })
     .click()
@@ -405,8 +416,8 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   await compose.fill(privateText)
   await page.locator('.compose input[type=file]').setInputFiles(attachment)
   await page.locator('.compose .sendPreview summary').waitFor()
-  await page.keyboard.press('Control+k')
-  await page.getByRole('combobox', { name: '搜索项目' }).fill('消息草稿')
+  await page.keyboard.press('Control+Shift+p')
+  await page.getByRole('combobox', { name: '快捷操作' }).fill('消息草稿')
   await page.getByRole('option').filter({ hasText: '消息草稿' }).click()
   await drafts.getByText(privateText).waitFor()
   await snap('message-drafts')
@@ -419,18 +430,18 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   await page.waitForFunction(() => document.getElementById('compose')?.value === '发布说明已更新，请')
   await page
     .locator('.compose')
-    .getByText(/@密钥服务/)
+    .getByText(/@我的密钥服务/)
     .waitFor()
   assert.equal(await page.locator('.compose .sendPreview').count(), 0)
   await draftLink.click()
-  await draftSearch.fill('定向提问')
+  await draftSearch.fill('私聊 上线验证')
   await btn('继续编辑', drafts).click()
   await page.waitForFunction((s) => document.getElementById('compose')?.value === s, privateText)
   await page.locator('.compose .sendPreview summary').waitFor()
   assert.equal(
     await page
       .locator('.compose')
-      .getByText(/@密钥服务/)
+      .getByText(/@我的密钥服务/)
       .count(),
     0,
   )
@@ -466,29 +477,20 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
       privateDraft,
     ),
   )
-  // Explicitly narrow a single mention, keeping the file private and leaving
-  // an existing question untouched if the user starts a second public post.
+  // A public @ stays public. A private message must start with a separate draft.
   await btn('回到空间草稿').click()
   await page.locator('.compose input[type=file]').setInputFiles(attachment)
   await page.locator('.compose .sendPreview summary').waitFor()
   const beforeSwitch = (await state()).messages.length
-  await btn('改为定向提问').click()
-  await page.getByText('你本人提问，答复只回给你').waitFor()
-  assert.equal(await compose.inputValue(), '发布说明已更新，请')
-  await page.locator('.compose .sendPreview summary').waitFor()
-  await btn('切回空间').click()
+  assert.equal(await btn('改为定向提问').count(), 0)
+  await btn('提及成员或会话').click()
+  await mentions.locator('button').filter({ hasText: '上线验证' }).click()
+  assert.equal(await page.locator('.mentionDraft button').count(), 2)
+  await page.locator('.mentionDraft button').filter({ hasText: '上线验证' }).click()
+  await page.locator('.composeBar .dest').click()
+  await privateAgent.click()
   assert.equal(await compose.inputValue(), '')
   assert.equal(await page.locator('.compose .sendPreview').count(), 0)
-  await compose.fill('稍后再讨论')
-  await btn('在空间中提醒会话').click()
-  await mentions.locator('button').filter({ hasText: '密钥服务' }).click()
-  await mentions.locator('button').filter({ hasText: '上线验证' }).click()
-  assert.equal(await btn('改为定向提问').count(), 0)
-  assert.equal(await btn('查看定向草稿').count(), 0)
-  await mentions.locator('button').filter({ hasText: '上线验证' }).click()
-  await mentions.getByText(/完成选择/).click()
-  await btn('查看定向草稿').click()
-  assert.equal(await compose.inputValue(), '发布说明已更新，请')
   assert.equal((await state()).messages.length, beforeSwitch)
   const questionBody = '发布说明还需要哪些内容？'
   await compose.fill(questionBody)
@@ -496,16 +498,23 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   await page.getByText(questionBody, { exact: true }).first().waitFor()
   const narrowed = (await state()).messages.filter((m) => m.body === questionBody)
   assert.equal(narrowed.length, 1)
-  assert.equal(narrowed[0].kind, 'ask')
   assert.equal(narrowed[0].to, api)
-  assert.ok(narrowed[0].attachment && !narrowed[0].mentions?.length)
+  assert.ok(!narrowed[0].attachment && !narrowed[0].mentions?.length)
   await btn('回到空间草稿').click()
-  assert.equal(await compose.inputValue(), '稍后再讨论')
+  assert.equal(await compose.inputValue(), '发布说明已更新，请')
+  await page.locator('.compose .sendPreview summary').waitFor()
+  await compose.fill('稍后再讨论')
   await btn('发送消息').click()
-  await btn('单独提问').click()
+  await page.locator('.msgBody').filter({ hasText: '稍后再讨论' }).waitFor()
+  const pub = (await state()).messages.find((m) => m.body === '稍后再讨论')
+  assert.equal(pub.to, '*')
+  assert.deepEqual(pub.mentions, [api])
+  assert.ok(pub.attachment)
+  assert.equal(await btn('单独提问').count(), 0)
+  await page.locator('.composeBar .dest').click()
+  await privateAgent.click()
   assert.equal(await compose.inputValue(), '')
   assert.equal(await page.locator('.compose .sendPreview').count(), 0)
-  await page.getByText('你本人提问，答复只回给你').waitFor()
   // A confirmation can become stale between viewing it and acting on it.
   await page.locator('.shortcutAgent').filter({ hasText: '上线验证' }).click()
   for (const [trigger, action, role] of [
@@ -541,7 +550,7 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   await row('旧密钥是否保留').click()
   await preview.locator('.messageFile button').filter({ hasText: '接口.md' }).waitFor()
   await btn('打开原讨论', preview).click()
-  await page.getByTitle('返回收件箱', { exact: true }).click()
+  await page.getByTitle('返回待办与跟进', { exact: true }).click()
   await preview.locator('.messageFile button').filter({ hasText: '接口.md' }).waitFor()
   assert.equal(await search.inputValue(), '接口.md')
   await page.keyboard.press('Control+k')
@@ -591,7 +600,7 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   await log.getByText('原会话确认的规则').waitFor()
   await snap('exchanges')
   await btn('查阅与联系', log).click()
-  await log.getByText(/本机网关最近返回/).waitFor()
+  assert.equal(await log.getByText(/本机网关最近返回/).count(), 0)
   await log.locator('article').first().waitFor()
   await snap('agent-activity')
   const activitySearch = log.getByRole('searchbox')
@@ -605,7 +614,7 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   await snap('exchanges-narrow')
   const searchLog = log.getByRole('searchbox', { name: '搜索问题和最新答复' })
   await searchLog.fill('完全不存在的答复')
-  await log.getByText(/当前筛选下没有匹配/).waitFor()
+  await log.getByText("没有找到匹配的记录").waitFor()
   await searchLog.fill('管理员可以提前停用')
   await log.getByText(addition).waitFor()
   assert.equal(await log.locator('article').count(), 1)
@@ -614,168 +623,55 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   await btn('待我处理', log).click()
   await log.getByText(/需要通知管理员/).waitFor()
   assert.equal(await log.getByText(reply).count(), 0)
-  await btn('去处理', log).first().click()
+  await btn('查看并回复', log).first().click()
   await text('需要通知管理员').waitFor()
 
-  // A private question may inform a public rule, but its text and identifiers stay local.
-  const repo = join(dir, 'repo')
-  await mkdir(repo)
-  const git = (...args) =>
-    execFileSync(
-      'git',
-      [
-        '-c',
-        'user.name=QA',
-        '-c',
-        'user.email=qa@localhost',
-        '-c',
-        'core.hooksPath=' + join(dir, 'empty-hooks'),
-        ...args,
-      ],
-      {
-        cwd: repo,
-        encoding: 'utf8',
-        windowsHide: true,
-        stdio: 'pipe',
-        env: {
-          ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k))),
-          GIT_CONFIG_NOSYSTEM: '1',
-          GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
-        },
-      },
-    ).trim()
-  git('init', '-b', 'main')
-  await writeFile(join(repo, 'rules.md'), '# 接口约定\n')
-  git('add', 'rules.md')
-  git('commit', '-m', 'initial')
-  const originalRefs = git('show-ref')
+  // Project documents are independent of source control. A private exchange
+  // must not seed an editor or be silently recorded in the library.
   await tab('处理记录').click()
   await row('旧密钥是否保留').click()
-  await btn('整理为项目知识', preview).click()
-  const editor = page.getByRole('dialog', { name: '整理为项目知识' })
-  const conclusion = editor.getByRole('textbox', { name: '共享结论' })
-  await btn('引用补充', editor).waitFor()
-  assert.equal(await conclusion.inputValue(), '')
-  await editor.getByText(middle).waitFor()
-  await btn('引用此条', editor).click()
-  assert.equal(await conclusion.inputValue(), middle)
-  await conclusion.fill('')
-  await btn('引用补充', editor).click()
-  assert.equal(await conclusion.inputValue(), addition)
-  const rule = '旧密钥的有效期以接口返回的失效时间为准。'
-  await conclusion.fill(rule)
-  await editor.getByText(/尚无项目资料快照/).waitFor()
-  await act('gitConfigure', { remote: repo, branch: 'main' })
-  await act('setRefs', { spaceId, refs: ['rules.md'] })
-  await editor.getByLabel('保存位置').selectOption('rules.md')
-  assert.equal(await conclusion.inputValue(), rule)
-  const save = btn('生成本地提议', editor)
-  const initialSource = await act('questionSource', { id: owner.id })
-  await b('reply', { id: owner.id, body: '内部回归记录 QA-42，请勿公开。' })
-  await editor.getByText(/原答复已变化/).waitFor()
-  assert.ok(await save.isDisabled())
-  assert.equal(await conclusion.inputValue(), rule)
-  await assert.rejects(
-    act('propose', {
-      path: 'rules.md',
-      base: (await state()).knowledge.head,
-      content: rule,
-      question: initialSource,
-    }),
-    /原答复已变化/,
-  )
-  await editor.getByRole('checkbox', { name: /原答复已变化/ }).check()
-  await snap('quote')
-  await save.click()
-  const review = page.getByRole('dialog', { name: '知识变更审核' })
-  await review.getByText(/QA-42/).waitFor()
-  const [draft] = (await state()).proposals
-  const change = await act('review', { id: draft.id })
-  assert.equal(change.after, '# 接口约定\n\n' + rule + '\n')
-  assert.equal(change.question.id, owner.id)
-  assert.ok(!JSON.stringify(draft).includes(owner.id))
+  await btn('整理到资料库', preview).click()
+  const privateNote = page.getByRole('dialog', { name: '整理到资料库' })
+  assert.equal(await privateNote.getByLabel('文档正文').inputValue(), '')
+  assert.equal(await btn('选择消息', privateNote).count(), 0)
+  await privateNote.getByText(/私聊原文不会带入/).waitFor()
   await page.keyboard.press('Escape')
-  await review.waitFor({ state: 'hidden' })
-  await tab('待处理').click()
-  await picker.selectOption(spaceId)
-  await page.getByLabel('搜索当前收件箱').fill('不会匹配的内容')
-  await page.locator('html[data-breakdown="0,0,1,1"]').waitFor()
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('workspace:inbox', { detail: 3 })))
-  await btn('审核文件变更', preview).waitFor()
-  assert.equal(await picker.inputValue(), '')
-  assert.equal(await page.getByLabel('搜索当前收件箱').inputValue(), '')
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('workspace:inbox', { detail: 2 })))
-  await text('需要通知管理员').waitFor()
-  await picker.selectOption(spaceId)
-  await btn('查看 1 份项目知识提议').click()
-  assert.equal(await picker.inputValue(), '')
-  await btn('审核文件变更', preview).click()
-  await review.getByText(/QA-42/).waitFor()
-  await btn('通过并推送提议', review).click()
-  await btn('确认推送', review).waitFor()
-  await b('reply', { id: owner.id, body: '补充验证，管理员提前停用会更新失效时间。' })
-  await review.getByText(/原答复已变化/).waitFor()
-  assert.equal(await btn('确认推送', review).count(), 0)
-  await btn('更早回复', review).click()
-  await review.getByText(reply).waitFor()
-  assert.equal(await review.getByRole('checkbox', { name: /原答复已变化/ }).count(), 0)
-  await btn('较新回复', review).click()
-  await review.getByText(middle).waitFor()
-  await snap('answer-pages')
-  assert.ok(await btn('通过并推送提议', review).isDisabled())
-  const approval = { id: draft.id, base: draft.base, revision: draft.revision }
-  await assert.rejects(
-    act('approve', { ...approval, reviewedAnswers: change.question.stamp, confirmUpdate: true }),
-    /原答复已变化/,
-  )
-  await assert.rejects(
-    act('approve', { ...approval, reviewedAnswers: (await act('questionSource', { id: owner.id })).stamp }),
-    /原答复已变化/,
-  )
-  assert.equal(git('show-ref'), originalRefs)
-  await snap('review-update')
-  await review.getByRole('checkbox', { name: /原答复已变化/ }).check()
-  await btn('通过并推送提议', review).click()
-  await btn('取消推送', review).click()
-  await btn('修订结论', review).click()
-  const revisionEditor = page.getByRole('dialog', { name: '修订结论' })
-  const revisedText = revisionEditor.getByRole('textbox', { name: '共享结论' })
-  const saveEdit = btn('保存修订并审核', revisionEditor)
-  assert.equal(await revisedText.inputValue(), rule)
-  assert.ok(await saveEdit.isDisabled())
-  const corrected = rule + '管理员提前停用时，页面刷新失效时间。'
-  await revisedText.fill(corrected)
+  const path = '规则/接口约定'
+  const readDoc = () => act('library', { op: 'read', path })
+  const baseRule = '未到期前可继续使用旧密钥。'
+  await act('library', { op: 'save', expectedTeam: false, path, base: 0, content: baseRule })
+  const before = await a('read_file', { path })
+  assert.equal(before.content, baseRule)
+  const corrected = '新密钥启用后，旧密钥还有 24 小时有效期。'
+  const draft = await a('propose_change', {
+    path,
+    base: String(before.version),
+    content: corrected,
+    note: '标明有效期',
+  })
+  assert.equal(draft.status, 'pending')
+  assert.equal((await readDoc()).content, baseRule)
+  const nav = (name) => page.locator('.nav').getByTitle(name, { exact: true }).first().click()
+  await nav('资料库')
+  await page.locator('.docDrafts button').filter({ hasText: '接口约定' }).click()
+  const editor = page.getByRole('dialog', { name: '审阅草稿' })
+  await editor.locator('.changeSummary .added').getByText(corrected).waitFor()
+  assert.ok(!(await editor.innerText()).includes(middle))
+  await btn('编辑', editor).click()
+  const edited = corrected + '\n过期后需要重新授权。'
+  await editor.getByLabel('文档正文').fill(edited)
   await page.keyboard.press('Escape')
   await btn('继续编辑').click()
-  assert.equal(await revisedText.inputValue(), corrected)
-  await b('reply', { id: owner.id, body: '再次确认，页面刷新后显示服务端时间。' })
-  await revisionEditor.getByText(/原答复已变化/).waitFor()
-  assert.ok(await saveEdit.isDisabled())
-  await revisionEditor.getByRole('checkbox', { name: /原答复已变化/ }).check()
-  await snap('revise')
-  await saveEdit.click()
-  await btn('查看上一版', review).waitFor()
-  const all = (await state()).proposals
-  assert.equal(all.filter((p) => p.status === 'pending').length, 1)
-  const updated = all.find((p) => p.status === 'pending')
-  assert.equal(all.find((p) => p.id === draft.id).status, 'superseded')
-  assert.equal((await act('review', { id: updated.id })).question.id, owner.id)
-  assert.equal(git('show-ref'), originalRefs)
-  await btn('查看上一版', review).click()
-  await review.getByText('已被修订', { exact: true }).waitFor()
-  assert.equal(await btn('通过并推送提议', review).count(), 0)
-  await btn('查看修订版', review).click()
-  await review.locator('.kb-review-diff pre').filter({ hasText: corrected }).first().waitFor()
-  await review.locator('summary').filter({ hasText: '与上一版草稿对比' }).click()
-  await review.locator('.kb-compare pre').filter({ hasText: corrected }).waitFor()
-  await snap('revised')
-  await btn('通过并推送提议', review).click()
-  await btn('确认推送', review).click()
-  await review.waitFor({ state: 'detached' })
-  assert.equal(git('show', updated.branch + ':rules.md'), '# 接口约定\n\n' + corrected)
-  assert.equal(git('branch', '--list', draft.branch), '')
-  assert.equal(git('show', 'main:rules.md'), '# 接口约定')
-  assert.ok(!git('log', '-1', '--format=%B', updated.branch).includes(owner.id))
+  assert.equal(await editor.getByLabel('文档正文').inputValue(), edited)
+  assert.equal((await readDoc()).content, baseRule)
+  await btn('保存到本机', editor).click()
+  await editor.waitFor({ state: 'hidden' })
+  assert.equal((await readDoc()).content, edited)
+  assert.ok(!JSON.stringify(await readDoc()).includes(owner.id))
+  await page.locator('.docDrafts button').waitFor({ state: 'hidden' })
+  assert.equal((await a('change_status', { id: draft.id })).status, 'published')
+  assert.equal((await a('read_file', { path, version: 1 })).content, baseRule)
+  assert.equal((await a('read_file', { path })).content, edited)
   const handoff = await ask(api, '批量切换失败时，要回滚已完成的操作吗？')
   const note = '接口支持单独重试。请确认是否保留已成功的切换。'
   assert.ok((await b('check_inbox')).some((m) => m.id === handoff.id))
@@ -818,7 +714,7 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   const replyInput = page.locator('#compose')
   try {
     await page.locator('[data-message="' + topic.id + '"] .threadLink').click()
-    await page.getByPlaceholder('正在核对原讨论的收件人…').waitFor()
+    await page.getByPlaceholder('正在确认原讨论的参与者…').waitFor()
     assert.equal(await replyInput.isEditable(), false)
     assert.ok(await btn('引用项目资料').isDisabled())
     await replyInput.press('Control+b')
@@ -829,12 +725,12 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   }
   await replyInput.fill('现在可以直接回复原讨论')
   assert.ok(await btn('发送消息').isEnabled())
-  assert.equal(await btn('核对收件变更').count(), 0)
+  assert.equal(await btn('查看谁能看到').count(), 0)
   await replyInput.clear()
   const late = await add('后来加入的测试会话', 'Codex')
   await act('setAgent', { id: offline, paused: true })
-  await btn('查看收件名单').click()
-  const list = page.getByRole('dialog', { name: '收件名单' })
+  await btn('查看消息范围').click()
+  const list = page.getByRole('dialog', { name: '谁能看到这条消息' })
   await list.getByText('0 位成员 · 3 个会话').waitFor()
   await list.getByText('已暂停', { exact: true }).waitFor()
   assert.ok(!(await list.innerText()).includes('后来加入的测试会话'))
@@ -844,92 +740,58 @@ test('收件箱区分待办和跟进，保留投递回执并以本人身份回�
   await btn('返回草稿', list).click()
   await page.setViewportSize(viewport)
   await page.locator('#compose').fill('留在原讨论的草稿')
-  await act('setAgent', { id: offline, spaceIds: [shared] })
-  await btn('核对收件变更').click()
+  await act('setAgent', { id: offline, spaceIds: [] })
+  await btn('查看谁能看到').click()
   await list.getByText('不再收到 · 1').waitFor()
   assert.ok(await btn('确认回复范围', list).isEnabled())
   await btn('确认回复范围', list).click()
   assert.equal(await page.locator('#compose').inputValue(), '留在原讨论的草稿')
   await page.locator('#compose').clear()
-  await act('setAgent', { id: late, spaceIds: [shared] })
-  await btn('整理为项目知识', page.locator('.focusedThread')).click()
-  await editor.getByText('5 条回复').waitFor()
-  assert.equal(await conclusion.inputValue(), '')
-  await btn('更早回复', editor).click()
-  await editor.getByText(firstReply).waitFor()
-  await btn('引用回复', editor).click()
+  await act('setAgent', { id: late, spaceIds: [] })
+  const root = page.locator('[data-message="' + topic.id + '"]')
+  await root.hover()
+  await btn('整理到资料库', root).click()
+  const collect = page.getByRole('dialog', { name: '整理到资料库' })
+  await btn('选择消息', collect).click()
+  const sources = page.locator('.sourcePicker')
+  const checkbox = (text) => sources.locator('.sourceRow').filter({ hasText: text }).getByRole('checkbox')
+  await checkbox('重试同一批请求').uncheck()
+  await checkbox(firstReply).check()
+  assert.equal(await sources.getByText(middle).count(), 0)
+  await btn('放入草稿').click()
+  const conclusion = collect.getByLabel('文档正文')
   assert.equal(await conclusion.inputValue(), firstReply)
-  await editor.getByLabel('保存位置').selectOption('rules.md')
-  await b('reply', { id: topic.id, body: '更正，只有批次编号相同时才能复用。' })
-  await editor.getByText(/空间讨论已变化/).waitFor()
-  await editor.getByText(/更正，只有批次/).waitFor()
-  assert.ok(await save.isDisabled())
-  const selected = '同一批次重试时仅处理失败项。'
+  const newPath = '规则/批次重试'
+  await collect.getByLabel('文档标题').fill(newPath)
+  const correction = '更正，只有批次编号相同时才能复用。'
+  await b('reply', { id: topic.id, body: correction })
+  await collect.locator('.recentReplies summary').click()
+  await collect.getByText(correction).waitFor()
+  assert.equal(await conclusion.inputValue(), firstReply)
+  await btn('选择消息', collect).click()
+  await checkbox(correction).check()
+  await btn('放入草稿').click()
+  assert.equal(await conclusion.inputValue(), firstReply + '\n\n' + correction)
+  const selected = '仅在同一批次中复用成功项的结果。'
   await conclusion.fill(selected)
-  await editor.getByRole('checkbox', { name: /空间讨论已变化/ }).check()
-  await snap('post-source')
-  await save.click()
-  await review.locator('.kb-review-diff pre').filter({ hasText: selected }).first().waitFor()
-  await btn('通过并推送提议', review).click()
-  await btn('确认推送', review).waitFor()
-  await b('reply', { id: topic.id, body: '另一个批次应重新处理。' })
-  await review.getByText(/空间讨论已变化/).waitFor()
-  assert.equal(await btn('确认推送', review).count(), 0)
-  assert.ok(await btn('通过并推送提议', review).isDisabled())
-  await review.getByRole('checkbox', { name: /空间讨论已变化/ }).check()
-  await btn('通过并推送提议', review).click()
-  await btn('确认推送', review).click()
-  await review.waitFor({ state: 'detached' })
-  const posted = (await state()).proposals.find((p) => p.note === '整理空间讨论')
-  assert.equal(git('show', posted.branch + ':rules.md'), '# 接口约定\n\n' + selected)
-  assert.ok(!git('show', posted.branch).includes(topic.id))
-  const postSource = await act('questionSource', { id: topic.id })
-  const snapshot = (await state()).knowledge
-  const newPath = 'batch-retry.md'
-  const publication = await act('propose', {
-    path: newPath,
-    createOnly: true,
-    base: snapshot.head,
-    sourceId: snapshot.sourceId,
-    question: { id: topic.id, stamp: postSource.stamp },
-    content: selected + '\n',
-  })
-  await act('approve', {
-    id: publication.id,
-    revision: publication.revision,
-    base: publication.base,
-    reviewedAnswers: postSource.stamp,
-  })
-  assert.deepEqual((await act('publishedLinks')).items, [])
-  git('merge', '--ff-only', publication.branch)
-  await act('gitSync')
-  await page.locator('.nav').getByTitle('项目知识', { exact: true }).click()
-  await page.locator('.kb-linkNotice').click()
-  await page.locator('.kb-task').filter({ hasText: newPath }).click()
-  await btn('关联到原空间', review).click()
-  await btn('确认关联', review).waitFor()
-  await snap('link-published')
-  const currentRefs = async () => (await state()).spaces.find((s) => s.id === spaceId).refs
-  assert.deepEqual(await currentRefs(), ['rules.md'])
-  await btn('取消', review.locator('.kb-publishedLink')).click()
-  await btn('关联到原空间', review).click()
-  await b('reply', { id: topic.id, body: '批次必须属于同一项目。' })
-  await review
-    .locator('.kb-publishedLink')
-    .getByText(/原讨论有新回复/)
-    .waitFor()
-  assert.equal(await btn('确认关联', review).count(), 0)
-  await btn('关联到原空间', review).click()
-  await btn('确认关联', review).click()
-  await review.getByText(/已关联到 #/).waitFor()
-  assert.deepEqual(await currentRefs(), [newPath, 'rules.md'])
-  assert.deepEqual((await act('publishedLinks')).items, [])
+  await btn('保存到本机', collect).click()
+  await collect.waitFor({ state: 'hidden' })
+  const doc = await act('library', { op: 'read', path: newPath })
+  assert.equal(doc.content, selected)
+  assert.ok(!JSON.stringify(doc).includes(topic.id))
+  assert.ok(!JSON.stringify(doc).includes('QA-918'))
+  await btn('引用到草稿').click()
+  assert.match(await replyInput.inputValue(), /资料 v1：规则\/批次重试/)
+  await replyInput.clear()
+  await openWorkspace('项目总览')
+  await page.locator('.indexRow').filter({ hasText: 'API 密钥轮换' }).click()
+  await btn('关联资料').click()
+  await page.getByRole('checkbox', { name: newPath }).check()
+  await btn('保存关联').click()
+  await page.locator('.docLinks').waitFor({ state: 'hidden' })
   const brief = await a('space_brief', { spaceId })
-  assert.deepEqual(
-    brief.knowledge.references.find((r) => r.path === newPath),
-    { path: newPath, state: 'unread' },
-  )
-  await page.keyboard.press('Escape')
+  assert.ok(brief.knowledge.paths.includes(newPath))
+  assert.equal((await a('read_file', { path: newPath })).content, selected)
   const extra = await act('send', { to: api, kind: 'ask', spaceId, body: '导出记录包含哪些字段？' })
   await b('check_inbox')
   await act('send', {

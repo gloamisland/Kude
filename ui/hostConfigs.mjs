@@ -8,7 +8,7 @@ export { pluginFor }
 // Driver IDs belong to the local catalog. A peer's "Other" does not
 // identify its host or imply that the remote client uses MCP.
 export function hostLabel(a, available = plugins) {
-  if (!a || a.host === 'Human') return ''
+  if (!a || a.host === 'Human' || a.local === false) return ''
   if (a.host !== 'Other') return a.host || ''
   if (!a.local) return ''
   const plugin = pluginFor(a, available)

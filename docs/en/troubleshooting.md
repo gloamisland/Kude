@@ -13,4 +13,4 @@ Start with the original question in **协作动态 → 查看经过**. Identify 
 
 ## Recover safely
 
-Reopen the intended host yourself, check **项目 Agent → 管理收信** and resume the original identity. Confirm pending items before retrying. For delivery order or connection interruptions, see [offline delivery](reliability.md). For host-specific checks, see [Codex](codex-live.md) and [Claude Code](claude-live.md).
+Reopen the intended host yourself, check **项目 Agent → 管理连接** and resume the original identity. Confirm pending items before retrying. For delivery order or connection interruptions, see [offline delivery](reliability.md). For host-specific checks, see [Codex](codex-live.md) and [Claude Code](claude-live.md).

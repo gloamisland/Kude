@@ -11,6 +11,7 @@ import { openGateway } from '../gateway/index.mjs'
 import { Router } from '../gateway/routing.mjs'
 import { Store } from '../gateway/db.mjs'
 import { createRelay } from '../relay/server.mjs'
+import { createBox } from '../relay/box.mjs'
 import {
   createProject,
   createInvite,
@@ -18,6 +19,7 @@ import {
   revokeMember,
   checkInvite,
   publishGit,
+  teamLibrary,
 } from '../relay/client.mjs'
 
 async function until(fn, description) {
@@ -384,7 +386,7 @@ test(
     assert.deepEqual((await state(A)).spaces[0].refs, ['public.md'])
     await assert.rejects(B.action('setRefs', { projectId, spaceId: localId, refs: ['no.md'] }))
     await assert.rejects(A.action('shareGit', { projectId }))
-    await A.action('shareGit', { projectId, clear: true })
+    await assert.rejects(A.action('shareGit', { projectId, clear: true }), /已改用资料库/)
     const { id: spaceId } = await A.action('createSpace', { projectId, name: '退款', description: '前后端' })
     await until(
       async () => (await state(B)).spaces.some((s) => s.id === spaceId && s.description === '前后端'),
@@ -400,6 +402,8 @@ test(
     const getBob = async () => (await state(A)).agents.find((a) => a.id === bob.id)
     await until(async () => (await getBob())?.gatewayOnline, 'offline Agent discoverable')
     assert.equal((await getBob()).online, false)
+    assert.equal((await getBob()).host, 'Other')
+    assert.equal((await state(B)).agents.find((a) => a.id === bob.id).host, 'Claude Code')
     const ac = await attach(A, projectId, alice.id, cleanup)
     const ask = await ac.call('ask', { spaceId, to: bob.id, body: '退款金额单位？' })
     const stage = async (id) => (await state(A)).messages.find((m) => m.id === id)?.status
@@ -561,7 +565,7 @@ test(
 )
 
 test(
-  'gateways · restricted Spaces protect metadata, shared Git is a suggestion until local opt-in',
+  'gateways · restricted Spaces protect metadata while approved project documents remain discoverable',
   { timeout: 30000 },
   async (t) => {
     const temp = mkdtempSync(join(tmpdir(), 'workspace-resources-'))
@@ -611,13 +615,21 @@ test(
       spaceIds: [restricted],
     })
     const source = { remote: 'https://git.example.invalid/org/public.git', branch: 'main' }
-    await publishGit(admin, source)
-    await until(async () => (await state(C)).relay.git?.remote === source.remote, 'incoming Git suggestion')
+    await assert.rejects(publishGit(admin, source), { code: 'not_found' })
+    const published = await teamLibrary(admin, {
+      op: 'save',
+      path: '说明/导出.md',
+      base: 0,
+      content: '导出保留原分辨率',
+    })
+    assert.equal(published.version, 1)
     await joinAs(D, 'D', await createInvite(admin))
     await until(async () => (await state(D)).relay.status === 'online', 'new joiner')
     for (const g of [B, C, D]) {
       const s = await state(g)
-      assert.deepEqual(s.relay.git, source)
+      assert.equal(s.relay.git, null)
+      const doc = await g.action('library', { projectId, op: 'read', path: '说明/导出.md' })
+      assert.equal(doc.content, '导出保留原分辨率')
       assert.equal(s.knowledge.configured, false)
       if (g === B) {
         assert.deepEqual((await getRestricted(g)).refs, refs)
@@ -639,24 +651,24 @@ test(
         ['find_context', { spaceId: restricted, query: '退款' }],
       ]) {
         const info = await reader.call(name, args)
-        assert.equal(info.knowledge.teamSource, 'not_connected', name)
         assert.ok(!JSON.stringify(info).includes(source.remote))
       }
-      await assert.rejects(
-        B.action('gitConfigure', { projectId, expectedRecommendation: null, remote: 'invalid' }),
-        /推荐已变化/,
+      const [doc] = await reader.call('search_files', { query: '导出保留原分辨率' })
+      assert.equal(doc.path, '说明/导出.md')
+      assert.equal(
+        (await reader.call('read_file', { path: doc.path, expectedSnapshot: doc.snapshotId })).content,
+        '导出保留原分辨率',
       )
-      await publishGit(admin, null)
-      await until(async () => (await state(B)).relay.git === null, 'retracted on B')
-      assert.equal((await reader.call('project_context', {})).knowledge.teamSource, 'none')
+      await teamLibrary(admin, { op: 'save', path: doc.path, base: 1, content: '导出优先保留原图' })
+      await assert.rejects(reader.call('read_file', { path: doc.path, expectedSnapshot: doc.snapshotId }))
       await assert.rejects(
         B.action('gitConfigure', { projectId, expectedRecommendation: source, remote: 'invalid' }),
-        /推荐已变化/,
+        /已改用资料库/,
       )
     } finally {
       await Promise.all(cleanup.map((fn) => fn()))
     }
-    await until(async () => (await state(D)).relay.git === null, 'suggestion retracted')
+    assert.equal((await state(D)).relay.git, null)
   },
 )
 
@@ -694,7 +706,23 @@ async function teamPair(t) {
     gateways[key] = await open(key)
   }
   await until(async () => (await online(b, alice)) && (await online(a, bob)), 'both gateways ready')
-  return { a, b, alice, bob, spaceId, start, stop }
+  // Only the destination's disposable key can inspect messages for fault injection.
+  function receiver(name) {
+    const db = new DatabaseSync(join(temp, name, 'workspace.sqlite'), { readOnly: true })
+    try {
+      const { secret, device } = db.prepare('SELECT secret,device FROM relay_box_keys').get()
+      const { peer, public_key } = db.prepare('SELECT peer,public_key FROM relay_box_pins').get()
+      const ch = createBox({ projectId, memberId: device }, Buffer.from(JSON.parse(secret), 'base64url'))
+      ch.update([
+        { id: device, boxKey: ch.key },
+        { id: peer, boxKey: public_key, gatewayOnline: true },
+      ])
+      return (data) => ch.open({ ...data, projectId, memberId: peer })
+    } finally {
+      db.close()
+    }
+  }
+  return { a, b, alice, bob, spaceId, start, stop, receiver }
 }
 
 test('gateways · 离线期间成员代答后移除原会话，重连仍可核实回复归属并回传回执', async (t) => {
@@ -728,14 +756,16 @@ test('gateways · 离线期间成员代答后移除原会话，重连仍可核�
 })
 
 test('gateways · 换网前丢失原问题，恢复后应先重投原消息再发补充', async (t) => {
-  const { a, bob, spaceId, start, stop } = await teamPair(t)
+  const { a, bob, spaceId, start, stop, receiver } = await teamPair(t)
+  const decode = receiver('B')
   const sent = []
   const write = WebSocket.prototype.send
   t.mock.method(WebSocket.prototype, 'send', function (payload, ...args) {
     if (typeof payload === 'string') {
       const frame = JSON.parse(payload)
       if (frame.op === 'route' && frame.data?.type === 'message' && !frame.data.memberId) {
-        sent.push(frame.data.message.id)
+        assert.equal(frame.data.message, undefined)
+        sent.push(decode(frame.data).message.id)
         if (sent.length === 1) return
       }
     }
@@ -760,7 +790,8 @@ test('gateways · 换网前丢失原问题，恢复后应先重投原消息再�
 })
 
 test('gateways · 首答丢包后断线，重连不能让旧答复覆盖离线时的更正', async (t) => {
-  const { a, b, alice, bob, spaceId, start, stop } = await teamPair(t)
+  const { a, b, alice, bob, spaceId, start, stop, receiver } = await teamPair(t)
+  const decode = receiver('A')
   const ask = await a('send', { spaceId, kind: 'ask', to: bob, body: '重试返回什么状态？' })
   const status = () => a('deliveryDetails', { id: ask.id })
   await until(async () => (await status()).status === 'delivered', 'question delivered')
@@ -770,8 +801,13 @@ test('gateways · 首答丢包后断线，重连不能让旧答复覆盖离线�
   t.mock.method(WebSocket.prototype, 'send', function (payload, ...args) {
     if (typeof payload === 'string') {
       const { data } = JSON.parse(payload)
-      if (data?.message?.parentId === ask.id && !data.memberId) {
-        attempts.push(data.message.id)
+      if (
+        data?.type === 'message' &&
+        data.from === bob &&
+        !data.memberId &&
+        decode(data)?.message?.parentId === ask.id
+      ) {
+        attempts.push(decode(data).message.id)
         if (attempts.length === 1) return
       }
     }
@@ -888,7 +924,8 @@ test('gateways · 离线补充依赖原消息，按收件人停投不影响其�
     current.answers.map((a) => a.id),
     [latest.id, initial.id],
   )
-  await assert.rejects(B.action('propose', { projectId, question: prior, createOnly: true }), /原答复已变化/)
+  await assert.rejects(B.action('propose', { projectId, question: prior, createOnly: true }), /已改用资料库/)
+  assert.equal((await source(0)).stamp, current.stamp)
   await assert.rejects(source(-1), /页码/)
   A = await open('A')
 })
@@ -1290,51 +1327,83 @@ test('管理员凭据保护失败不在中继建项，首次邀请失败保留�
   assert.equal(creates, 1)
 })
 
-test('三人同名会话经真实中继并行问答，第三人不可见私信，离线重连只取一次', {timeout:45000}, async t => {
+test('三人同名会话经真实中继并行问答，第三人不可见私信，离线重连只取一次', { timeout: 45000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'kude-trio-'))
-  const relay = await createRelay({host:'127.0.0.1',port:0,dbPath:join(dir,'relay.db')})
-  const open = owner => openGateway({dir:join(dir,owner),demo:false})
-  const A = await open('A'), B = await open('B')
+  const relay = await createRelay({ host: '127.0.0.1', port: 0, dbPath: join(dir, 'relay.db') })
+  const open = (owner) => openGateway({ dir: join(dir, owner), demo: false })
+  const A = await open('A'),
+    B = await open('B')
   let C = await open('C')
-  const cleanup = [], old = []
+  const cleanup = [],
+    old = []
   t.after(async () => {
-    await Promise.all([...old,...cleanup].map(close=>close()))
-    await Promise.all([A.close(),B.close(),C.close()])
+    await Promise.all([...old, ...cleanup].map((close) => close()))
+    await Promise.all([A.close(), B.close(), C.close()])
     await relay.close()
-    rmSync(dir,{recursive:true,force:true})
+    rmSync(dir, { recursive: true, force: true })
   })
-  const {id:projectId} = await A.action('createProject',{name:'三人协作',owner:'甲'})
-  const state = g=>g.action('state',{projectId})
-  const {invite} = await A.action('hostProject',{projectId,url:relay.url})
-  await B.action('joinProject',{url:relay.url,invite,owner:'乙'})
-  await C.action('joinProject',{url:relay.url,invite:(await A.action('invite',{projectId})).invite,owner:'丙'})
+  const { id: projectId } = await A.action('createProject', { name: '三人协作', owner: '甲' })
+  const state = (g) => g.action('state', { projectId })
+  const { invite } = await A.action('hostProject', { projectId, url: relay.url })
+  await B.action('joinProject', { url: relay.url, invite, owner: '乙' })
+  await C.action('joinProject', {
+    url: relay.url,
+    invite: (await A.action('invite', { projectId })).invite,
+    owner: '丙',
+  })
   const spaceId = (await state(A)).spaces[0].id
-  const add = async g=>(await g.action('addAgent',{projectId,spaceIds:[spaceId],name:'开发',host:'Codex'})).id
-  const [a,b,c] = await Promise.all([A,B,C].map(add))
-  const alice=await attach(A,projectId,a,cleanup), bob=await attach(B,projectId,b,cleanup)
-  const carol=await attach(C,projectId,c,old)
-  const context=()=>alice.call('project_context')
-  await until(async()=> (await context()).agents.filter(x=>x.online).length===6,'3 humans + 3 sessions')
-  assert.equal((await context()).team.otherMemberCount,2)
-  const ask=(to,body)=>alice.call('ask',{spaceId,to,body})
-  const inbox=agent=>agent.call('check_inbox',{includeRead:true})
-  const [q1,q2]=await Promise.all([ask(b,'会场？'),ask(c,'开始时间？')])
-  await until(async()=> (await inbox(bob)).length && (await inbox(carol)).length,'each inbox')
-  assert.deepEqual((await inbox(bob)).map(m=>m.id),[q1.id])
-  assert.deepEqual((await inbox(carol)).map(m=>m.id),[q2.id])
-  await Promise.all([bob.call('reply_if_open',{id:q1.id,body:'云杉厅'}),carol.call('reply_if_open',{id:q2.id,body:'16:30'})])
-  await until(async()=> (await inbox(alice)).length===2,'both replies')
-  assert.deepEqual(Object.fromEntries((await inbox(alice)).map(m=>[m.from,m.body])),{[b]:'云杉厅',[c]:'16:30'})
-  await Promise.all(old.splice(0).map(close=>close()))
+  const add = async (g) =>
+    (await g.action('addAgent', { projectId, spaceIds: [spaceId], name: '开发', host: 'Codex' })).id
+  const [a, b, c] = await Promise.all([A, B, C].map(add))
+  const alice = await attach(A, projectId, a, cleanup),
+    bob = await attach(B, projectId, b, cleanup)
+  const carol = await attach(C, projectId, c, old)
+  const context = () => alice.call('project_context')
+  await until(
+    async () => (await context()).agents.filter((x) => x.online).length === 6,
+    '3 humans + 3 sessions',
+  )
+  assert.equal((await context()).team.otherMemberCount, 2)
+  const ask = (to, body) => alice.call('ask', { spaceId, to, body })
+  const inbox = (agent) => agent.call('check_inbox', { includeRead: true })
+  const [q1, q2] = await Promise.all([ask(b, '会场？'), ask(c, '开始时间？')])
+  await until(async () => (await inbox(bob)).length && (await inbox(carol)).length, 'each inbox')
+  assert.deepEqual(
+    (await inbox(bob)).map((m) => m.id),
+    [q1.id],
+  )
+  assert.deepEqual(
+    (await inbox(carol)).map((m) => m.id),
+    [q2.id],
+  )
+  await Promise.all([
+    bob.call('reply_if_open', { id: q1.id, body: '云杉厅' }),
+    carol.call('reply_if_open', { id: q2.id, body: '16:30' }),
+  ])
+  await until(async () => (await inbox(alice)).length === 2, 'both replies')
+  assert.deepEqual(Object.fromEntries((await inbox(alice)).map((m) => [m.from, m.body])), {
+    [b]: '云杉厅',
+    [c]: '16:30',
+  })
+  await Promise.all(old.splice(0).map((close) => close()))
   await C.close()
-  await until(async()=> (await context()).agents.find(x=>x.id===c)?.gatewayOnline===false,'C offline')
-  const q3=await ask(c,'签到时间？')
-  C=await open('C')
-  const returned=await attach(C,projectId,c,cleanup)
-  await until(async()=> (await inbox(returned)).some(m=>m.id===q3.id),'C replay')
-  await until(async()=> (await alice.call('delivery_status',{id:q3.id})).status==='delivered','receipt')
-  assert.equal((await inbox(returned)).filter(m=>m.id===q3.id).length,1)
-  assert.deepEqual((await inbox(bob)).map(m=>m.id),[q1.id])
+  await until(
+    async () => (await context()).agents.find((x) => x.id === c)?.gatewayOnline === false,
+    'C offline',
+  )
+  const q3 = await ask(c, '签到时间？')
+  C = await open('C')
+  const returned = await attach(C, projectId, c, cleanup)
+  await until(async () => (await inbox(returned)).some((m) => m.id === q3.id), 'C replay')
+  await until(
+    async () => (await alice.call('delivery_status', { id: q3.id })).status === 'delivered',
+    'receipt',
+  )
+  assert.equal((await inbox(returned)).filter((m) => m.id === q3.id).length, 1)
+  assert.deepEqual(
+    (await inbox(bob)).map((m) => m.id),
+    [q1.id],
+  )
 })
 
 test('desktop outbox · pending reads respect cancellation, member changes and unrelated writes', async (t) => {
@@ -1351,7 +1420,12 @@ test('desktop outbox · pending reads respect cancellation, member changes and u
   const sender = { local: true, id: 'sender', spaceIds: ['s'] }
   const peer = { id: 'target', gatewayOnline: true, spaceIds: ['s'], memberId: 'member' }
   const second = { ...peer, id: 'other' }
-  const router = new Router(db, { id: 'p' }, () => active && c, () => [sender, peer, second])
+  const router = new Router(
+    db,
+    { id: 'p' },
+    () => active && c,
+    () => [sender, peer, second],
+  )
   const messages = ['cancel', 'send', 'reassign'].map((id) => {
     const data = { id, from: sender.id, spaceId: 's' }
     db.put('p', data)
@@ -1361,14 +1435,25 @@ test('desktop outbox · pending reads respect cancellation, member changes and u
   const recorded = []
   db.commitOutbox = async ({ entries }) => recorded.push(...entries)
   let release
-  db.useDesktopOutbox(() => new Promise(resolve => { release = resolve }))
+  db.useDesktopOutbox(
+    () =>
+      new Promise((resolve) => {
+        release = resolve
+      }),
+  )
   router.flush()
   db.db.prepare("UPDATE deliveries SET state='cancelled' WHERE id='cancel'").run()
   db.put('another-project', { id: 'send' })
-  release({ messages: [...messages.slice(0, 2), { ...messages[1], packet: { to: second.id } }], receipts: [] })
+  release({
+    messages: [...messages.slice(0, 2), { ...messages[1], packet: { to: second.id } }],
+    receipts: [],
+  })
   await router.batchDone
   assert.deepEqual(sent, ['send', 'send'])
-  assert.deepEqual(recorded.map(r => r.to), ['target', 'other'])
+  assert.deepEqual(
+    recorded.map((r) => r.to),
+    ['target', 'other'],
+  )
   router.flush()
   peer.memberId = 'replacement'
   release({ messages: messages.slice(2), receipts: [] })
@@ -1381,7 +1466,9 @@ test('desktop outbox · pending reads respect cancellation, member changes and u
   db.editOutbox = ({ action, targets }) => {
     assert.equal(action, 'cancel')
     assert.deepEqual(targets, [peer.id])
-    return new Promise(resolve => { finishEdit = resolve })
+    return new Promise((resolve) => {
+      finishEdit = resolve
+    })
   }
   const edit = router.cancel('reassign')
   release({ messages: messages.slice(2), receipts: [] })
@@ -1398,17 +1485,28 @@ test('desktop outbox · pending reads respect cancellation, member changes and u
 
 test('desktop inbound · wait for commit before confirming, suppress stale routes and failures', async () => {
   const sent = []
-  const connect = () => ({ directoryReady: true, send: packet => sent.push(packet) })
+  const connect = () => ({ directoryReady: true, send: (packet) => sent.push(packet) })
   let link = connect()
   const sender = { id: 'b', memberId: 'm', local: false, spaceIds: ['s'] }
   const packet = { type: 'receipt', from: 'b', to: 'a', memberId: 'm', spaceId: 's', id: 'q' }
   const confirm = { type: 'confirmed', from: 'a', to: 'b', spaceId: 's', id: 'q' }
   const db = {}
-  const router = new Router(db, { id: 'p' }, () => link, () => [sender])
+  const router = new Router(
+    db,
+    { id: 'p' },
+    () => link,
+    () => [sender],
+  )
   for (const mutate of [
-    () => { sender.memberId = 'changed' },
-    () => { link = connect() },
-    () => { throw Error('rollback') },
+    () => {
+      sender.memberId = 'changed'
+    },
+    () => {
+      link = connect()
+    },
+    () => {
+      throw Error('rollback')
+    },
   ]) {
     sender.memberId = 'm'
     db.commitInbound = async () => {
@@ -1421,7 +1519,9 @@ test('desktop inbound · wait for commit before confirming, suppress stale route
   assert.ok(router.inboundError)
   let release
   router.preparing = true
-  router.batchDone = new Promise(resolve => { release = resolve })
+  router.batchDone = new Promise((resolve) => {
+    release = resolve
+  })
   let commits = 0
   db.commitInbound = async () => {
     commits++
@@ -1436,4 +1536,94 @@ test('desktop inbound · wait for commit before confirming, suppress stale route
   assert.equal(commits, 1)
   assert.equal(router.inboundError, undefined)
   assert.deepEqual(sent, [confirm])
+})
+
+test('加密 · 转发帧不含正文、附件、消息编号和回执内容，严格模式在重启后仍保留', async (t) => {
+  const { a, b, alice, bob, spaceId, stop, start } = await teamPair(t)
+  const me = (await a('state')).relay.memberId
+  const peer = (await b('state')).relay.memberId
+  const status = async () => (await a('state')).relay.members.find((m) => m.id === peer)
+  const control = (d) => a('deviceTrust', { memberId: me, ...d })
+  const key = (await status()).fingerprint
+  const other = (await b('state')).relay.members.find((m) => m.id === peer)
+  assert.equal(key, other.fingerprint)
+  assert.match(key, /^[a-f0-9]{64}$/)
+  await control({ mode: 'policy', strict: true })
+  await assert.rejects(control({ mode: 'verify', peer, fingerprint: 'f'.repeat(64) }))
+  const frames = []
+  const write = WebSocket.prototype.send
+  t.mock.method(WebSocket.prototype, 'send', function (payload, ...args) {
+    if (typeof payload === 'string' && JSON.parse(payload).op === 'route')
+      frames.push(JSON.parse(payload).data)
+    return write.call(this, payload, ...args)
+  })
+  const q = {
+    spaceId,
+    kind: 'ask',
+    to: bob,
+    body: 'PRIVATE_TEST_BODY_72',
+    fileName: 'NOT_PUBLIC_517.md',
+    fileText: 'CONFIDENTIAL_TEXT_101',
+  }
+  const { id } = await a('send', q)
+  assert.equal((await status()).protection, 'unverified')
+  const details = () => a('deliveryDetails', { id })
+  assert.match((await details()).recipients[0].reason, /指纹/)
+  await stop('A')
+  await start('A')
+  await until(async () => (await status())?.gatewayOnline, 'restart before verification')
+  assert.equal((await status()).protection, 'unverified')
+  assert.equal(frames.length, 0)
+  await control({ mode: 'verify', peer, fingerprint: key })
+  await until(async () => (await details()).status === 'delivered', 'delivered after trust')
+  const attachment = await b('readAttachment', { id, spaceId })
+  assert.ok(JSON.stringify(attachment).includes(q.fileText))
+  const reply = await b('send', { kind: 'reply', to: alice, spaceId, parentId: id, body: 'REPLY_SECRET_54' })
+  await until(async () => (await b('deliveryDetails', { id: reply.id })).status === 'delivered', 'reply')
+  for (const type of ['message', 'receipt', 'confirmed'])
+    assert.ok(
+      frames.some((f) => f.type === type),
+      type,
+    )
+  for (const f of frames) {
+    assert.ok(f.v === 1 && f.box.length > 54)
+    for (const field of [id, q.body, q.fileText, q.fileName, reply.id, 'REPLY_SECRET_54'])
+      assert.equal(JSON.stringify(f).includes(field), false)
+  }
+  await stop('A')
+  await start('A')
+  await until(async () => (await status())?.gatewayOnline, 'restart after verification')
+  assert.equal((await status()).protection, 'verified')
+  await control({ mode: 'unverify', peer, fingerprint: key })
+  assert.equal((await status()).protection, 'unverified')
+  assert.equal((await status()).fingerprint, key)
+})
+
+test('加密 · 设备指纹变化不自动替换，拒绝明文、错误收件人和修改后的密文', () => {
+  const a = createBox({ projectId: 'p', memberId: 'a' }),
+    b = createBox({ projectId: 'p', memberId: 'b' }),
+    c = createBox({ projectId: 'p', memberId: 'c' })
+  const roster = [a, b, c].map((x, i) => ({ id: 'abc'[i], gatewayOnline: true, boxKey: x.key }))
+  for (const ch of [a, b, c]) ch.update(roster)
+  const m = { type: 'message', from: 's', to: 't', spaceId: 'ab', message: { id: 'm', body: 'private' } }
+  const data = { ...a.seal('b', m), projectId: 'p', memberId: 'a' }
+  assert.equal(b.open(data).message.body, 'private')
+  assert.notEqual(a.seal('b', m).box, data.box)
+  for (const change of [
+    { v: 0 },
+    { spaceId: 'other' },
+    { from: 'x' },
+    { to: 'z' },
+    { type: 'receipt' },
+    { memberId: 'c' },
+    { projectId: 'q' },
+    { box: data.box.slice(1) },
+    { box: '?' },
+  ])
+    assert.equal(b.open({ ...data, ...change }), undefined)
+  assert.equal(c.open(data), undefined)
+  assert.equal(b.open({ ...m, memberId: 'a', projectId: 'p' }), undefined)
+  assert.equal(b.update([{ ...roster[0], boxKey: c.key }, roster[1]])[0].protection, 'changed')
+  assert.equal(b.seal('a', m), undefined)
+  assert.equal(b.open(data), undefined)
 })

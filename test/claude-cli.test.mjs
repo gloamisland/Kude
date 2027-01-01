@@ -157,7 +157,19 @@ for (const native of process.env.KUDE_TEST_NATIVE_HOST ? [false, true] : [false]
           lastStatus = kude?.status
           if (lastStatus === 'connected') {
             if (native) {
-              assert.ok(kude.tools.some((t) => t.name === 'receive'))
+              for (const name of [
+                'receive',
+                'request_material',
+                'offer_material',
+                'search_files',
+                'check_updates',
+                'propose_change',
+                'change_status',
+              ])
+                assert.ok(
+                  kude.tools.some((t) => t.name === name),
+                  name,
+                )
               return
             }
             const state = await gateway.action('state', { projectId })

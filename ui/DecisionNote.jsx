@@ -42,7 +42,7 @@ export function DecisionNoteLink({ item, replies }) {
       }
     >
       <BookPlus size={14} />
-      整理为项目知识
+      整理到资料库
     </button>
   )
 }
@@ -435,7 +435,7 @@ export function DecisionNote({ Patch }) {
   }
   return (
     <DraftModal
-      title="整理为项目知识"
+      title="整理到资料库"
       className="kb-dialog"
       icon={BookPlus}
       dirty={summary !== note || (!target && !!name.trim())}

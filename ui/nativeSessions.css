@@ -264,6 +264,12 @@ dialog.sessionPicker {
   line-height: 1.55;
   white-space: nowrap;
 }
+.reviewSessions .sessionModeNotice {
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 1.55;
+  margin: 6px 0;
+}
 .sessionRow .sessionReason {
   white-space: normal;
   font-size: 12px;
@@ -345,8 +351,10 @@ dialog.sessionPicker {
   line-height: 1.6;
 }
 .sessionMissing {
-  border-block: 1px solid var(--line);
-  padding-block: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--subtle);
+  padding: 18px;
   overflow-wrap: anywhere;
 }
 .sessionMissing p {
@@ -505,9 +513,7 @@ dialog.sessionPicker {
 .connState.waiting {
   color: var(--action);
 }
-.firstRun .sessionShortcut {
-  max-width: 100%;
-}
+
 .agentSpaceGrid .check input[type='radio'] {
   margin: 0;
   width: 15px;
@@ -1054,7 +1060,59 @@ dialog.sessionPicker {
   background: var(--hover);
   border-radius: 7px;
 }
-.sessionHistory .btn {
+.sessionHistory > .btn {
   display: block;
   margin: 8px auto;
+}
+.sessionAssistance {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sessionAssistance .sessionHelp[open] {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: var(--subtle);
+  border: 1px solid var(--line);
+}
+.sessionAssistance .sessionHelp summary {
+  padding: 7px 2px;
+}
+.sessionAssistance .sessionHelp[open] summary {
+  color: var(--ink);
+}
+.sessionAssistance .sessionHelp > div {
+  padding-block: 5px;
+}
+.sessionAssistance .btn {
+  min-height: 30px;
+  gap: 6px;
+}
+.sessionHistory .historyAside .btn {
+  margin: 0;
+  min-height: 30px;
+}
+.sessionHistory .historyHeader {
+  padding: 12px;
+  margin-bottom: 4px;
+  background: var(--subtle);
+  border-radius: 8px;
+}
+.sessionHistory .historyRow {
+  padding: 11px 12px;
+}
+@media (max-width: 525px) {
+  .sessionHistory .historyRow {
+    gap: 7px;
+    padding: 10px 6px;
+  }
+  .historyAside:has(.btn) small {
+    display: none;
+  }
+  .sessionHistory .historyAside .btn {
+    padding-inline: 7px;
+  }
 }

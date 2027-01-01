@@ -69,8 +69,15 @@ pub fn dispatch(db: &mut Connection, p: &Value) -> Result<Value> {
         } else {
             TransactionBehavior::Immediate
         })?;
+    let result = dispatch_in(&tx, p)?;
+    tx.commit()?;
+    Ok(result)
+}
+// A private handoff must persist its question and its exclusive assignment together.
+pub(crate) fn dispatch_in(tx: &rusqlite::Transaction<'_>, p: &Value) -> Result<Value> {
+    let op = p["op"].as_str().ok_or("未知操作")?;
     let r = Router {
-        db: &tx,
+        db: tx,
         project: p["project"].as_str().ok_or("缺少项目")?,
         human: p["humanId"].as_str().ok_or("缺少负责人")?,
         peers: p["roster"].as_array().ok_or("缺少成员")?,
@@ -101,7 +108,6 @@ pub fn dispatch(db: &mut Connection, p: &Value) -> Result<Value> {
         }
         _ => return Err("不支持的消息操作".into()),
     };
-    tx.commit()?;
     Ok(result)
 }
 impl Router<'_> {
@@ -284,7 +290,8 @@ impl Router<'_> {
         }
         if let Some(ids) = p.get("mentions") {
             check(
-                kind == "post"
+                matches!(kind, "post" | "reply")
+                    && to == "*"
                     && group(ids, 8)
                     && (p.get("expectedAudience").is_some() || p.get("audienceVersion").is_some()),
                 "请核对空间收件名单，选择 1 至 8 个不同的会话",
@@ -354,6 +361,22 @@ impl Router<'_> {
             participants.is_none() || !targets.is_empty(),
             "原讨论没有可投递的收件人",
         )?;
+        if let Some(quote) = p.get("replyTo") {
+            check(
+                kind == "reply" && to == "*" && actor == self.human && id(quote),
+                "只能在公开讨论中回复原作者",
+            )?;
+            let prior = self.message(name(quote))?;
+            check(
+                prior["to"] == "*"
+                    && prior["spaceId"] == *space
+                    && prior["status"] != "cancelled"
+                    && (prior["id"] == *parent || prior["parentId"] == *parent)
+                    && m["mentions"] == json!([prior["from"]]),
+                "原消息或回复对象已变化，请重新选择",
+            )?;
+            m["replyTo"] = quote.clone();
+        }
         let mut key_hash = None;
         if let Some(key) = p.get("requestKey") {
             let key = name(key);
@@ -385,6 +408,7 @@ impl Router<'_> {
                         "body",
                         "attachment",
                         "mentions",
+                        "replyTo",
                     ]
                     .iter()
                     .all(|&k| prev[k] == m[k]),
@@ -399,12 +423,7 @@ impl Router<'_> {
             for who in mentions {
                 let t = targets
                     .iter()
-                    .find(|t| {
-                        t["id"] == *who
-                            && t["host"] != "Human"
-                            && t["paused"] != true
-                            && t["removed"] != true
-                    })
+                    .find(|t| t["id"] == *who && t["paused"] != true && t["removed"] != true)
                     .ok_or("提醒对象已变化，请重新选择空间内的会话")?;
                 if p.get("expectedAudience").is_some() {
                     check(
@@ -503,6 +522,7 @@ impl Router<'_> {
             let binding = snapshot(a, &["name", "owner", "host", "memberId"]);
             self.deliver(&mid, name(&a["id"]), a["local"] == true, &binding)?;
         }
+        crate::sessions::discussion::follow(self.db, self.project, &m, self.now)?;
         Ok(m)
     }
     fn deliver(&self, mid: &str, target: &str, local: bool, binding: &Value) -> Result<()> {

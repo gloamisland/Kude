@@ -20,7 +20,7 @@ export function PiLink({ a, data }) {
     <section className="piLink">
       <b>在当前 Pi 会话加载工具 · 实验性</b>
       <p className="hint">
-        只注册项目工具，不自动收信。首次使用请核对本机扩展路径，将它加入 Pi 个人设置的 extensions
+        只注册项目工具，不会主动提醒会话。首次使用请核对本机扩展路径，将它加入 Pi 个人设置的 extensions
         数组，在原会话执行 /reload。
       </p>
       <div className="row">

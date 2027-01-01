@@ -274,10 +274,11 @@ impl Pool {
             if self.unloaded.contains(id) || self.installed.contains_key(id) {
                 continue;
             }
-            if source(paths, id)
-                .and_then(|pkg| self.change(db, &paths.home, id, Some(pkg)))
-                .is_err()
+            if let Err(_issue) =
+                source(paths, id).and_then(|pkg| self.change(db, &paths.home, id, Some(pkg)))
             {
+                #[cfg(test)]
+                eprintln!("Provision {id}: {_issue}");
                 // A broken distribution package must not block other tools or the desktop.
                 self.unloaded.insert(id.to_owned());
             }

@@ -1,0 +1,493 @@
+/* Keep the frame quiet. Borders separate independent scroll areas, not every command. */
+:root {
+  --chrome: light-dark(#f5f6f8, #0d0e11);
+  --surface: light-dark(#fff, #131417);
+  --subtle: light-dark(#fafbfc, #111215);
+  --elevated: light-dark(#fff, #1c1d21);
+  --line: light-dark(#161e300f, #e4eaff10);
+  --border: light-dark(#12182a1f, #e4eaff20);
+  --ink: light-dark(#191a20, #eeeff3);
+  --bodyText: light-dark(#32343d, #d6d7de);
+  --secondary: light-dark(#525762, #b5b7c1);
+  --muted: light-dark(#696f7b, #9598a5);
+  --navIcon: light-dark(#656976, #9da1ac);
+  --selection: light-dark(#101e390f, #ced8ff10);
+  --hover: light-dark(#1c2c4909, #ced8ff0b);
+  --light: light-dark(#1527460d, #ced8ff0e);
+  --shadow:
+    0 0 0 1px light-dark(#10132209, #0004), 0 4px 10px #0000000e, 0 22px 64px light-dark(#10141f1a, #0006);
+  --pad: 21px;
+  letter-spacing: 0.003em;
+}
+:root .appBar {
+  border-bottom-color: transparent;
+}
+.appBar .searchLauncher:not(:hover) {
+  background: var(--hover);
+  border-color: transparent;
+  color: var(--muted);
+}
+.shell .nav {
+  border-right-color: transparent;
+  background: linear-gradient(156deg, light-dark(#8a97dc09, #acb5ff07), transparent 36%), var(--chrome);
+}
+.nav .deviceLinks,
+.nav .profileSlot {
+  border-top-color: transparent;
+}
+.nav .deviceLabel {
+  display: none;
+}
+.nav .navItem,
+.nav .spaceEntry {
+  border-radius: 7px;
+}
+.shell:not(.compactNav) .navSection {
+  padding-inline: 10px;
+}
+.shell:not(.compactNav) .navItem {
+  height: 32px;
+  gap: 10px;
+}
+.nav .navCap {
+  margin-top: 21px;
+  color: var(--muted);
+}
+.navItem.selected,
+.nav .spaceEntry.isCurrent {
+  background: var(--selection);
+  font-weight: 560;
+}
+.nav .navItem:not(.selected):not(:hover) {
+  color: var(--secondary);
+}
+.shell .workspaceHeader {
+  min-height: 46px;
+  padding-block: 6px;
+}
+.shell .hubBar {
+  margin-left: -7px;
+  gap: 2px;
+}
+.shell .hubBar button {
+  padding: 4px 9px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.shell .hubBar button[aria-current] {
+  color: var(--ink);
+  background: transparent;
+  font-weight: 630;
+}
+.shell .hubBar button:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+:where(button, .btn) svg.lucide {
+  stroke-width: 1.7;
+}
+.iconBtn:not(:disabled):hover {
+  background: var(--light);
+  color: var(--ink);
+}
+.btn,
+.iconBtn {
+  border-radius: 7px;
+}
+:is(.workspaceActions, .pageHeader, .roomActions, .docControls)
+  .btn:not(.primary):not(:hover):not([aria-pressed='true']) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--secondary);
+}
+dialog .modalHead {
+  border-bottom-color: transparent;
+}
+dialog::backdrop {
+  background: light-dark(#15182835, #02030875);
+  backdrop-filter: blur(2px);
+}
+dialog .footer {
+  background: transparent;
+}
+dialog .modalBody {
+  line-height: 1.65;
+}
+@media (min-width: 791px) {
+  .shell main {
+    border-radius: 12px 0 0 0;
+    box-shadow: 0 0 0 1px var(--line);
+    isolation: isolate;
+  }
+  .shell {
+    background: var(--chrome);
+  }
+}
+@media (max-height: 690px) {
+  .nav .navCap {
+    margin-top: 10px;
+  }
+  .shell:not(.compactNav) .navItem {
+    height: 29px;
+  }
+}
+.commandHelp div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.commandHelp small {
+  color: var(--muted);
+}
+.commandHelp summary {
+  font-weight: 500;
+  cursor: pointer;
+}
+.commandHelp p,
+.commandHelp small {
+  line-height: 1.6;
+}
+.commandHelp p {
+  margin: 10px 0;
+}
+.commandHelp div {
+  min-height: 34px;
+}
+.commandHelp code {
+  margin-left: auto;
+  user-select: all;
+}
+.commandHelp small {
+  display: block;
+  margin-top: 6px;
+}
+.materialHelp blockquote {
+  margin: 15px 0;
+  padding: 14px 16px;
+  background: var(--light);
+  line-height: 1.9;
+  border-radius: 9px;
+  user-select: text;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.docIndex {
+  background: var(--subtle);
+  gap: 10px;
+  padding: 14px 12px;
+}
+.docIndex label:not(:focus-within) {
+  border-color: transparent;
+  background: var(--hover);
+}
+.docIndex .docSort {
+  padding: 0;
+  gap: 0;
+}
+.docIndex .docSort button {
+  padding: 5px 8px;
+  gap: 4px;
+}
+.docIndex .docSort button[aria-pressed='true'] {
+  background: transparent;
+  font-weight: 620;
+}
+.docIndex .docAddOptions {
+  display: grid;
+  flex: none;
+  gap: 2px;
+  padding: 8px 10px 12px;
+}
+.docIndex .docAddOptions button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 8px 10px;
+  margin: 0;
+  border: 0;
+  border-radius: 6px;
+  gap: 9px;
+  font-size: 13px;
+  color: var(--secondary);
+}
+.docIndex .docAddOptions button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.libraryAccess small {
+  color: var(--muted);
+  font-weight: 400;
+}
+@media (max-width: 850px) {
+  .libraryAccess small {
+    display: none;
+  }
+}
+.exchanges .historyBlank {
+  display: grid;
+  min-height: 100%;
+  place-items: center;
+}
+.exchanges .historyBlank .empty {
+  height: auto;
+  min-height: 0;
+}
+.inspectScroll > .docRecent {
+  padding: 16px;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.inspectScroll .docRecent .roomLibraryEmpty {
+  display: grid;
+  justify-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 14px 0;
+  gap: 10px;
+}
+.inspectScroll .roomLibraryEmpty button.btn {
+  width: auto;
+  margin: 2px 0 0;
+}
+.inspectScroll > .inspectorGroup {
+  padding: 12px 14px;
+}
+.inspectScroll.peopleList > .row {
+  gap: 8px;
+  padding: 10px 6px;
+  flex-wrap: wrap;
+}
+.inspectScroll.peopleList .rosterScope {
+  margin: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--secondary);
+}
+.inspectScroll.peopleList span.roster {
+  cursor: default;
+  background: transparent;
+}
+.docMore {
+  position: relative;
+}
+.docMenu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  width: max-content;
+  min-width: 150px;
+  padding: 5px;
+  border-radius: 10px;
+  box-shadow:
+    0 8px 30px #0002,
+    0 0 0 1px var(--border);
+  background: var(--elevated);
+  z-index: 5;
+}
+.docMenu button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  padding: 7px 10px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.docMenu button:hover,
+.docMenu button:focus-visible {
+  background: var(--hover);
+}
+.directoryHome {
+  display: none;
+}
+.transferTask h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.transferTask textarea {
+  line-height: 1.7;
+  resize: vertical;
+  min-height: 100px;
+}
+.transferTask p {
+  color: var(--secondary);
+  margin-block: 6px 12px;
+}
+.singleSpace .directoryHome {
+  display: inline-flex;
+  align-self: flex-start;
+}
+@media (hover: hover) {
+  .homeAsset:not(:hover, :focus-within) .quickRead {
+    opacity: 0;
+  }
+}
+@media (min-width: 930px) {
+  .shell:has(.docConcentrated) .nav {
+    display: none;
+  }
+  .shell:has(.docConcentrated) main {
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .shell:has(.docConcentrated) .pageHeader {
+    display: none;
+  }
+  .shell:has(.docConcentrated) .docReader {
+    grid-area: 1/1/2/3;
+  }
+  .appBar:has(+ .shell .docConcentrated) .collapseNav {
+    visibility: hidden;
+  }
+}
+.docIndex .docLeaf b {
+  font-weight: 440;
+}
+.docIndex .docLeaf[aria-current='true'] b {
+  font-weight: 560;
+}
+.docIndex .docLeaf:not([aria-current='true']) > svg {
+  color: var(--muted);
+}
+.docIndex .docScopes {
+  background: transparent;
+  gap: 4px;
+  padding: 0;
+}
+.docIndex .docScopes button[aria-pressed='true'] {
+  background: var(--light);
+  box-shadow: none;
+}
+.docIndex .reviewOffers {
+  border-color: transparent;
+  background: var(--hover);
+}
+.docBody .docControls {
+  padding: 10px 16px;
+  gap: 5px;
+  font-size: 12px;
+}
+.docBody .docControls .ell {
+  color: var(--muted);
+}
+.readingPage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  container-type: inline-size;
+}
+.readingPage .docSheet {
+  flex: 1;
+  min-width: 0;
+  padding: clamp(20px, 5cqw, 52px) max(7%, (100% - 700px)/2) 80px;
+  scroll-padding-top: 20px;
+}
+@container (width >= 785px) {
+  /* Flex padding percentages use the full pane, including the 192px outline. */
+  .readingPage .docSheet:has(+ .docOutline) {
+    padding-inline: max(6%, (100% - 892px)/2);
+  }
+}
+.readingPage .docSheet > h2 {
+  font-size: clamp(22px, 4cqw, 28px);
+  font-weight: 640;
+  letter-spacing: -0.02em;
+}
+.docSheet .docMeta {
+  font-size: 12px;
+  line-height: 1.7;
+  margin-bottom: 22px;
+  padding-bottom: 18px;
+}
+.docSheet .kb-markdown {
+  color: var(--bodyText);
+  line-height: 1.88;
+  font-size: 14px;
+}
+.docSheet .kb-markdown :is(h1, h2, h3, h4) {
+  color: var(--ink);
+  letter-spacing: -0.012em;
+  margin-top: 1.45em;
+}
+.docOutline {
+  width: 178px;
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+  max-height: 88%;
+  overflow: auto;
+  margin: 32px 14px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.docOutline strong {
+  padding: 6px 10px;
+  color: var(--secondary);
+}
+.docOutline button {
+  display: block;
+  padding: 7px 10px;
+  text-align: left;
+}
+.docOutline button[aria-current] {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--selection);
+}
+.docOutline button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+@container (width < 785px) {
+  .docOutline {
+    position: absolute;
+    right: 4px;
+    top: 0;
+    background: var(--elevated);
+    padding: 8px;
+    border-radius: 9px;
+    box-shadow: var(--shadow);
+    margin-top: 2px;
+  }
+}
+@container (width > 640px) {
+  .docConcentrated .docIndex {
+    display: none;
+  }
+  .docConcentrated .docReader {
+    grid-column: 1/-1;
+  }
+}
+@container (width <= 640px) {
+  .docControls .docFocus {
+    display: none;
+  }
+  .readingPage .docSheet {
+    padding: 15px 20px 60px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shell .btn:active:not(:disabled),
+  .shell .iconBtn:active:not(:disabled) {
+    transform: scale(0.975);
+  }
+  .navItem,
+  .spaceEntry,
+  .btn,
+  .iconBtn,
+  .docLeaf {
+    transition:
+      background-color 0.12s ease,
+      color 0.12s ease,
+      transform 0.12s ease;
+  }
+  .docOutline {
+    animation: read-in 0.14s ease-out;
+  }
+}

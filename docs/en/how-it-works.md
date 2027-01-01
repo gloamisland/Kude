@@ -10,7 +10,7 @@ A session with the project MCP tools can call `project_guide` for its identity, 
 
 ## How it finds context
 
-The agent can call `space_brief` or `find_context` to look up work, collaborators and references. It can search a local Git snapshot with `search_files`, then use `read_file` to open a specific revision. Connecting a repository doesn’t put the entire repository into every prompt.
+The agent can use `space_brief` and `find_context` to look up collaborators and discussions. It searches the library with `search_files` and opens an individual document with `read_file`. The project brief contains no document bodies.
 
 When the missing information is still in a teammate’s ongoing work, the agent can ask a participant directly within the scope you authorized. It gets the shared answer, without access to the other conversation’s history. See the [tool reference](tools.md).
 

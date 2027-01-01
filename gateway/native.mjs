@@ -217,7 +217,9 @@ function notice(powershell, purpose, file) {
 }
 
 function delivery(row, action, id, handshake = false) {
-  return row.plugin.shell === 'tools' ? { notice: { file: row.file, action, id, ...(handshake ? { handshake: true } : {}) } } : {}
+  return row.plugin.shell === 'tools'
+    ? { notice: { file: row.file, action, id, ...(handshake ? { handshake: true } : {}) } }
+    : {}
 }
 
 function prompt(row, batch) {
@@ -253,7 +255,7 @@ export class AutomaticInbox {
       "AND EXISTS (SELECT 1 FROM json_each($senders) s WHERE s.key=json_extract(m.data,'$.spaceId') " +
       "AND json_extract(m.data,'$.from') IN (SELECT value FROM json_each(s.value))) " +
       "AND json_extract(m.data,'$.status') IS NOT 'cancelled' " +
-      `AND ((json_extract(m.data,'$.to')=$target AND (json_extract(m.data,'$.kind')='reply' OR ${remindableAsk})) OR (json_extract(m.data,'$.kind')='post' AND (m.rowid > (CASE WHEN json_extract(m.data,'$.from')=$owner THEN $ownerAfter ELSE $mentionsAfter END) OR m.id IN (SELECT value FROM json_each($once))) AND NOT EXISTS (SELECT 1 FROM session_fetches f WHERE f.project=m.project AND f.id=m.id AND f.target=d.target) AND EXISTS (SELECT 1 FROM json_each(m.data,'$.mentions') WHERE value=$target))) ` +
+      `AND ((json_extract(m.data,'$.to')=$target AND (json_extract(m.data,'$.kind')='reply' OR ${remindableAsk})) OR (json_extract(m.data,'$.to')='*' AND json_extract(m.data,'$.kind') IN ('post','reply') AND (m.rowid > (CASE WHEN json_extract(m.data,'$.from')=$owner THEN $ownerAfter ELSE $mentionsAfter END) OR m.id IN (SELECT value FROM json_each($once))) AND NOT EXISTS (SELECT 1 FROM session_fetches f WHERE f.project=m.project AND f.id=m.id AND f.target=d.target) AND EXISTS (SELECT 1 FROM json_each(m.data,'$.mentions') WHERE value=$target))) ` +
       'AND NOT EXISTS (SELECT 1 FROM native_fetches n WHERE n.project=d.project AND n.target=d.target AND n.id=d.id) '
     const waiting = 'SELECT m.id' + scope
     // A session returning from leave may have thousands of unread messages.
@@ -345,7 +347,7 @@ export class AutomaticInbox {
         address,
         revision,
         entry.cwd,
-        entry.companion===true,
+        entry.companion === true,
         this.directory.revision(address),
         match && r.participationVersion(match),
       ]),
@@ -367,8 +369,8 @@ export class AutomaticInbox {
     else if (match?.paused) reason = '请先在项目 Agent 恢复该身份'
     else if (match && !restoring && (match.spaceIds.length !== 1 || match.spaceIds[0] !== spaceId))
       reason = match.spaceIds.includes(spaceId)
-        ? '请在「项目 Agent」恢复多空间收信'
-        : '请在目标空间点「从项目添加」'
+        ? '请在「项目 Agent」选择保留的空间'
+        : '已加入其他空间，请选择另一个会话'
     return {
       key,
       host,
@@ -376,7 +378,7 @@ export class AutomaticInbox {
       pluginLabel,
       hint,
       title: clean(entry.title, 180),
-      ...(entry.history===true && !entry.available && {history:true}),
+      ...(entry.history === true && !entry.available && { history: true }),
       cwd: clean(entry.cwd, 1024),
       updatedAt: Number.isSafeInteger(entry.updatedAt) ? entry.updatedAt : 0,
       available: entry.available === true && !reason,
@@ -400,13 +402,13 @@ export class AutomaticInbox {
       if (session.name || session.history) continue
       let i = 1
       do {
-        session.name = session.pluginLabel + ' ' + i++
+        session.name = '会话 ' + i++
       } while (taken.has(session.name))
       taken.add(session.name)
     }
     return { sessions, warnings }
   }
-  async bind(spaceId, items, ownMentions = false) {
+  async bind(spaceId, items, ownMentions = false, teamMentions = false) {
     this.check(spaceId)
     const r = this.r,
       p = r.project
@@ -458,7 +460,7 @@ export class AutomaticInbox {
       else a.nativeFingerprint = digest
       return { route, a, digest }
     })
-    return this.commit(staged, ownMentions)
+    return this.commit(staged, ownMentions, teamMentions)
   }
   // A restart preserves the identity, not permission to submit another turn.
   // Resolve the original address again, never by name, title or directory.
@@ -536,7 +538,7 @@ export class AutomaticInbox {
   async discoverReconnect() {
     return this.#restoreCandidates((rows, warnings) => ({ sessions: rows.map((r) => r.view), warnings }))
   }
-  async reconnect(items, ownMentions = false) {
+  async reconnect(items, ownMentions = false, teamMentions = false) {
     requireValue(Array.isArray(items) && items.length > 0 && items.length <= 12, '一次可恢复 1 至 12 条会话')
     const selected = items.map((item) => {
       requireValue(
@@ -557,7 +559,7 @@ export class AutomaticInbox {
         this.check(row.view.spaceId)
         return { a: { ...row.a, pluginId: row.route.pluginId }, route: row.route, digest: row.digest }
       })
-      return this.commit(staged, ownMentions)
+      return this.commit(staged, ownMentions, teamMentions)
     })
   }
   cutoff() {
@@ -565,7 +567,7 @@ export class AutomaticInbox {
       .prepare('SELECT COALESCE(MAX(rowid),0) AS n FROM messages WHERE project=?')
       .get(this.r.project.id).n
   }
-  commit(staged, ownMentions) {
+  commit(staged, ownMentions, teamMentions) {
     requireValue(typeof ownMentions === 'boolean', changed)
     const ownerAfter = ownMentions ? this.cutoff() : undefined
     const r = this.r,
@@ -587,7 +589,8 @@ export class AutomaticInbox {
       for (const { route, a, digest } of staged) {
         const { plugin, revision } = this.directory.resolve(p, a)
         requireValue(plugin.id === route.pluginId && revision === route.revision, changed)
-        const activePlugin=plugin.companion && route.entry.companion ? {...plugin,shell:'tools'} : plugin
+        const activePlugin =
+          plugin.companion && route.entry.companion ? { ...plugin, shell: 'tools' } : plugin
         const { current: row } = r.pairs.prepare(a, activePlugin)
         rows.push(row)
         const now = Date.now()
@@ -611,6 +614,7 @@ export class AutomaticInbox {
           },
           auto: {
             ownerAfter,
+            mentionsAfter: teamMentions === true ? ownerAfter : undefined,
             once: new Set(),
             address: route.address,
             spaceId: a.spaceIds[0],
@@ -710,9 +714,8 @@ export class AutomaticInbox {
     requireValue(row && row.auto.session === d.session && !a.paused && typeof d.messageId === 'string', stale)
     const m = this.r.db.get(this.r.project.id, d.messageId)
     requireValue(
-      m?.kind === 'post' &&
+      m?.to === '*' &&
         m.from === this.r.project.humanId &&
-        m.to === '*' &&
         m.mentions?.includes(a.id) &&
         a.spaceIds.includes(m.spaceId) &&
         m.spaceId === d.spaceId,
@@ -736,9 +739,7 @@ export class AutomaticInbox {
   decorateMentions(rows, addresses) {
     const p = this.r.project
     const posts = new Map(
-      rows
-        .filter((m) => m.from === p.humanId && m.kind === 'post' && m.mentions?.length)
-        .map((m) => [m.id, m]),
+      rows.filter((m) => m.from === p.humanId && m.to === '*' && m.mentions?.length).map((m) => [m.id, m]),
     )
     if (!posts.size) return
     const receipts = this.r.db.db
@@ -1434,8 +1435,12 @@ export class AutomaticInbox {
     const state = row.auto
     const now = Date.now()
     state.nextScan = now + 6000
-    if (entry?.available && row.plugin.companion && Boolean(entry.companion)!==(row.plugin.shell==='tools')){
-      this.status(row,'offline','原会话的扩展状态已改变，请重新接入以确认收信方式。')
+    if (
+      entry?.available &&
+      row.plugin.companion &&
+      Boolean(entry.companion) !== (row.plugin.shell === 'tools')
+    ) {
+      this.status(row, 'offline', '原会话的扩展状态已改变，请重新接入以确认收信方式。')
       return
     }
     if (!entry?.available) {

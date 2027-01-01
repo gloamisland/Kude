@@ -15,10 +15,7 @@ use tokio::time::timeout;
 use tokio::{io::AsyncWriteExt, net::windows::named_pipe::ClientOptions};
 
 #[cfg(host = "codex")]
-use tokio_tungstenite::{
-    connect_async_with_config,
-    tungstenite::{protocol::WebSocketConfig, Message},
-};
+use tokio_tungstenite::tungstenite::{protocol::WebSocketConfig, Message};
 #[cfg(host = "codex")]
 use windows::Win32::{
     Foundation::CloseHandle,
@@ -67,58 +64,7 @@ fn loopback(address: &str) -> bool {
     })
 }
 #[cfg(host = "codex")]
-pub(crate) async fn loaded(address: &str, id: &str) -> Option<()> {
-    if !loopback(address) {
-        return None;
-    }
-    let config = WebSocketConfig::default()
-        .max_message_size(Some(1024 * 1024))
-        .max_frame_size(Some(1024 * 1024));
-    let (mut socket, _) = connect_async_with_config(address, Some(config), false)
-        .await
-        .ok()?;
-    let mut query = json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"kude_live_probe","version":"1"}}});
-    for seq in 1..=17 {
-        socket
-            .send(Message::Text(query.to_string().into()))
-            .await
-            .ok()?;
-        let result = loop {
-            let msg = socket.next().await?.ok()?;
-            if msg.is_close() {
-                return None;
-            }
-            if !msg.is_text() && !msg.is_binary() {
-                continue;
-            }
-            let mut data: Value = serde_json::from_slice(&msg.into_data()).ok()?;
-            if data["id"] == seq && data.get("method").is_none() {
-                break data.get_mut("result")?.take();
-            }
-        };
-        if result.is_null() {
-            return None;
-        }
-        query = json!({"id":seq+1,"method":"thread/loaded/list","params":{"limit":100}});
-        if seq == 1 {
-            socket
-                .send(Message::Text(
-                    json!({"method":"initialized","params":{}})
-                        .to_string()
-                        .into(),
-                ))
-                .await
-                .ok()?;
-        } else {
-            if result["data"].as_array()?.iter().any(|x| x == id) {
-                return Some(());
-            }
-            let cursor = result["nextCursor"].as_str().filter(|s| !s.is_empty())?;
-            query["params"]["cursor"] = json!(cursor);
-        }
-    }
-    None
-}
+include!("../codex/rpc.rs");
 impl Live {
     pub(super) async fn detect(host: &str, id: &str) -> Option<Self> {
         #[cfg(host = "claude")]

@@ -20,6 +20,7 @@
     "discovery": "在会话输入 /status。若看不到 Peer address，请检查 Claude Code 是否允许跨会话收信。",
     "extension": {
       "hint": "在 Claude Code 中输入 /reload-plugins，或重新打开会话。",
+      "reconnect": "先检查 Claude Code 是否在等你确认。若插件未加载，在原会话输入 /reload-plugins，加载完成后点「重新提醒」。",
       "how": "在 Claude Code 中将这个文件夹添加为本地插件源，然后安装 Kude。",
       "permission": "Claude Code 默认允许 Kude 读取项目资料、提问和回复。你设置的权限限制仍然生效。"
     }

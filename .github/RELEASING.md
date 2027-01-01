@@ -6,7 +6,7 @@ Run **Release Kude → Run workflow** for a private rehearsal. On Windows x64 wi
 
 1. Verify the MIT license in the root and SDK packages. Confirm the public repository name, security contact and default branch. Protect the default branch, release tags and changes to the workflow, installer, lockfiles and signing scripts. Require review before merges and limit release tag creation to maintainers.
 2. Before the first signed release, run `npm exec -- tauri signer generate -w <private-path-outside-repository>` on a trusted computer. Use a strong password at the prompt. Keep an encrypted offline backup of the key and password separately. Never put the private key in a commit, artifact or terminal transcript.
-3. Before the first signed release, set the repository Actions variable `KUDE_UPDATE_PUBLIC_KEY` to the single line in the generated public key file. In the **release-signing** environment restrict deployments to protected release tags, require review where available, and add environment secrets `TAURI_SIGNING_PRIVATE_KEY` (file contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Avoid repository-wide secrets. The update signature covers the ZIP and version. Windows Authenticode signing requires a separate certificate.
+3. Before the first signed release, set the repository Actions variable `KUDE_UPDATE_PUBLIC_KEY` to the single line in the generated public key file. In the **release-signing** environment restrict deployments to protected release tags, require review where available, and add environment secrets `TAURI_SIGNING_PRIVATE_KEY` (file contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Avoid repository-wide secrets. The update signature covers the setup EXE and version. Windows Authenticode signing requires a separate certificate.
 4. Pick a higher three-part version than any previous local or public distribution. Align npm, Cargo, Tauri, website, changelog, READMEs and guides. Run **Verify Kude** and rehearse from the reviewed commit. A portable or offline client must run the first online installer once.
 
 ## Documentation and website changes
@@ -24,17 +24,17 @@ Before merging documentation changes, review the pages by audience.
 
 ## Windows desktop checks
 
-Hosted runners start both editions, verify single-instance behavior, require a renderer-confirmed idle handoff and exercise a portable client over WSS. They do not require a WebView2 debug listener.
+Hosted runners start the packaged desktop app, verify single-instance behavior, require a renderer-confirmed idle handoff and exercise a portable client over WSS. They do not require a WebView2 debug listener.
 
-Before tagging, build the same revision on a Windows desktop with WebView2. Run `npm run smoke:handoff`, `npm run smoke:island`, `npm run smoke` and `npm run smoke:team -- --packaged --mixed`. Record the results on the PR. These interactive checks require a temporary WebView2 profile with a working loopback CDP endpoint. A hosted handoff check alone does not cover the UI interactions.
+Before tagging, build the same revision on a Windows desktop with WebView2. Run `npm run smoke:handoff`, `npm run smoke:island`, `npm run smoke` and `npm run smoke:team -- --packaged`. Record the results on the PR. These interactive checks require a temporary WebView2 profile with a working loopback CDP endpoint. A hosted handoff check alone does not cover the UI interactions.
 
 ## Choose a channel
 
-Use a protected `preview-vX.Y.Z` tag for a signed GitHub prerelease. Both tracks require the release-signing environment and signed, version-bound ZIPs for each edition. Preview clients discover published prereleases via the repository releases API. Never mark a prerelease as Latest. Stable clients only follow `vX.Y.Z` releases. Use a higher, distinct version for the next stable build. A previously installed directory cannot be replaced with a different build of the same version.
+Use a protected `preview-vX.Y.Z` tag for a signed GitHub prerelease. Both tracks require the release-signing environment and a signed, version-bound Windows installer. Preview clients discover published prereleases via the repository releases API. Never mark a prerelease as Latest. Stable clients only follow `vX.Y.Z` releases. Use a higher, distinct version for the next stable build. Never reuse a published tag. The first upgrade from the ZIP updater requires running setup manually.
 
 ## Publish and verify
 
-Push a new `vX.Y.Z` tag at the reviewed default-branch commit. The tag must match the package version exactly. The workflow builds five ZIPs, two standalone setup EXEs and checksums, signs both Windows ZIPs, generates detached signatures, `latest.json` and `latest-lite.json`, and tests the Tauri client over HTTPS. Only the last job can write releases. It downloads the draft and compares every file before making the release latest. Signed packages use the public GitHub Releases feed and require no project relay.
+Push a new `vX.Y.Z` tag at the reviewed default-branch commit. The tag must match the package version exactly. The workflow builds four ZIPs, one Windows installer and checksums, signs the installer, generates its detached signature and `latest.json`, and tests the Tauri client over HTTPS. Only the last job can write releases. It downloads the draft and compares every file before making the release latest. Signed packages use the public GitHub Releases feed and require no project relay.
 
 Check the public feed and downloads, then verify the automatic **Publish website** run. From a previous online installation on a clean Windows account, check for updates, save any pending work, restart and confirm the new version, project and gateway. Verify the installer and portable behavior separately. For the first rollout, use two increasing builds on a separate test repository with separate keys before announcing availability.
 
@@ -48,4 +48,4 @@ If verification fails before publication, inspect any draft first. Remove only a
 
 ## Installed preview check
 
-The 0.79.0 gateway change requires a manual upgrade from older builds. Before testing the next compatible preview, update the pinned installer and hash in `scripts/installed-update.ps1` to a build with the Rust gateway. Run **Check installed preview update** on a fresh GitHub-hosted Windows runner only for compatible versions. It installs the pinned public build, waits for the actual preview feed, confirms restart through Windows accessibility and checks the new desktop process, UI, shortcut and uninstall record. The check uses no signing keys or debug port. It runs independently from packaging and publishing.
+The 0.80.0 installer layout requires one manual upgrade from earlier releases. For subsequent previews, supply a compatible NSIS base version and its published SHA-256 as workflow inputs. Run **Check installed preview update** on a fresh GitHub-hosted Windows runner only for compatible versions. It installs the pinned public build, waits for the actual preview feed, confirms restart through Windows accessibility and checks the new desktop process, UI, shortcut and uninstall record. The check uses no signing keys or debug port. It runs independently from packaging and publishing.

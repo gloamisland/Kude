@@ -131,7 +131,19 @@ test('Codex 插件只发布进程状态，列工具不接入，拒绝伪造或�
   assert.ok((await f.initialize()).result)
   assert.deepEqual(json(f.presence), { pid: f.child.pid, home: f.env.CODEX_HOME })
   const { tools } = (await f.rpc('tools/list')).result
-  assert.equal(tools.length, 15)
+  for (const name of [
+    'offer_material',
+    'search_files',
+    'read_file',
+    'check_updates',
+    'propose_change',
+    'change_status',
+    'reply',
+  ])
+    assert.ok(
+      tools.some((t) => t.name === name),
+      name,
+    )
   assert.ok(tools.some((x) => x.name === 'reply_if_open'))
   const thread = randomUUID()
   for (const response of [
@@ -146,6 +158,15 @@ test('Codex 插件只发布进程状态，列工具不接入，拒绝伪造或�
   ])
     assert.equal(response.isError, true)
   assert.ok(!existsSync(f.registry))
+  const args = { title: '跨项目成果', content: '校对后再共享' }
+  const result = await f.call(thread, 'offer_material', args)
+  assert.equal(JSON.parse(result.content[0].text).shared, false)
+  assert.equal((await f.call(thread, 'project_context')).isError, true)
+  assert.equal((await f.call(thread, 'offer_material', { ...args, path: 'secret.txt' })).isError, true)
+  const dir = join(f.env.USERPROFILE, '.kude', 'sessions', '.offers')
+  await f.call(thread, 'offer_material', args)
+  assert.equal(readdirSync(dir).length, 1)
+  assert.equal(json(join(dir, readdirSync(dir)[0])).content, args.content)
 })
 
 test('Codex 已安装但尚未接入时说明下一步，不把等待配对报作权限错误', { timeout: 30000 }, async (t) => {

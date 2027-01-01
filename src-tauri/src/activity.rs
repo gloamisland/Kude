@@ -2,7 +2,7 @@
 //! credentials, absolute paths and attachment contents out of the activity log.
 use crate::{
     engine::{guid, hash, list, merge, name, now, Core},
-    knowledge, messages, operations,
+    messages, operations,
     service::Reply,
     tools::pick,
 };
@@ -13,9 +13,10 @@ use std::collections::{HashMap, HashSet};
 const ERROR: &str = "无法读取协作记录";
 const STALE: &str = "请重新核对当前项目";
 const READS:&str="SELECT r.rowid,r.actor,r.path,r.version,r.at,r.message,r.space,
-    json_extract(m.data,'$.from'),json_extract(m.data,'$.parentId')
+    json_extract(m.data,'$.from'),json_extract(m.data,'$.parentId'),q.question
     FROM json_each(?) a CROSS JOIN tool_reads r ON r.project=? AND r.actor=json_extract(a.value,'$.id')
     LEFT JOIN messages m ON r.message=m.id AND m.project=r.project
+    LEFT JOIN read_questions q ON q.read_id=r.rowid AND q.project=r.project AND q.actor=r.actor AND q.at=r.at
     WHERE (r.message IS NULL AND r.source=?) OR
       (r.message IS NOT NULL AND r.space=json_extract(m.data,'$.spaceId')
        AND r.space IN (SELECT value FROM json_each(a.value,'$.spaces')))
@@ -206,6 +207,9 @@ impl<'a> Directory<'a> {
 }
 
 pub fn collaboration(c: &Core, pid: &str, _d: &Value) -> Reply {
+    activity_log(c, pid, false)
+}
+fn activity_log(c: &Core, pid: &str, island: bool) -> Reply {
     let project = c.projects.get(pid).ok_or(STALE)?;
     if c.revoked(pid) {
         return Err(STALE.into());
@@ -223,17 +227,18 @@ pub fn collaboration(c: &Core, pid: &str, _d: &Value) -> Reply {
             (!spaces.is_empty()).then(|| json!({"id":a["id"],"spaces":spaces}))
         })
         .collect::<Vec<_>>();
-    let source = knowledge::call(&c.paths.home, project, "status", &json!({}))?;
+    // Match read_file's namespace. Never carry local reads into a shared project.
+    let source = if project["credentials"].is_null() {
+        "library-local"
+    } else {
+        "library-team"
+    };
     let tx = c.db.unchecked_transaction().map_err(|_| ERROR)?;
     let mut items = Vec::new();
     if !scope.is_empty() {
         let mut stmt = tx.prepare(READS).map_err(|_| ERROR)?;
         let mut rows = stmt
-            .query(params![
-                json!(scope).to_string(),
-                pid,
-                name(&source["sourceId"])
-            ])
+            .query(params![json!(scope).to_string(), pid, source])
             .map_err(|_| ERROR)?;
         while let Some(row) = rows.next().map_err(|_| ERROR)? {
             let get = |i: usize| {
@@ -259,6 +264,9 @@ pub fn collaboration(c: &Core, pid: &str, _d: &Value) -> Reply {
                 dir.describe(&mut item, &actor, &room, &sender);
             } else {
                 dir.describe(&mut item, &actor, "", "");
+                if island {
+                    item["relatedAsk"] = json!(get(9)?);
+                }
             }
             items.push(item);
         }
@@ -302,6 +310,8 @@ fn recent(items: &[Value]) -> Vec<&Value> {
         .collect::<Vec<_>>();
     let highlights = [
         preview.iter().find(|r| r["needsMe"] == true),
+        // The current result belongs above older waits and unrelated reads.
+        preview.first(),
         preview
             .iter()
             .find(|r| r["waitingForId"].is_string() && r["needsMe"] != true),
@@ -327,25 +337,134 @@ fn list_replies(items: &[Value]) -> HashSet<&str> {
         .filter_map(|r| r["messageId"].as_str())
         .collect()
 }
+fn island_owner(actor: &Value) -> &str {
+    if actor["host"] == "Human" {
+        ""
+    } else if actor["local"] == true {
+        "我"
+    } else {
+        name(&actor["owner"])
+    }
+}
+fn island_name(actor: &Value, title: &Value) -> Value {
+    let owner = island_owner(actor);
+    if owner.is_empty() {
+        title.clone()
+    } else {
+        json!(format!("{owner}的{}", name(title)))
+    }
+}
+// A decision writes its result and a separate reply to the requesting
+// session. Show one event at the time of the decision. Do not fold any
+// replies from different participants, rooms, or unrelated questions.
+fn fold_decisions(items: &mut Vec<Value>) {
+    let resolved: HashMap<_, _> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| {
+            m["kind"] == "decision" && matches!(name(&m["status"]), "approved" | "rejected")
+        })
+        .filter_map(|(i, m)| Some((m["messageId"].as_str()?, i)))
+        .collect();
+    // Input is newest first. Keep the first chronological receipt per decision.
+    // Their timestamps can be identical, so match by identity, never by time.
+    let mut pairs = HashMap::new();
+    for (i, m) in items.iter().enumerate() {
+        if m["kind"] != "reply" {
+            continue;
+        }
+        let Some(&index) = resolved.get(name(&m["parentId"])) else {
+            continue;
+        };
+        let request = &items[index];
+        if m["actorId"] == request["peerId"]
+            && m["peerId"] == request["actorId"]
+            && m["spaceId"] == request["spaceId"]
+        {
+            pairs.insert(index, i);
+        }
+    }
+    for (original, receipt) in pairs {
+        let mut event = items[original].take();
+        event["at"] = items[receipt]["at"].take();
+        items[receipt] = event;
+    }
+    items.retain(|m| !m.is_null());
+}
+
+#[test]
+fn island_groups_only_the_matching_decision_receipt() {
+    let request = json!({"kind":"decision","status":"approved","messageId":"d","actorId":"agent","peerId":"me","spaceId":"s","at":42});
+    let receipt = json!({"kind":"reply","parentId":"d","actorId":"me","peerId":"agent","spaceId":"s","at":42});
+    let other = json!({"kind":"reply","parentId":"d","actorId":"me","peerId":"agent","spaceId":"other","at":43});
+    let mut rows = vec![other.clone(), request.clone(), receipt];
+    fold_decisions(&mut rows);
+    assert_eq!(rows, vec![other, request]);
+}
+
+// Keep just one recent visit per document revision and question. The
+// operator's full log remains intact. A neighbouring read or matching
+// basename never establishes a connection between two events.
+fn group_reads(items: &mut Vec<Value>) {
+    let questions: HashMap<_, _> = items
+        .iter()
+        .filter(|m| m["kind"] == "ask" && m["status"] != "cancelled")
+        .map(|m| {
+            (
+                name(&m["messageId"]).to_owned(),
+                (m["peerId"].clone(), m["key"].clone()),
+            )
+        })
+        .collect();
+    let mut latest = HashMap::<_, (usize, i64)>::new();
+    for i in 0..items.len() {
+        let m = &mut items[i];
+        let id = match name(&m["kind"]) {
+            "file" => name(&m["relatedAsk"]),
+            "attachment" => name(&m["messageId"]),
+            _ => continue,
+        };
+        if let Some((peer, key)) = questions.get(id) {
+            if peer == &m["actorId"] {
+                m["trailFor"] = key.clone();
+            }
+        }
+        let signature = ["actorId", "path", "version", "messageId", "trailFor"]
+            .map(|field| name(&m[field]).to_owned());
+        let time = m["at"].as_i64().unwrap_or_default();
+        if let Some(&(j, start)) = latest.get(&signature) {
+            if (0..120_000).contains(&start.saturating_sub(time)) {
+                *m = Value::Null;
+                items[j]["visits"] = json!(items[j]["visits"].as_u64().unwrap_or(1) + 1);
+                continue;
+            }
+        }
+        latest.insert(signature, (i, time));
+    }
+    items.retain(|m| !m.is_null());
+}
+
 fn preview(c: &Core, pid: &str, d: &Value) -> Reply {
-    let log = collaboration(c, pid, d)?;
-    let items = list(&log["items"]);
+    let mut log = activity_log(c, pid, true)?;
+    let items = log["items"].as_array_mut().ok_or(ERROR)?;
+    fold_decisions(items);
+    group_reads(items);
     let roots = items
         .iter()
         .filter(|m| m["kind"] == "ask" && m["answerId"].is_string())
         .map(|m| (name(&m["answerId"]), m))
         .collect::<HashMap<_, _>>();
     let roster = c.roster(pid);
-    let label = |id: &Value, title: &Value| {
-        if let Some(a) = roster.iter().find(|a| {
-            a["id"] == *id
-                && a["local"] != true
-                && a["host"] != "Human"
-                && !name(&a["owner"]).is_empty()
-        }) {
-            json!(format!("{}的 {}", name(&a["owner"]), name(title)))
+    let label = |card: &mut Value, role: &str, id: &Value, title: &Value| {
+        let field = format!("{role}Name");
+        if let Some(actor) = roster.iter().find(|a| a["id"] == *id) {
+            card[&field] = island_name(actor, title);
+            let owner = island_owner(actor);
+            if !owner.is_empty() {
+                card[format!("{role}Owner")] = json!(owner);
+            }
         } else {
-            title.clone()
+            card[&field] = title.clone();
         }
     };
     let mut cards = vec![];
@@ -357,6 +476,8 @@ fn preview(c: &Core, pid: &str, d: &Value) -> Reply {
                 "kind",
                 "at",
                 "actorId",
+                "trailFor",
+                "visits",
                 "spaceName",
                 "messageId",
                 "status",
@@ -364,11 +485,29 @@ fn preview(c: &Core, pid: &str, d: &Value) -> Reply {
                 "needsMe",
             ],
         );
-        card["actorName"] = label(&m["actorId"], &m["actorName"]);
+        if m["path"].is_string() && m["kind"] == "file" {
+            if let Some(version) = m["version"]
+                .as_str()
+                .filter(|s| s.len() <= 9 && s.bytes().all(|b| b.is_ascii_digit()))
+            {
+                card["version"] = json!(version);
+            }
+        }
+        label(&mut card, "actor", &m["actorId"], &m["actorName"]);
+        if m["kind"] == "ask" && m["needsMe"] == true {
+            card["quickReply"] = json!(
+                m["status"] != "referred"
+                    && m["parentId"].is_null()
+                    && c.message(pid, name(&m["messageId"]))
+                        .ok()
+                        .is_some_and(|question| question["ownerHelp"].is_null()
+                            && describe_message(&c.projects[pid], &question).is_some())
+            );
+        }
         if m["peerName"].is_string() {
-            card["peerName"] = label(&m["peerId"], &m["peerName"]);
+            label(&mut card, "peer", &m["peerId"], &m["peerName"]);
         } else if let Some(person) = list(&m["mentions"]).first() {
-            card["peerName"] = label(&person["id"], &person["name"]);
+            label(&mut card, "peer", &person["id"], &person["name"]);
         }
         if let Some(path) = m["path"].as_str() {
             card["file"] = json!(path.rsplit('/').next());
@@ -395,10 +534,44 @@ fn preview(c: &Core, pid: &str, d: &Value) -> Reply {
         }
         cards.push(card);
     }
-    Ok(json!({"projectId":pid,"projectName":c.projects.get(pid).map(|p| &p["name"]),"items":cards}))
+    let mut result = json!({"projectId":pid,"projectName":c.projects.get(pid).map(|p| &p["name"]),"items":cards});
+    // The expanded Island gets a live draft reference, never the contents,
+    // change explanation or full path. The library rechecks it when opened.
+    if d["draftHint"] == true {
+        let team = !c.projects[pid]["credentials"].is_null();
+        if let Ok((id, actor, path)) = c.db.query_row(
+            "SELECT id,actor,path FROM library_drafts
+             WHERE project=? AND team=? AND status='pending' ORDER BY at DESC,rowid DESC LIMIT 1",
+            params![pid, team],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        ) {
+            let mut draft = json!({"id":id, "file":path.rsplit('/').next()});
+            if let Some(author) = roster
+                .iter()
+                .find(|a| a["id"] == actor && a["local"] == true)
+            {
+                label(&mut draft, "actor", &author["id"], &author["name"]);
+            }
+            result["draft"] = draft;
+        }
+    }
+    Ok(result)
 }
 
 fn describe(project: &Value, m: &Value) -> Option<Value> {
+    if m["kind"] != "decision" || m["status"] != "pending" {
+        return None;
+    }
+    describe_message(project, m)
+}
+
+fn describe_message(project: &Value, m: &Value) -> Option<Value> {
     let source = list(&project["agents"]).iter().find(|a| {
         a["id"] == m["from"] && a["sample"] != true && list(&a["spaceIds"]).contains(&m["spaceId"])
     })?;
@@ -406,9 +579,7 @@ fn describe(project: &Value, m: &Value) -> Option<Value> {
         .iter()
         .find(|s| s["id"] == m["spaceId"])?;
     let body = m["body"].as_str()?;
-    if m["kind"] != "decision"
-        || m["to"] != project["humanId"]
-        || m["status"] != "pending"
+    if m["to"] != project["humanId"]
         || !m["attachment"].is_null()
         || !m["fileName"].is_null()
         || body.is_empty()
@@ -419,14 +590,68 @@ fn describe(project: &Value, m: &Value) -> Option<Value> {
     {
         return None;
     }
-    let sender = if source["local"] == false && source["host"] != "Human" && !name(&source["owner"]).is_empty() {
-        json!(format!("{}的 {}", name(&source["owner"]), name(&source["name"])))
+    // A locally registered agent can lack the roster's derived local flag.
+    let sender = if source["local"].is_null() && name(&source["owner"]).is_empty() {
+        json!(format!("我的{}", name(&source["name"])))
     } else {
-        source["name"].clone()
+        island_name(source, &source["name"])
     };
     Some(
         json!({"project":project["name"],"space":room["name"],"sender":sender,"host":source["host"],"body":body,"createdAt":m["createdAt"]}),
     )
+}
+
+// Only plain questions addressed to the human. Never answer on behalf
+// of a session or infer a recipient from a room mention or a referral.
+fn quick_reply(c: &mut Core, pid: &str, d: &Value) -> Reply {
+    let mid = name(&d["messageId"]);
+    let m = c.message(pid, mid)?;
+    if m["kind"] != "ask"
+        || m["status"] == "cancelled"
+        || !m["answerId"].is_null()
+        || !m["answeredAt"].is_null()
+        || !m["parentId"].is_null()
+        || !m["ownerHelp"].is_null()
+        || c.db.query_row("SELECT EXISTS(SELECT 1 FROM messages WHERE project=? AND json_extract(data,'$.parentId')=? AND json_extract(data,'$.kind')='reply')",params![pid,mid], |r|r.get::<_,bool>(0)).map_err(|_|ERROR)?
+    {
+        return Err(STALE.into());
+    }
+    let p = &c.projects[pid];
+    let mut card = describe_message(p, &m).ok_or(STALE)?;
+    let snapshot = hash(
+        json!([card, m["from"], m["spaceId"]])
+            .to_string()
+            .as_bytes(),
+    );
+    if d["ticket"].is_null() && d["text"].is_null() {
+        let ticket = guid();
+        c.review = json!({"mode":"reply","id":mid,"projectId":pid,"ticket":ticket,"until":now()+300000,"snapshot":snapshot});
+        card["ticket"] = json!(ticket);
+        return Ok(card);
+    }
+    let text = name(&d["text"]).trim();
+    if text.is_empty()
+        || text.encode_utf16().count() > 600
+        || !d["ticket"].is_string()
+        || d["ticket"] != c.review["ticket"]
+        || c.review["mode"] != "reply"
+    {
+        return Err(STALE.into());
+    }
+    let seen = c.review.take();
+    if seen["projectId"] != pid
+        || seen["id"] != mid
+        || seen["until"].as_u64().unwrap_or_default() <= now()
+        || seen["snapshot"] != snapshot
+    {
+        return Err(STALE.into());
+    }
+    operations::action(
+        c,
+        "send",
+        &json!({"projectId":pid,"parentId":mid,"spaceId":m["spaceId"],"kind":"reply","to":m["from"],"expectedReplyTip":mid,"body":text}),
+    )?;
+    Ok(json!({"recorded":true}))
 }
 
 // Only the private desktop channel reaches this endpoint. Consume the ticket
@@ -440,11 +665,15 @@ pub fn island(c: &mut Core, method: &str, d: &Value) -> Reply {
     if method == "islandActivity" {
         return preview(c, pid, d);
     }
+    if method == "islandReply" {
+        return quick_reply(c, pid, d);
+    }
     if method != "islandDecision" {
         return Err(STALE.into());
     }
     if !d["ticket"].is_null() || !d["approved"].is_null() {
-        if !c.review["ticket"].is_string()
+        if c.review["mode"] == "reply"
+            || !c.review["ticket"].is_string()
             || c.review["ticket"] != d["ticket"]
             || !d["approved"].is_boolean()
         {
@@ -503,11 +732,11 @@ pub fn island(c: &mut Core, method: &str, d: &Value) -> Reply {
 fn desktop_filters_pairs_and_decisions() {
     let project = json!({"humanId":"owner","name":"P","spaces":[{"id":"s","name":"Room"}],"agents":[{"id":"a","host":"Codex","name":"Alice","spaceIds":["s"]}]});
     let mut m = json!({"id":"q","kind":"decision","from":"a","to":"owner","spaceId":"s","status":"pending","body":"Approve?"});
-    assert_eq!(describe(&project, &m).unwrap()["sender"], "Alice");
+    assert_eq!(describe(&project, &m).unwrap()["sender"], "我的Alice");
     let mut team = project.clone();
     team["agents"][0]["local"] = json!(false);
     team["agents"][0]["owner"] = json!("小林");
-    assert_eq!(describe(&team, &m).unwrap()["sender"], "小林的 Alice");
+    assert_eq!(describe(&team, &m).unwrap()["sender"], "小林的Alice");
     m["body"] = json!("x".repeat(601));
     assert!(describe(&project, &m).is_none());
     m["body"] = json!("unsafe\u{202e}");
@@ -517,4 +746,10 @@ fn desktop_filters_pairs_and_decisions() {
     assert_eq!(cards.len(), 2);
     assert_eq!(cards[0]["key"], "wait");
     assert_eq!(cards[1]["key"], "r");
+    let timeline = json!([{"key":"new","kind":"reply","messageId":"r"},{"key":"old","kind":"ask","waitingForId":"a"},{"key":"file","path":"notes.md"}]);
+    assert_eq!(recent(list(&timeline))[0]["key"], "new");
+    assert_eq!(
+        island_name(&json!({"local":true,"host":"Other"}), &json!("排版")),
+        "我的排版"
+    );
 }

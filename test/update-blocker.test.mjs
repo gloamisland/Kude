@@ -59,11 +59,19 @@ test('更新检查只在本机进程可用，空闲 MCP 与订阅不阻止重启
   assert.equal(gateway.updateBlocker(), '')
 })
 
-test('项目资料刷新队列结束后解除重启限制，即使仓库未配置', async (t) => {
+test('资料库写入成功或发生版本冲突后解除重启限制，退役的 Git 操作不会启动同步', async (t) => {
   const { gateway, action } = await setup(t)
-  const pending = action('gitSync')
+  const draft = { op: 'save', expectedTeam: false, path: '接口规范', content: '按成员编号去重', base: 0 }
+  const pending = action('library', draft)
   assert.match(gateway.updateBlocker(), /项目资料/)
-  await assert.rejects(pending)
+  await pending
+  assert.equal(gateway.updateBlocker(), '')
+  const conflict = action('library', { ...draft, content: '另一份草稿' })
+  assert.match(gateway.updateBlocker(), /项目资料/)
+  await assert.rejects(conflict, /新版本/)
+  assert.equal(gateway.updateBlocker(), '')
+  await assert.rejects(action('gitSync'), /已改用资料库/)
+  assert.equal((await action('library', { op: 'read', path: draft.path })).content, draft.content)
   assert.equal(gateway.updateBlocker(), '')
 })
 

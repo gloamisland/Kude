@@ -96,7 +96,7 @@ try {
   if (previous) await until(async () => (await read('response').catch(() => null))?.status === 'pending')
   else await retry('pending')
   await page.locator('dialog').getByRole('button', { name: '创建项目', exact: true }).click()
-  await page.getByRole('dialog', { name: '接入本机会话' }).getByRole('button', { name: '稍后接入' }).click()
+  await page.locator('.projectHome').waitFor()
   await page.locator('html[data-workspace-update-ready="ready"]').waitFor()
   if (!inline) await page.locator('.navFoot .updateTrigger').click()
   await page.getByRole('button', { name: /^(立即更新|重启更新)$/ }).click()

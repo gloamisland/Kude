@@ -76,6 +76,10 @@ pub struct Core {
     pub team: team::Team,
     pub app: Option<tauri::AppHandle>,
     pub revision: u64,
+    // Session-local signal for the desktop. Never included in the relay roster.
+    pub library_reads: HashMap<String, u64>,
+    // Private desktop drafts. Never part of a project snapshot sent to peers.
+    pub handoffs: HashMap<(String, String), Value>,
     pub review: Value,
     pub request_id: u64,
     pub elapsed: u64,
@@ -118,6 +122,7 @@ impl Core {
         self.notify()
     }
     pub fn revoke(&mut self, pid: &str) {
+        self.handoffs.retain(|(p, _), _| p != pid);
         let ids: Vec<_> = list(&self.projects[pid]["agents"])
             .iter()
             .map(|a| name(&a["id"]).to_string())
@@ -253,7 +258,9 @@ impl Core {
                     ""
                 })),
                 "openDesktop" => operations::open_desktop(self, p),
-                "islandActivity" | "islandDecision" => crate::activity::island(self, method, p),
+                "islandActivity" | "islandDecision" | "islandReply" => {
+                    crate::activity::island(self, method, p)
+                }
                 _ => Err("不支持的操作".into()),
             }
         }
@@ -303,7 +310,9 @@ pub fn run(
         projects,
         current,
         tx,
+        handoffs: HashMap::new(),
         revision: now(),
+        library_reads: HashMap::new(),
         sessions: Default::default(),
         team: Default::default(),
         drivers,
@@ -314,6 +323,14 @@ pub fn run(
         waiting: Default::default(),
     };
     for p in c.projects.values_mut() {
+        // Preserve legacy memberships for review, without silently choosing a destination.
+        if let Some(agents) = p["agents"].as_array_mut() {
+            for a in agents {
+                if a["sample"] != true && list(&a["spaceIds"]).len() > 1 {
+                    a["paused"] = json!(true);
+                }
+            }
+        }
         c.drivers.hydrate(p);
     }
     for pid in c.projects.keys().cloned().collect::<Vec<_>>() {
@@ -321,7 +338,6 @@ pub fn run(
             c.save(&pid)?;
         }
     }
-    let mut knowledge = crate::knowledge::Background::default();
     let origin = format!("http://127.0.0.1:{port}");
     let desktop_plugins: Vec<Value> = sessions::packaged()
         .iter()
@@ -370,9 +386,6 @@ pub fn run(
             Err(_) => break,
         }
         if Instant::now() >= tick {
-            if knowledge.tick(&c.paths.home, &c.projects) {
-                c.notify();
-            }
             team::tick(&mut c);
             sessions::tick(&mut c);
             tick = Instant::now() + Duration::from_millis(250);

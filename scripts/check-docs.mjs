@@ -181,7 +181,7 @@ assert.match(
 const stable = 'v' + manifest.version
 const preview = 'preview-' + stable
 const previewLinks = siteLinks({ repo, release: preview })
-const assets = ['download', 'lite', 'relay', 'source', 'checksums'].map((key) => {
+const assets = ['download', 'relay', 'source', 'checksums'].map((key) => {
   const url = new URL(previewLinks[key])
   assert.equal(url.origin, 'https://github.com')
   assert.ok(url.pathname.startsWith('/' + repo + '/releases/download/' + preview + '/Kude-' + manifest.version + '-'))

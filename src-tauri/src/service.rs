@@ -237,8 +237,14 @@ mod tests {
     use std::path::PathBuf;
     use std::{
         io::{BufRead, BufReader},
+        os::windows::process::CommandExt,
         process::{Child, Command, Stdio},
     };
+    fn background_node() -> Command {
+        let mut node = Command::new("node");
+        node.creation_flags(0x08000000); // CREATE_NO_WINDOW, including the relay and renderer tests.
+        node
+    }
     async fn post(url: &str, token: &str, body: Value) -> (u16, Value) {
         let response = reqwest::Client::builder()
             .no_proxy()
@@ -263,6 +269,78 @@ mod tests {
         assert_eq!(s, 200, "{v}");
         v
     }
+    // Exercise the production Rust HTTP/WS implementation through the same
+    // renderer journey as the web gateway. No user profile or listening LAN port.
+    #[test]
+    #[ignore = "requires Edge and the repository's frontend dependencies"]
+    fn identity_renderer() {
+        renderer(5, "test/workspace-ui.mjs", "项目身份 · 同名")
+    }
+
+    #[test]
+    #[ignore = "requires Edge and the repository's frontend dependencies"]
+    fn workbench_renderer() {
+        renderer(1, "test/workbench-entry-ui.mjs", "工作区入口")
+    }
+
+    fn renderer(count: usize, file: &str, name: &str) {
+        use std::io::Write;
+        let app = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .to_owned();
+        let dir = std::env::temp_dir().join(format!("kude-id-ui-{}", uuid::Uuid::new_v4()));
+        struct Profiles(PathBuf, Vec<Arc<Service>>);
+        impl Drop for Profiles {
+            fn drop(&mut self) {
+                for service in &self.1 {
+                    let _ = service.stop(false);
+                }
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let mut profiles = Profiles(dir.clone(), vec![]);
+        let mut urls = vec![];
+        for i in 0..count {
+            let home = dir.join(i.to_string());
+            std::fs::create_dir_all(&home).unwrap();
+            let (svc, ready) = Service::launch(
+                Paths {
+                    app: app.clone(),
+                    root: app.clone(),
+                    home: home.clone(),
+                    legacy: home,
+                },
+                None,
+            )
+            .unwrap();
+            urls.push(ready["url"].clone());
+            profiles.1.push(svc);
+        }
+        let mut child = background_node()
+            .current_dir(app)
+            .args([
+                "--test",
+                "--test-isolation=none",
+                &format!("--test-name-pattern={name}"),
+                file,
+            ])
+            .env("KUDE_IDENTITY_FIXTURE", "stdin")
+            .env(
+                "KUDE_TEST_REQUEST_DIR",
+                dir.join("0").join(".kude").join("sessions"),
+            )
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(&serde_json::to_vec(&urls).unwrap())
+            .unwrap();
+        assert!(child.wait().unwrap().success());
+    }
     #[test]
     fn team_invitation_roundtrip() {
         struct Fixture {
@@ -286,7 +364,7 @@ mod tests {
             .to_owned();
         let dir = std::env::temp_dir().join(format!("kude-invite-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
-        let relay=Command::new("node").current_dir(&app)
+        let relay=background_node().current_dir(&app).env("KUDE_TEST_LIBRARY",dir.join("shared-library"))
             .args(["--input-type=module","-e",r#"
                 import {createRelay} from './relay/server.mjs'
                 import {ServerResponse} from 'node:http'
@@ -300,7 +378,7 @@ mod tests {
                     }
                     return end.apply(this,args)
                 }
-                const relay=await createRelay({host:'127.0.0.1',port:0,dbPath:':memory:',adminKey:'fixture'})
+                const relay=await createRelay({host:'127.0.0.1',port:0,dbPath:':memory:',libraryDir:process.env.KUDE_TEST_LIBRARY,adminKey:'fixture'})
                 console.log(JSON.stringify([relay.url,process.execPath]))
                 process.stdin.resume().on('end',()=>process.exit())
             "#]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
@@ -337,6 +415,10 @@ mod tests {
             )
         };
         let (a, ta) = launch("admin");
+        let (c, tc) = launch("observer");
+        let (laptop, tl) = launch("laptop");
+        let (fresh, tf) = launch("replacement");
+        // Keep member last: the offline test stops and restarts this profile.
         let (b, tb) = launch("member");
         tauri::async_runtime::block_on(async {
             let p = api(
@@ -349,6 +431,33 @@ mod tests {
             let id = &p["id"];
             let local = api(&a, &ta, "state", json!({"projectId":id})).await;
             let original = &local["spaces"][0]["id"];
+            let offer = json!({"title":"设计审阅","content":"本机未发布","folder":"产品"});
+            for _ in 0..2 {
+                crate::offers::offer(&f.dir.join("admin"), "codex", &offer).unwrap();
+            }
+            let candidates = api(&a, &ta, "localOffers", json!({"op":"list","projectId":id})).await;
+            assert_eq!(candidates["items"].as_array().unwrap().len(), 1);
+            let draft = &candidates["items"][0];
+            assert!(draft.get("content").is_none());
+            let detail = api(
+                &a,
+                &ta,
+                "localOffers",
+                json!({"op":"read","id":draft["id"],"projectId":id}),
+            )
+            .await;
+            assert_eq!(detail["content"], offer["content"]);
+            api(
+                &a,
+                &ta,
+                "localOffers",
+                json!({"op":"dismiss","id":draft["id"],"projectId":id}),
+            )
+            .await;
+            assert_eq!(
+                api(&a, &ta, "localOffers", json!({"op":"list","projectId":id})).await["items"],
+                json!([])
+            );
             api(
                 &a,
                 &ta,
@@ -370,6 +479,26 @@ mod tests {
                 json!({"projectId":id,"url":addr,"adminKey":"fixture"}),
             )
             .await;
+            let history = api(&a, &ta, "listInvites", json!({"projectId":id})).await;
+            assert_eq!(history["invites"][0]["status"], "pending");
+            let replaced = api(
+                &a,
+                &ta,
+                "replaceInvite",
+                json!({"projectId":id,"id":history["invites"][0]["id"]}),
+            )
+            .await;
+            assert_ne!(replaced["invite"], first["invite"]);
+            let history = api(&a, &ta, "listInvites", json!({"projectId":id})).await;
+            assert_eq!(history["invites"][1]["status"], "revoked");
+            api(
+                &a,
+                &ta,
+                "cancelInvite",
+                json!({"projectId":id,"id":history["invites"][0]["id"]}),
+            )
+            .await;
+            let first = api(&a, &ta, "invite", json!({"projectId":id})).await;
             let next = api(&a, &ta, "invite", json!({"projectId":id})).await;
             assert!(first["invite"].is_string() && next["invite"].is_string());
             assert_ne!(first["invite"], next["invite"]);
@@ -410,12 +539,61 @@ mod tests {
                 panic!("relay state did not converge");
             }
             let bs = until(&b, &tb, id, |s| s["relay"]["status"] == "online").await;
+            api(
+                &b,
+                &tb,
+                "labelDevice",
+                json!({"projectId":id,"memberId":bs["relay"]["memberId"],"label":"Laptop"}),
+            )
+            .await;
+            until(&a, &ta, id, |s| {
+                s["relay"]["members"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["deviceLabel"] == "Laptop" && m["id"] == bs["relay"]["memberId"])
+            })
+            .await;
             let space = &bs["spaces"][0]["id"];
             assert_eq!(bs["spaces"][0]["refs"], json!([]));
             let admin = until(&a, &ta, id, |s| {
                 s["relay"]["members"]
                     .as_array()
                     .is_some_and(|r| r.len() == 2)
+            })
+            .await;
+            let issuer = &admin["relay"]["memberId"];
+            let target = &bs["relay"]["memberId"];
+            let issued = api(
+                &a,
+                &ta,
+                "linkDevice",
+                json!({"projectId":id,"memberId":issuer,"mode":"create","targetId":target}),
+            )
+            .await;
+            assert_eq!(issued["code"].as_str().unwrap().len(), 16);
+            api(&b,&tb,"linkDevice",json!({"projectId":id,"memberId":target,"mode":"accept","targetId":issuer,"code":issued["code"]})).await;
+            until(&a, &ta, id, |s| {
+                let rows = &s["relay"]["members"];
+                rows[0]["personId"].is_string()
+                    && rows[0]["personId"] == rows[1]["personId"]
+                    && rows[0]["id"] != rows[1]["id"]
+                    && rows[0]["isAdmin"] != rows[1]["isAdmin"]
+            })
+            .await;
+            api(
+                &b,
+                &tb,
+                "linkDevice",
+                json!({"projectId":id,"memberId":target,"mode":"unlink"}),
+            )
+            .await;
+            until(&a, &ta, id, |s| {
+                s["relay"]["members"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|m| m["personId"].is_null())
             })
             .await;
             assert_eq!(admin["spaces"][0]["refs"], json!(["private.md"]));
@@ -438,6 +616,132 @@ mod tests {
                     .any(|row| row["id"] == shared["id"] && row["refs"] == json!(["shared.md"]))
             })
             .await;
+            // Two native gateways use the same server copy. A stale save cannot replace a peer's revision.
+            let first_doc=api(&a,&ta,"library",json!({"projectId":id,"op":"save","expectedTeam":true,"base":0,"path":"shared.md","content":"范围已确认"})).await;
+            assert_eq!(first_doc["version"], 1);
+            // No session pairing, workspace mapping or project switching.
+            let profile = f.dir.join("admin");
+            let grant = json!({"projectId":id,"projectName":"Shared","expectedTeam":true,"host":"codex","op":"setReader","allow":true});
+            api(&a, &ta, "localOffers", grant.clone()).await;
+            async fn collect(profile: &std::path::Path, ticket: &Value) -> Value {
+                for _ in 0..90 {
+                    let r = crate::offers::access(
+                        profile,
+                        "codex",
+                        "fresh",
+                        &json!({"requestId":ticket["requestId"]}),
+                    )
+                    .unwrap();
+                    if r["status"] != "pending" {
+                        return r;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+                panic!("unpaired response missing")
+            }
+            let lookup =
+                crate::offers::access(&profile, "codex", "fresh", &json!({"query":"shared"}))
+                    .unwrap();
+            let answer = collect(&profile, &lookup).await;
+            assert_eq!(answer["document"]["content"], "范围已确认", "{answer}");
+            let mut revoke = grant.clone();
+            revoke["allow"] = json!(false);
+            api(&a, &ta, "localOffers", revoke).await;
+            let manual =
+                crate::offers::access(&profile, "codex", "fresh", &json!({"query":"shared"}))
+                    .unwrap();
+            let waiting = api(
+                &a,
+                &ta,
+                "localOffers",
+                json!({"projectId":id,"op":"lookups"}),
+            )
+            .await;
+            assert_eq!(waiting["items"][0]["id"], manual["requestId"]);
+            api(
+                &a,
+                &ta,
+                "localOffers",
+                json!({"projectId":id,"op":"dismiss","id":manual["requestId"]}),
+            )
+            .await;
+            let data = api(&a, &ta, "state", json!({"projectId":id})).await;
+            let recipient = data["agents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|v| v["id"] == bs["project"]["humanId"])
+                .unwrap();
+            let q = crate::offers::access(
+                &profile,
+                "codex",
+                "fresh",
+                &json!({"query":"B","question":"确认预览范围？"}),
+            )
+            .unwrap();
+            let send = json!({"op":"askOnce","projectId":id,"projectName":"Shared","owner":"A","spaceName":"Review","spaceId":shared["id"],"id":q["requestId"],"target":recipient,"body":"确认预览范围？","expectedAudience":recipient["id"]});
+            let once = api(&a, &ta, "localOffers", send.clone()).await;
+            assert_ne!(
+                post(&a, &ta, json!({"action":"localOffers","data":send}))
+                    .await
+                    .0,
+                200
+            );
+            until(&b, &tb, id, |s| {
+                s["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["id"] == once["id"])
+            })
+            .await;
+            let participants = api(&b, &tb, "state", json!({"projectId":id})).await;
+            let author = participants["agents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|v| v["id"] == data["project"]["humanId"])
+                .unwrap();
+            let response=api(&b,&tb,"send",json!({"projectId":id,"kind":"reply","spaceId":shared["id"],
+                "parentId":once["id"],"replyTo":once["id"],"to":"*","mentions":[author["id"]],
+                "expectedAudience":author["id"],"expectedMentions":[author],"body":"只预览，不写入"})).await;
+            assert_eq!(collect(&profile, &q).await["reply"], "只预览，不写入");
+            until(&a, &ta, id, |s| {
+                s["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["id"] == response["id"] && m["replyTo"] == once["id"])
+            })
+            .await;
+            let remote = api(
+                &b,
+                &tb,
+                "library",
+                json!({"projectId":id,"op":"read","path":"shared.md"}),
+            )
+            .await;
+            assert_eq!(remote["content"], "范围已确认");
+            api(&b,&tb,"library",json!({"projectId":id,"op":"save","expectedTeam":true,"base":1,"path":"shared.md","content":"新增验收说明"})).await;
+            let stale=post(&a,&ta,json!({"action":"library","data":{"projectId":id,"op":"save","expectedTeam":true,"base":1,"path":"shared.md","content":"旧版改动"}})).await;
+            assert_eq!(stale.0, 400);
+            let latest = api(
+                &a,
+                &ta,
+                "library",
+                json!({"projectId":id,"op":"list","query":"验收"}),
+            )
+            .await;
+            assert_eq!(latest["items"][0]["version"], 2);
+            assert!(latest["items"][0].get("content").is_none());
+            let history = api(
+                &a,
+                &ta,
+                "library",
+                json!({"projectId":id,"op":"read","path":"shared.md","version":1}),
+            )
+            .await;
+            assert_eq!(history["content"], "范围已确认");
             let unread = |s: &Value| {
                 s["spaces"]
                     .as_array()
@@ -448,6 +752,27 @@ mod tests {
                     .as_u64()
                     .unwrap()
             };
+            // The third member joins after the restricted space was created.
+            api(
+                &c,
+                &tc,
+                "joinProject",
+                json!({"url":addr,"owner":"C","invite":next["invite"]}),
+            )
+            .await;
+            let observer = until(&c, &tc, id, |s| s["relay"]["status"] == "online").await;
+            assert!(!observer["spaces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["id"] == shared["id"]));
+            let alias = api(
+                &c,
+                &tc,
+                "addAgent",
+                json!({"projectId":id,"name":"Review","host":"Codex","spaceIds":[space]}),
+            )
+            .await;
             let agent = api(
                 &b,
                 &tb,
@@ -456,12 +781,14 @@ mod tests {
             )
             .await;
             let target = &agent["id"];
+            assert_ne!(alias["id"], *target);
             until(&a, &ta, id, |s| {
-                s["agents"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|row| row["id"] == *target)
+                let peers = s["agents"].as_array().unwrap();
+                [target, &alias["id"]].iter().all(|agent_id| {
+                    peers
+                        .iter()
+                        .any(|row| row["id"] == **agent_id && row["name"] == "Review")
+                })
             })
             .await;
             let before = api(&b, &tb, "state", json!({"projectId":id})).await;
@@ -490,6 +817,53 @@ mod tests {
                     .any(|m| m["id"] == sent["id"] && m["status"] == "delivered")
             })
             .await;
+            // Exercise the actual Rust tool endpoint and receipt path. No
+            // model or user session is needed to check routing and privacy.
+            let binding = api(&b, &tb, "binding", json!({"projectId":id,"id":target})).await;
+            let config: Value = serde_json::from_str(binding["config"].as_str().unwrap()).unwrap();
+            let path = config["mcpServers"]["kude"]["args"][1].as_str().unwrap();
+            let grant: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            let key = grant["key"].as_str().unwrap();
+            let mcp = b.strip_suffix("/api").unwrap().to_owned() + "/mcp";
+            let lease = uuid::Uuid::new_v4().to_string();
+            let frame = |action: &str, params: Value| json!({"action":action,"projectId":id,"agentId":target,"params":params,"lease":lease});
+            assert_eq!(post(&mcp, key, frame("attach", json!({}))).await.0, 200);
+            let (_, inbox) = post(
+                &mcp,
+                key,
+                frame("call", json!({"name":"check_inbox","args":{}})),
+            )
+            .await;
+            assert_eq!(inbox[0]["id"], sent["id"]);
+            let (_, attachment) = post(
+                &mcp,
+                key,
+                frame(
+                    "call",
+                    json!({"name":"read_attachment","args":{"spaceId":space,"id":sent["id"]}}),
+                ),
+            )
+            .await;
+            assert_eq!(attachment["content"], "文档 📝");
+            let reply = frame(
+                "call",
+                json!({"name":"reply_if_open","args":{"id":sent["id"],"body":"Received by B"}}),
+            );
+            assert_eq!(post(&mcp, key, reply).await.0, 200);
+            until(&a, &ta, id, |s| {
+                s["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["from"] == *target && m["body"] == "Received by B")
+            })
+            .await;
+            assert_eq!(post(&mcp, key, frame("detach", json!({}))).await.0, 200);
+            let observer = api(&c, &tc, "state", json!({"projectId":id})).await;
+            assert_eq!(observer["messages"], json!([]));
+            assert_eq!(unread(&observer), 0);
+            let read = post(&c,&tc,json!({"action":"readAttachment","data":{"projectId":id,"spaceId":space,"id":sent["id"]}})).await;
+            assert_ne!(read.0, 200);
             // A stopped device keeps its address. Reopening the same profile
             // must restore the original credentials and drain the queued ask.
             let prior = f.services.pop().unwrap();
@@ -563,6 +937,40 @@ mod tests {
                     .any(|m| m["id"] == queued["id"] && m["status"] == "delivered")
             })
             .await;
+            // Both roles must refresh without restarting either client.
+            let target = &bs["relay"]["memberId"];
+            api(
+                &a,
+                &ta,
+                "transferAdmin",
+                json!({"projectId":id,"memberId":issuer,"mode":"offer","targetId":target}),
+            )
+            .await;
+            let incoming = until(&b, &tb, id, |s| {
+                s["relay"]["adminTransfer"]["from"] == *issuer
+            })
+            .await;
+            api(&b,&tb,"transferAdmin",json!({"projectId":id,"memberId":target,"mode":"accept","id":incoming["relay"]["adminTransfer"]["id"]})).await;
+            until(&a, &ta, id, |s| {
+                s["relay"]["admin"] == false && s["relay"]["invite"].is_null()
+            })
+            .await;
+            until(&b, &tb, id, |s| s["relay"]["admin"] == true).await;
+            let code = api(&b, &tb, "invite", json!({"projectId":id})).await;
+            assert!(code["invite"].is_string());
+            api(
+                &b,
+                &tb,
+                "transferAdmin",
+                json!({"projectId":id,"memberId":target,"mode":"offer","targetId":issuer}),
+            )
+            .await;
+            let incoming = until(&a, &ta, id, |s| {
+                s["relay"]["adminTransfer"]["from"] == *target
+            })
+            .await;
+            api(&a,&ta,"transferAdmin",json!({"projectId":id,"memberId":issuer,"mode":"accept","id":incoming["relay"]["adminTransfer"]["id"]})).await;
+            until(&a, &ta, id, |s| s["relay"]["admin"] == true).await;
             api(
                 &a,
                 &ta,
@@ -571,6 +979,39 @@ mod tests {
             )
             .await;
             until(&b, &tb, id, |s| s["relay"]["status"] == "unauthorized").await;
+            // Start clean gateway profiles. Neither receives an administrator's
+            // bearer token, local history or an automatically enrolled agent.
+            let pair = api(
+                &a,
+                &ta,
+                "identity",
+                json!({"projectId":id,"memberId":issuer,"mode":"pair","confirmAdmin":true}),
+            )
+            .await;
+            let data = json!({"url":addr,"owner":"本机","deviceLabel":"Notebook","invite":pair["code"],"intent":"pair"});
+            assert_eq!(api(&laptop, &tl, "joinProject", data).await["id"], *id);
+            let linked = until(&laptop, &tl, id, |s| s["relay"]["status"] == "online").await;
+            assert_eq!(linked["relay"]["admin"], true);
+            assert_eq!(linked["project"]["owner"], "A");
+            assert_ne!(linked["relay"]["memberId"], *issuer);
+            assert!(linked["relay"]["members"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["identityId"] == *issuer && m["deviceLabel"] == "Notebook"));
+            assert!(linked["messages"].as_array().unwrap().is_empty());
+            let key=api(&laptop,&tl,"identity",json!({"projectId":id,"memberId":linked["relay"]["memberId"],"mode":"recover","confirmAdmin":true})).await;
+            let input = json!({"url":addr,"owner":"本机","invite":key["code"],"intent":"recover"});
+            assert_eq!(api(&fresh, &tf, "joinProject", input).await["id"], *id);
+            until(&a, &ta, id, |s| s["relay"]["status"] == "unauthorized").await;
+            until(&laptop, &tl, id, |s| s["relay"]["status"] == "unauthorized").await;
+            until(&fresh, &tf, id, |s| {
+                s["relay"]["status"] == "online" && s["relay"]["admin"] == true
+            })
+            .await;
+            assert!(
+                api(&fresh, &tf, "invite", json!({"projectId":id})).await["invite"].is_string()
+            );
         });
     }
     #[test]
@@ -710,6 +1151,34 @@ mod tests {
             let frame = |action: &str, params: Value| json!({"action":action,"projectId":id,"agentId":agent,"params":params,"lease":lease});
             assert_eq!(post(&url, key, json!({"action":"state"})).await.0, 403);
             assert_eq!(post(&mcp, key, frame("attach", json!({}))).await.0, 200);
+            let prepare = |text: &str| {
+                frame(
+                    "call",
+                    json!({"name":"prepare_handoff","args":{"text":text}}),
+                )
+            };
+            assert_eq!(
+                post(&mcp, key, prepare("private notes")).await.1["status"],
+                "pending_review"
+            );
+            assert_eq!(post(&mcp, key, prepare("private notes")).await.0, 200);
+            assert_ne!(post(&mcp, key, prepare("replace draft")).await.0, 200);
+            let private = api(&url, token, "state", json!({"projectId":id})).await;
+            let draft = &private["handoffDrafts"][0];
+            assert_eq!(draft["text"], "private notes");
+            assert_eq!(draft["source"], *agent);
+            assert!(!private["messages"].to_string().contains("private notes"));
+            api(
+                &url,
+                token,
+                "dismissHandoff",
+                json!({"projectId":id,"source":agent,"handoffId":draft["id"]}),
+            )
+            .await;
+            assert_eq!(
+                api(&url, token, "state", json!({"projectId":id})).await["handoffDrafts"],
+                json!([])
+            );
             let q = api(
                 &url,
                 token,
@@ -950,13 +1419,45 @@ mod tests {
             assert!(row.get("key").is_none() && current["project"].get("credentials").is_none());
             let version = &row["participationVersion"];
             let link = json!({"projectId":pid,"spaceId":room,"spaceName":"Review","items":[{"id":agent,"version":version}]});
-            api(&url, token, "linkAgents", link.clone()).await;
             assert_eq!(post(&url, token, deny("linkAgents", link)).await.0, 400);
+            for ids in [json!([sid, room]), json!([room])] {
+                assert_eq!(
+                    post(
+                        &url,
+                        token,
+                        deny(
+                            "setAgent",
+                            json!({"projectId":pid,"id":agent,"spaceIds":ids})
+                        )
+                    )
+                    .await
+                    .0,
+                    400
+                );
+            }
+            api(
+                &url,
+                token,
+                "starDocument",
+                json!({"projectId":pid,"team":false,"path":"design/notes","starred":true}),
+            )
+            .await;
+            let saved = api(&url, token, "state", json!({"projectId":pid})).await;
+            assert_eq!(saved["stars"]["local"], json!(["design/notes"]));
+            assert_eq!(
+                saved["agents"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|a| a["id"] == *agent)
+                    .unwrap()["spaceIds"],
+                json!([sid])
+            );
             api(
                 &url,
                 token,
                 "setFocusSpace",
-                json!({"projectId":pid,"id":agent,"spaceId":room,"previous":null}),
+                json!({"projectId":pid,"id":agent,"spaceId":sid,"previous":null}),
             )
             .await;
             assert_eq!(post(&url,token,deny("setAgent",json!({"projectId":pid,"id":agent,"participationVersion":version,"rotate":true}))).await.0,400);

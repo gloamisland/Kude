@@ -16,10 +16,15 @@ const listeners = new Set()
 
 export function checkUpdateWork() {
   let count = 0,
-    first
+    first,
+    handoff
   for (const [id, s] of sessions || []) {
-    if (!s.drafts.size && !s.files.size && !s.mentions.size && !s.sendAttempts.size) continue
-    first ??= id
+    const transfer = s.transfers && Array.from(s.transfers).find(([, d]) => d.edited && !d.sent)
+    if (!transfer && !s.drafts.size && !s.files.size && !s.mentions.size && !s.sendAttempts.size) continue
+    if (!first) {
+      first = id
+      handoff = transfer?.[0]
+    }
     count++
   }
   const state = !sessions || tasks ? 'busy' : count || dialogs ? 'draft' : 'ready'
@@ -37,6 +42,7 @@ export function checkUpdateWork() {
         count,
         name,
         draftProject: first,
+        handoff,
         hasDraft: !!sessions?.get(first)?.drafts.size,
         dialog: !!dialogs,
       }

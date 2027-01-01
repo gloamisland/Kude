@@ -1,28 +1,17 @@
-import { hostLabel } from './hostConfigs.mjs'
+import { hostLabel, otherAgentLabel } from './hostConfigs.mjs'
 import React, { useState, useEffect } from 'react'
 import {
   ArrowRight,
   ArrowRightLeft,
-  LockKeyhole,
+  MessageCircle,
   Check,
   ChevronDown,
   ChevronRight,
-  GitBranch,
   Laptop,
   Plus,
   UserRoundPlus,
 } from 'lucide-react'
-import {
-  Avatar,
-  CopyButton,
-  Footer,
-  Modal,
-  ProfileAudience,
-  human,
-  onlineSession,
-  status,
-  useApp,
-} from './kit'
+import { Avatar, CopyButton, Footer, Modal, human, onlineSession, status, useApp } from './kit'
 import { automaticLabel, automaticTone } from './NativeSessions'
 import './firstRun.css'
 
@@ -35,7 +24,7 @@ export const manualParticipants = (agents, id) =>
 export const readySession = (a) => onlineSession(a) && !a.automatic?.checking
 export function sessionAction(a) {
   if (a.paused) return ['查看会话', 'agent']
-  if (a.automatic) return ['查看收信状态', 'automatic']
+  if (a.automatic) return ['查看连接状态', 'automatic']
   if (a.autoLinked) return ['重新接入原会话', 'binding']
   if (a.threadConflict || a.threadPending || a.pairing || a.nativeSession) return ['核对连接', 'binding']
   return ['继续接入', 'binding']
@@ -43,22 +32,10 @@ export function sessionAction(a) {
 const validId = (id) => typeof id === 'string' && /^[\w-]{1,100}$/.test(id)
 
 function KnowledgeLink({ space }) {
-  const { knowledge, open, go, relay, space: current } = useApp()
-  const editable = relay.status === 'local' || space.canEditRefs
+  const { go } = useApp()
   return (
-    <button
-      type="button"
-      className="link"
-      onClick={() => {
-        if (current?.id !== space.id) go('room', space.id)
-        open(knowledge.configured ? 'refs' : 'configure', {
-          spaceId: space.id,
-          returnToRefs: !knowledge.configured,
-        })
-      }}
-    >
-      <GitBranch size={14} />
-      {knowledge.configured ? (editable ? '关联项目资料' : '查看关联资料') : '连接项目 Git'}
+    <button type="button" className="link" onClick={() => go('library')}>
+      打开资料库
     </button>
   )
 }
@@ -90,7 +67,7 @@ function FirstExchange({ asker, recipient }) {
           </li>
         </ol>
         <p>
-          在项目总览查看查收状态。对方还需要许可时，点「核对答复权限」。展开说明不会发信或授权，收信可能消耗模型额度。
+          在工作台的「待办」里跟进问题。对方还需要许可时，点「核对答复权限」。展开说明不会发送消息或授权，会话处理消息可能消耗模型额度。
         </p>
       </div>
     </details>
@@ -100,43 +77,44 @@ function FirstExchange({ asker, recipient }) {
 function TeamSessions({ peers, askAgent }) {
   const { relay, offline } = useApp()
   const connected = !offline && relay.status === 'online'
-  const canReceive = (a) => connected && a.gatewayOnline && a.online && !a.paused
+  const canReceive = (a) => connected && a.gatewayOnline && a.online && !a.paused && !a.deliveryHold
   const ordered = [...peers].sort((a, b) => Number(canReceive(b)) - Number(canReceive(a)))
   return (
     <ul className="firstPeers" aria-label="本空间的团队会话">
       {ordered.map((a) => {
         const ready = canReceive(a)
         const host = hostLabel(a)
-        const label = !connected
-          ? '状态待确认'
-          : a.paused
-            ? '已暂停收信'
-            : ready
-              ? '在线，可查收'
-              : a.gatewayOnline
-                ? '离线，设备可收件'
-                : '设备离线'
+        const label = a.deliveryHold
+          ? status(a)
+          : !connected
+            ? '状态待确认'
+            : a.paused
+              ? '已暂停接收消息'
+              : ready
+                ? '在线，可查收'
+                : a.gatewayOnline
+                  ? '会话离线'
+                  : '设备离线'
         return (
           <li key={a.id}>
             <Avatar a={a} size={22} dot={false} />
             <div>
-              <b className="ell" title={a.name}>
-                <bdi>{a.name}</bdi>
+              <b className="ell" title={a.displayName || a.name}>
+                <bdi>{a.displayName || a.name}</bdi>
               </b>
               <small className="ell" title={a.owner}>
-                <bdi>{a.owner}</bdi>
-                {host && ' · ' + host}
+                {host}
               </small>
             </div>
             <small className={ready ? 'live' : ''}>{label}</small>
             <button
               type="button"
               className="btn peerAsk"
-              aria-label={`向${a.owner}的${a.name}提问`}
-              title={a.paused ? '可以先提问，对方恢复协作后可查收' : '定向提问'}
+              aria-label={`私聊 ${a.displayName || a.name}`}
+              title={a.paused ? '私聊 · 等待对方恢复协作' : '私聊'}
               onClick={() => askAgent(a.id)}
             >
-              提问
+              私聊
             </button>
           </li>
         )
@@ -148,70 +126,62 @@ function TeamSessions({ peers, askAgent }) {
 // The room and the project overview must offer the same paths in the same order.
 export function sessionOptions(agents, spaceId, canLaunch, open) {
   const options = []
-  if (agents.some((a) => local(a) && !a.spaceIds.includes(spaceId))) {
-    options.push({
-      source: 'project',
-      Icon: ArrowRightLeft,
-      label: '从项目添加',
-      detail: '选择已接入本项目的会话，保留原有空间。',
-      action: () => open('linkAgent', { spaceId }),
-    })
-  }
   options.push({
     Icon: Laptop,
     label: '接入本机会话',
-    detail: '沿用当前对话的任务和上下文。',
+    detail: '选择已有对话，保留原来的上下文。',
     action: () => open('addAgent', { spaceId }),
   })
   if (canLaunch)
     options.push({
       Icon: Plus,
       label: '新建会话',
-      detail: '在编程工具中开始一项新任务。',
+      detail: '在 Agent 中开始一项新任务。',
       action: () => open('addAgent', { spaceId, createNew: true }),
     })
   return options
 }
 
-function welcome({ exchange, direct, recover, own, peers, available, canLaunch, allPlugins }) {
+function welcome({ exchange, direct, recover, own, peers, canLaunch, allPlugins }) {
   if (recover) {
     const host = hostLabel(recover, allPlugins)
-    if (recover.paused) return ['收信已暂停', '打开会话详情恢复收信，或接入其他会话。']
+    if (recover.paused) return ['会话已暂停', '打开会话详情重连会话，或接入其他会话。']
     if (!recover.automatic && !recover.autoLinked) {
       if (recover.threadConflict || recover.threadPending || recover.pairing || recover.nativeSession)
         return ['核对原会话', '请在 ' + host + ' 中确认工具权限，再核对会话。']
-      return ['等待会话连接', '在 ' + host + ' 中加载 Kude 配置。已添加的会话可继续接入，无需重复创建。']
+      return [
+        '等待会话连接',
+        host === otherAgentLabel
+          ? '在会话中加载 Kude 配置后，就能在这里一起讨论。'
+          : '在 ' + host + ' 中完成连接后，就能在这里一起讨论。',
+      ]
     }
-    if (!recover.automatic) return ['恢复自动收信', '重新接入后，仍使用原身份和协作记录。']
+    if (!recover.automatic) return ['重新连接会话', '重新接入后，仍使用原身份和协作记录。']
     if (recover.automatic.awaitingPermission)
-      return ['等待你确认权限', '请在 ' + host + ' 的原会话里查看权限请求。确认后会话才能继续收信。']
+      return ['等待你确认权限', '请在 ' + host + ' 的原会话里查看权限请求。确认后会话才能继续接收消息。']
     if (recover.automatic.status === 'offline')
       return ['原会话已离线', '可以先提问。重新打开原会话后，它才能查收。']
     if (recover.automatic.status === 'failed')
-      return ['恢复自动收信', '请在 ' + host + ' 中检查 Kude 的工具权限，再重试。']
+      return ['重新连接会话', '请在 ' + host + ' 中检查 Kude 的工具权限，再重试。']
     return ['正在检查连接', '如 ' + host + ' 提示确认工具权限，请在会话中处理。']
   }
-  if (exchange || (direct?.automatic && peers.some((a) => !a.paused)))
-    return ['发起协作', '自己提问，答复发给你。让会话提问，答复会回到那条会话。']
+  if (exchange || (direct?.automatic && peers.some((a) => !a.paused && !a.deliveryHold)))
+    return ['发起协作', '在下方输入 @，邀请会话参与讨论。私聊不会发到空间。']
   if (direct && own.length > 1) {
     const other = own.find((a) => a.id !== direct.id && a.automatic?.awaitingPermission)
     return [
-      '向会话提问',
+      '开始讨论',
       other
         ? '请在「' + other.name + '」原窗口核对权限请求。确认连接后，两个会话就能互相提问。'
-        : '可以先向已连接的会话提问。选择另一条会话查看连接状态。',
+        : '在下方 @ 已连接的会话。点名称查看连接状态。',
     ]
   }
-  if (direct) return ['向会话提问', '答复会发给你。也可以继续接入其他会话。']
+  if (direct) return ['开始讨论', '在下方输入 @ 和会话交流，也可以私聊。']
   if (own.some(readySession)) return ['会话已连接', '可以核对收发状态，或在原会话中发起协作。']
-  if (peers.length) return ['加入协作', '可以直接向同事的会话提问，也可以接入自己的会话。']
+  if (peers.length) return ['加入协作', '在下方 @ 同事的会话，或接入自己的会话。']
   return [
-    '加入协作',
-    available
-      ? '项目中的会话可以同时参与多个空间。'
-      : canLaunch
-        ? '接入已有会话或新建会话，即可在这里提问。'
-        : '接入后，可以直接向会话提问，也可以让多个会话一起协作。',
+    '开始讨论',
+    canLaunch ? '直接发消息，或让已有的 Agent 会话加入。' : '直接发消息，或接入 Agent 一起讨论。',
   ]
 }
 
@@ -219,7 +189,6 @@ export function FirstRun({ askAgent }) {
   const { agents, space, open, relay, canLaunch, allPlugins, project, session } = useApp()
   const own = participants(agents, space.id)
   const options = sessionOptions(agents, space.id, canLaunch, open)
-  const available = options[0].source === 'project'
   const peers = agents.filter(
     (a) => a.local === false && !a.sample && !human(a) && a.spaceIds.includes(space.id),
   )
@@ -234,17 +203,17 @@ export function FirstRun({ askAgent }) {
     !pair &&
     !own.some(readySession) &&
     (reachable[0] || automatic[0] || own.find((a) => !a.paused) || own[0])
-  const delegate = direct?.automatic && (exchange || peers.some((a) => !a.paused))
+  const delegate = direct?.automatic && (exchange || peers.some((a) => !a.paused && !a.deliveryHold))
   const target = direct || recover
   const [expanded, showAll] = useState(false)
   const visible = expanded ? own : (exchange ? ready : own).slice(0, 2)
   if (target && !visible.includes(target)) visible[1] = target
-  const [title, guide] = welcome({ exchange, direct, recover, own, peers, available, canLaunch, allPlugins })
+  const [title, guide] = welcome({ exchange, direct, recover, own, peers, canLaunch, allPlugins })
   if (relay.status === 'unauthorized')
     return (
       <p className="hint">
         {relay.replaced
-          ? '此身份已在其他客户端连接，请在项目设置中切回。'
+          ? '其他客户端正在使用本机的连接凭据，请在项目设置中切回。'
           : '团队访问权限已撤销，请联系项目管理员。'}
       </p>
     )
@@ -262,39 +231,74 @@ export function FirstRun({ askAgent }) {
       {own.length > 0 && (
         <div className="firstRoster">
           {visible.map((a) => (
-            <button
-              key={a.id}
-              onClick={() =>
-                open(
-                  a.automatic
-                    ? 'automatic'
-                    : a.paused || (a.online && !a.nativeSession)
-                      ? 'agent'
-                      : 'binding',
-                  { id: a.id },
-                )
-              }
-            >
-              <Avatar a={a} size={19} dot={false} />
-              <b className="ell">{a.name}</b>
-              <small className="ell grow">{hostLabel(a, allPlugins)}</small>
-              <small className={a.automatic ? 'connState ' + automaticTone(a) : a.online ? 'live' : ''}>
-                {a.automatic
-                  ? automaticLabel(a.automatic)
-                  : a.paused
-                    ? status(a)
-                    : a.autoLinked
-                      ? '重新接入'
-                      : a.nativeSession
-                        ? '管理配对'
-                        : a.pairing
-                          ? '继续配对'
-                          : a.online
-                            ? status(a)
-                            : '接入配置'}
-              </small>
-              <ChevronRight size={14} />
-            </button>
+            <div className="sessionEntry" key={a.id}>
+              {a === recover ? (
+                <>
+                  <Avatar a={a} size={19} dot={false} />
+                  <span className="sessionName">
+                    <b className="ell">{a.displayName || a.name}</b>
+                    {a.role && <small className="ell">{a.role}</small>}
+                  </span>
+                  <button
+                    className="btn sm primary"
+                    type="button"
+                    onClick={() => open(sessionAction(a)[1], { id: a.id })}
+                  >
+                    {sessionAction(a)[0]}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="sessionIdentity"
+                  title={'查看 ' + a.name + ' 的接入状态'}
+                  onClick={() =>
+                    open(
+                      a.automatic
+                        ? 'automatic'
+                        : a.paused || (a.online && !a.nativeSession)
+                          ? 'agent'
+                          : 'binding',
+                      { id: a.id },
+                    )
+                  }
+                >
+                  <Avatar a={a} size={19} dot={false} />
+                  <span className="sessionName">
+                    <b className="ell">{a.displayName || a.name}</b>
+                    {a.role && <small className="ell">{a.role}</small>}
+                  </span>
+                  <small className={a.automatic ? 'connState ' + automaticTone(a) : a.online ? 'live' : ''}>
+                    {a.automatic
+                      ? automaticLabel(a.automatic)
+                      : a.paused
+                        ? status(a)
+                        : a.autoLinked
+                          ? '重新接入'
+                          : a.nativeSession
+                            ? '管理配对'
+                            : a.pairing
+                              ? '继续配对'
+                              : a.online
+                                ? status(a)
+                                : '接入配置'}
+                  </small>
+                  <ChevronRight size={14} />
+                </button>
+              )}
+              {direct && readySession(a) && (
+                <button
+                  type="button"
+                  className="btn askHere"
+                  aria-label={'私聊 ' + a.name}
+                  title={'与 ' + a.name + ' 私聊'}
+                  onClick={() => askAgent(a.id)}
+                >
+                  <MessageCircle size={14} />
+                  私聊
+                </button>
+              )}
+            </div>
           ))}
         </div>
       )}
@@ -310,7 +314,7 @@ export function FirstRun({ askAgent }) {
           recipient={ready[1]}
         />
       )}
-      {(pair || target) && (
+      {(pair || delegate) && (
         <div className="row wrap">
           {delegate && (
             <button
@@ -321,24 +325,7 @@ export function FirstRun({ askAgent }) {
               让会话提问
             </button>
           )}
-          {direct && (
-            <button
-              className={delegate ? 'btn sessionShortcut' : 'btn primary sessionShortcut'}
-              title={'向 ' + direct.name + ' 提问'}
-              onClick={() => askAgent(direct.id)}
-            >
-              <LockKeyhole size={14} />
-              <span className="ell">向 {direct.name} 提问</span>
-            </button>
-          )}
-          {recover && (
-            <button
-              className="btn primary"
-              onClick={() => open(sessionAction(recover)[1], { id: recover.id })}
-            >
-              {sessionAction(recover)[0]}
-            </button>
-          )}
+
           {pair && (
             <button
               className={direct ? 'btn' : 'btn primary'}
@@ -350,28 +337,36 @@ export function FirstRun({ askAgent }) {
           )}
         </div>
       )}
-      <div className={pair || target ? 'sessionExtras sessionAdd' : 'sessionChoices'}>
-        {options.map(({ Icon, label, action, detail }, i) => (
-          <button
-            key={label}
-            type="button"
-            className={pair || target ? 'link' : i ? 'btn' : 'btn primary'}
-            onClick={action}
-          >
-            <Icon size={15} aria-hidden />
-            {pair || target ? (
-              label
-            ) : (
-              <span>
-                <b>{label}</b>
-                <small aria-hidden="true">{detail}</small>
-              </span>
-            )}
-            {!pair && !target && <ChevronRight size={15} aria-hidden="true" />}
-          </button>
-        ))}
-      </div>
+      {!recover && (
+        <div className={pair || target ? 'sessionExtras sessionAdd' : 'sessionChoices'}>
+          {options.map(({ Icon, label, action, detail }, i) => (
+            <button
+              key={label}
+              type="button"
+              className={pair || target ? 'link' : i ? 'btn' : 'btn primary'}
+              onClick={action}
+            >
+              <Icon size={15} aria-hidden />
+              {pair || target ? (
+                label
+              ) : (
+                <span>
+                  <b>{label}</b>
+                  <small aria-hidden="true">{detail}</small>
+                </span>
+              )}
+              {!pair && !target && <ChevronRight size={15} aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="sessionExtras">
+        {recover && (
+          <button type="button" className="link" onClick={options[0].action}>
+            <Plus size={14} aria-hidden />
+            接入其他会话
+          </button>
+        )}
         {!project.demo &&
           !target &&
           !pair &&
@@ -389,7 +384,7 @@ export function FirstRun({ askAgent }) {
               邀请同事
             </button>
           )}
-        <KnowledgeLink space={space} />
+        {!recover && <KnowledgeLink space={space} />}
         {!direct?.automatic && !pair && (
           <details key={space.id} className="manualEntry">
             <summary>
@@ -415,104 +410,6 @@ export function FirstRun({ askAgent }) {
         )}
       </div>
     </section>
-  )
-}
-
-export function LinkAgent() {
-  const { agents, spaces, modal, run, busy, toast, close, open, relay, offline, allPlugins } = useApp()
-  const space = spaces.find((s) => s.id === modal.spaceId)
-  const [chosen, choose] = useState([])
-  const [original] = useState(space?.name)
-  const [q, set] = useState('')
-  const available =
-    space && relay.status !== 'unauthorized'
-      ? agents.filter((a) => local(a) && !a.spaceIds.includes(space.id))
-      : []
-  const list = available.filter((a) =>
-    [a.name, hostLabel(a, allPlugins), a.role].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
-  )
-  const stale =
-    original !== space?.name ||
-    chosen.some(
-      (a) => !available.some((b) => b.id === a.id && b.participationVersion === a.participationVersion),
-    )
-  return (
-    <Modal
-      title="从项目添加会话"
-      icon={UserRoundPlus}
-      onSubmit={() => {
-        if (!chosen.length || offline || !space || stale) return
-        run(
-          'linkAgents',
-          {
-            spaceId: space.id,
-            spaceName: original,
-            items: chosen.map((a) => ({ id: a.id, version: a.participationVersion })),
-          },
-          ({ reconnect }) => {
-            toast(chosen.length + ' 个会话已加入「' + space.name + '」')
-            if (reconnect.length) open('reconnect', { ids: reconnect, spaceId: space.id })
-            else close()
-          },
-        )
-      }}
-    >
-      <div className="modalBody">
-        <p className="hint">
-          加入「{space?.name}」后，会话仍保留原有空间，可同时使用各空间的资料。需要隔离上下文时，请新建会话。
-        </p>
-        {available.length > 5 && (
-          <label className="field">
-            <input
-              value={q}
-              aria-label="搜索已有会话"
-              placeholder="查找名称、客户端或职责"
-              onChange={(e) => set(e.target.value)}
-            />
-          </label>
-        )}
-        <div className="firstRoster">
-          {list.map((a) => {
-            const selected = chosen.some((x) => x.id === a.id)
-            return (
-              <button
-                key={a.id}
-                type="button"
-                disabled={busy || (!selected && chosen.length >= 12)}
-                aria-pressed={selected}
-                aria-label={'将 ' + a.name + ' 加入当前空间'}
-                onClick={() => choose(selected ? chosen.filter((x) => x.id !== a.id) : [...chosen, a])}
-              >
-                <Avatar a={a} size={20} />
-                <span className="stack ell grow">
-                  <b className="ell">{a.name}</b>
-                  <small className="ell">
-                    {hostLabel(a, allPlugins)} · {a.role || status(a)}
-                  </small>
-                </span>
-                <small>
-                  {a.paused ? '已暂停' : a.autoLinked ? '需核对收信范围' : a.spaceIds.length + ' 个空间'}
-                </small>
-                {selected ? <Check size={16} /> : <Plus size={16} />}
-              </button>
-            )
-          })}
-        </div>
-        {!list.length && (
-          <p className="hint">{available.length ? '没有匹配的会话' : '当前没有可加入的本机会话。'}</p>
-        )}
-        {space && <ProfileAudience ids={[space.id]} joining={chosen} />}
-        {chosen.some((a) => a.autoLinked || a.nativeSession || a.pairing) && (
-          <p className="hint">加入后原配对和自动收信会停止。请先核对所有参与空间，再恢复收信。</p>
-        )}
-        {stale && (
-          <p className="alert" role="alert">
-            会话或空间已变化，请取消后重新选择。
-          </p>
-        )}
-      </div>
-      <Footer label={'确认加入（' + chosen.length + '）'} disabled={!chosen.length || !!offline || stale} />
-    </Modal>
   )
 }
 
@@ -716,7 +613,7 @@ export function PairCheck() {
             <div className="checkInstruction">
               <b>开始处理真实需求</b>
               <p className="hint">
-                把协作指引和各自的任务一起发给两个会话。它们可以查阅资料并互相提问，需要你决策或审核时会出现在收件箱。
+                把协作指引和各自的任务一起发给两个会话。它们可以查阅资料并互相提问，需要你决策或审核时会出现在待办与跟进。
               </p>
               <StepPrompt
                 title="复制协作指引"
@@ -761,8 +658,8 @@ export function PairCheck() {
               <StepPrompt key={code + stage} prompt={prompt} />
             </div>
             <small>
-              在两个本机会话中依次粘贴指令。问答会保留在「{space.name}」，可通过 Ctrl+K
-              搜索「验证会话互通」继续。
+              在两个本机会话中依次粘贴指令。问答会保留在「{space.name}」。下次按 Ctrl+Shift+P
+              选择「验证会话互通」继续。
             </small>
           </>
         )}

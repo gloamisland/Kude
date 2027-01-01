@@ -65,14 +65,14 @@
         position: absolute;
         top: 0;
         left: 0;
-        width: 354px;
+        width: 400px;
         height: 320px;
         clip-path: inset(0 50% 100% 50%);
         max-width: 100vw;
         max-height: 100vh;
         border-radius: 0;
         overflow: clip;
-        background: linear-gradient(165deg, #141416, #0b0b0d 76%);
+        background: linear-gradient(163deg,#121216,#08080a 64%,#09090c);
         background-clip: padding-box;
         isolation: isolate;
       }
@@ -83,11 +83,10 @@
         pointer-events: none;
         opacity: 0;
         background:
-          radial-gradient(75% 110px at 36% -10%, #ffc37712, transparent),
-          linear-gradient(#ffffff05, transparent 42%);
+          radial-gradient(ellipse 204px 146px at 48px 70px, color-mix(in srgb,var(--halo,#9695bc) 7%,transparent),transparent);
         transition: opacity 150ms var(--ease);
       }
-      main.pending.expanded::before {
+      main.expanded::before {
         opacity: 1;
       }
       svg {
@@ -112,12 +111,12 @@
         inset: 0 auto auto 0;
         height: 30px;
         width: max-content;
-        padding-inline: 16px;
+        padding-inline: 23px;
         gap: 10px;
         transition: background 110ms;
       }
       .compact:hover {
-        background: #ffffff09;
+        background: transparent;
       }
       .compact .brand {
         width: 16px;
@@ -166,32 +165,33 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        height: 18px;
-        min-width: 18px;
-        padding: 0 6px;
-        border-radius: 9px;
-        background: linear-gradient(180deg,#ffda9e,#ffc47a);
-        color:#34210e;
-        font: 600 12px/1 "Segoe UI", sans-serif;
+        height: 15px;
+        min-width: 15px;
+        padding: 0 4px;
+        border-radius: 8px;
+        background: #413224;
+        color: #ffd195;
+        font: 600 10.5px/15px "Segoe UI", sans-serif;
         font-variant-numeric: tabular-nums;
         flex: none;
       }
       .compact b, .compact .brand { flex: none; }
       .panel {
         position: absolute;
-        width: 354px;
+        width: 400px;
         left: 0;
         display: flex;
         flex-direction: column;
         opacity: 0;
         transform: translate(-50%, 0);
+        transform-origin: 0 0;
 
         pointer-events: none;
       }
       .expanded .panel {
         pointer-events: auto;
       }
-      main.moving .panel,
+      main.moving:not(.expanded) .panel,
       main.moving .compact {
         pointer-events: none;
       }
@@ -202,14 +202,15 @@
         flex: none;
       }
       header {
-        height: 48px;
+        height: 44px;
         padding: 0 13px 0 20px;
         gap: 4px;
       }
       h1 {
-        font-size: 13.5px;
-        font-weight: 600;
-        margin: 0 4px 0 6px;
+        font-size: 12.5px;
+        font-weight: 500;
+        color:#c9c9d1;
+        margin: 0 4px 0 5px;
         white-space: nowrap;
       }
       output {
@@ -249,11 +250,14 @@
         cursor: pointer;
       }
       .preview { display: none; margin-left: auto; flex-shrink: 0 }
-      .activity-mode:not(.reviewing) .preview { display: inline-flex }
-      .activity-mode:not(.reviewing) .preview + .pin { margin-left: 0 }
-      .preview:disabled { opacity: .4; cursor: default; }
+      .activity-mode:not(.reviewing) .preview:enabled { display: inline-flex }
+      .activity-mode:not(.reviewing) .preview:enabled + .pin { margin-left: 0 }
+      .panel header .preview {width:auto;border-radius:8px;padding:0 8px;gap:5px;font-size:12px}
+      .preview svg {width:15px;height:15px}
+      @media (max-width:365px) { .preview span {display:none} }
+      .panel:has(section.inline:not(.represented)) .preview span {display:none}
       .preview[aria-pressed="true"] { color: var(--ink, #fff); background: #ffffff14 }
-      .preview[aria-pressed="true"] .slash { display: none }
+
       .pin {
         margin-left: auto;
         overflow: hidden;
@@ -336,6 +340,10 @@
           transform 160ms var(--ease),
           color 150ms;
       }
+      section button .eventGlyph {
+        width:34px;height:34px;border-radius:50%;padding:7px;
+        color:var(--amber);background:#ffcb8519;box-shadow:none;
+      }
       section button:hover svg {
         transform: translateY(-1px);
         color: white;
@@ -343,7 +351,7 @@
       section button:active svg {
         transform: scale(0.94);
       }
-      section button:first-child svg {
+      section button:first-child svg:not(.eventGlyph) {
         color: var(--amber);
         background: linear-gradient(#ffc06a20, #ffcb8510);
         box-shadow: inset 0 0 0 1px #ffcb8519;
@@ -497,6 +505,7 @@
         margin-inline: 8px;
       }
       article {
+        position:relative;
         box-sizing: border-box;
         height: 100%;
         padding: 6px 15px 9px 13px;
@@ -615,6 +624,41 @@
           }
         }
       }
+      .replyBox {
+        position: relative;
+        flex:none;
+        margin:7px 14px 14px;
+        padding:12px 13px 10px;
+        border-radius:16px;
+        background:#1d1e23;
+        box-shadow:inset 0 0 0 1px #ffffff12;
+        transition:background 180ms,box-shadow 180ms;
+      }
+      .replyBox:focus-within {background:#202127;box-shadow:inset 0 0 0 1px #ffffff24}
+      .replyBox textarea {
+        display:block; width:100%; border:0; outline:none; background:transparent; color:#f3f3f6;
+        font:inherit; font-size:13.5px; line-height:20px; padding:0; resize:none;
+        scrollbar-width:thin; scrollbar-color:#ffffff26 transparent;
+        user-select:text;
+      }
+      .replyBox textarea::placeholder {color:#979aa4}
+      .replyBox small {display:flex;align-items:center;min-height:30px;font-size:11.5px;color:#adb0bb;padding-right:40px;margin-top:9px}
+      .panel:has(.replyBox:not([hidden])) .choice {
+        position:absolute;
+        inset:0;
+        border:0;
+        margin:0;
+        padding:0;
+        pointer-events:none;
+      }
+      .panel:has(.replyBox:not([hidden])) .choice button {pointer-events:auto;position:absolute}
+      .panel:has(.replyBox:not([hidden])) .sendReply {right:23px;bottom:23px}
+      .panel .choice .sendReply {
+        width:32px;min-height:32px;padding:0;border-radius:50%;
+        color:#111216;background:#f5f5f7;
+      }
+      .choice .sendReply svg {width:18px;height:18px;stroke-width:2.1}
+      .choice .sendReply:hover:enabled {background:#fff;transform:translateY(-1px)}
       .choice {
         margin: 4px 16px 0;
         padding: 12px 2px 15px;
@@ -710,167 +754,168 @@
           padding-inline: 5px;
         }
       }
+      /* The symbol follows the event across feed and detail. */
       .flow {
-        flex: 1 1 auto;
-        min-height: 0;
-        margin: 0 8px;
-        overflow: auto;
-        scrollbar-width: thin;
-        scrollbar-color: #ffffff2f transparent;
-        overscroll-behavior: contain;
+        flex:1;min-height:0;margin:0 18px;overflow:auto;scrollbar-width:none;
+        overscroll-behavior:contain;position:relative;overflow-anchor:none;
       }
-      .moving .flow {
-        overflow: hidden;
+      .moving .flow {overflow:hidden}
+      .flow > button {
+        position:relative;width:100%;min-height:50px;gap:11px;padding:6px 12px;
+        border-radius:13px;justify-content:flex-start;
+        transition:background 140ms,scale 150ms var(--ease);
+      }
+      .flow > button:first-of-type {min-height:70px}
+      .flow > button:has(.answer) {min-height:68px}
+      .flow > button:first-of-type:has(.answer) {min-height:88px}
+      .flow > button:is(:hover,:focus-visible) {background:#ffffff0a}
+      .flow > button:active {scale:.985}
+      [data-tone="attention"] {--tone:var(--amber)}
+      [data-tone="waiting"] {--tone:#b5b4e7}
+      [data-tone="read"] {--tone:#9cbdde}
+      [data-tone="reply"] {--tone:#85d4b3}
+      [data-tone="declined"] {--tone:#f0a2a2}
+      .symbol {
+        display:grid;place-items:center;flex:none;
+        width:34px;height:34px;color:var(--tone,#bdbdc7);pointer-events:none;
+      }
+      .symbol .eventGlyph {width:17px;height:17px;color:inherit;stroke-width:1.75}
+      .symbol .eventGlyph[data-symbol] path {fill:none;stroke:currentColor;stroke-width:inherit}
+      .identity .symbol,.flow > button:first-of-type .symbol {
+        border-radius:50%;
+        background:color-mix(in srgb,currentColor 10%,transparent);
+      }
+      .identity .eventGlyph,.flow > button:first-of-type .eventGlyph {width:20px;height:20px}
+      .flow > button:has(+ button[data-linked])::after {
+        content:"";position:absolute;left:28.5px;top:calc(50% + 13px);height:calc(50% - 13px);
+        width:1px;background:#ffffff18;pointer-events:none;
+      }
+      .flow > button:first-of-type:has(+ button[data-linked])::after {top:calc(50% + 21px);height:calc(50% - 21px)}
+      .flow > button[data-linked]::before {
+        content:"";position:absolute;left:28.5px;top:0;height:calc(50% - 13px);
+        width:1px;background:#ffffff18;pointer-events:none;
+      }
+      .copy {min-width:0;flex:1}
+      .route {display:flex;align-items:baseline;gap:5px;line-height:19px}
+      .route bdi,.detail,.detail :is(.question,.answer) {
+        display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;
+      }
+      .route bdi:empty,.route i:empty,.detail:empty {display:none}
+      .route bdi {min-width:0;font-size:13px;color:#ececf1;font-weight:550}
+      .route bdi:not(:last-child):has(~bdi:not(:empty)) {max-width:52%}
+      .route i {color:#9898a6;font:inherit;font-size:12px;flex:none}
+      .owner {color:#acadb8;font-weight:400}
+      .detail {font-size:12px;line-height:17px;color:#a2a2af;margin-top:1px}
+      .flow > button:first-of-type .detail {margin-top:3px;font-size:12.5px;line-height:18px;color:#bdbdc7}
+      .flow > button:first-of-type .route {line-height:22px;gap:6px}
+      .flow > button:first-of-type .route bdi {font-size:14px;font-weight:600;color:#fafafd}
+      .flow > button:first-of-type .route:has(bdi:last-child:empty) bdi {font-size:16px}
+      .flow > button:first-of-type .owner,.sender .owner {color:#d5d4dc}
+      .flow .detail.excerpt,.flow .detail.excerpt :is(.question,.answer) {
+        white-space:normal;overflow-wrap:anywhere;text-wrap:pretty;line-height:19px;
+      }
+      .flow button:has(.excerpt) {padding-block:9px}
+      .flow .detail.excerpt .answer {color:#e9e9f0;margin-top:3px}
+      .flow .detail.excerpt .question {color:#acacb9}
+      .flow .detail.excerpt :is(.answer,.question) {padding-left:1.85em;text-indent:-1.85em}
+      .flow .detail.excerpt :is(.answer,.question)::first-letter {font-weight:600}
+      .flow .detail.excerpt .answer::first-letter {color:#85d4b3}
+      .flow button[data-draft="true"] .quick svg {display:none}
+      .flow button[data-draft="true"] .quick {padding-inline:10px}
+      .flow time {font-size:11px;color:#92929f;transition:opacity 150ms}
+      .flow .jump {position:absolute;right:11px;color:#c9cad2;opacity:0;transition:opacity 180ms,transform 220ms var(--ease);transform:translateX(-5px)}
+      .flow > button:is(:hover,:focus-visible) time {opacity:0}
+      .flow > button:is(:hover,:focus-visible) .jump {opacity:1;transform:none}
+      .flow .quick {
+        display:flex;align-items:center;justify-content:center;gap:5px;flex:none;
+        background:#f3f3f5;color:#121216;font-size:12.5px;font-weight:600;
+        height:30px;padding:0 13px;border-radius:16px;transition:background .18s,scale .2s var(--ease)
+      }
+      .flow button[data-decide="true"] .quick svg {display:none}
+      .flow .quick svg {width:14px;height:14px;stroke-width:2}
+      .flow > button:hover .quick {background:white;scale:1.03}
+      .flow > button:active .quick {scale:.95}
+      .flow button:not(.task,[data-quick="true"],[data-decide="true"]) .quick,
+      .flow button:is([data-quick="true"],[data-decide="true"],:has(.answer),:first-of-type) :is(time,.jump) {display:none}
+      .flow .placeholder {display:grid;place-items:center;color:var(--quiet);height:100%}
+      .task-only .panel footer,.task-only .placeholder {display:none}
+      .flow .task .quick {font-size:12px;padding-inline:10px}
+      .flow .task .quick::after {
+        content:"";width:5px;height:5px;border-top:1.5px solid;border-right:1.5px solid;transform:rotate(45deg);margin-right:1px
       }
 
-      .flow > button {
-        height: 56px;
-        width: 100%;
-        padding: 0 12px 0 10px;
-        gap: 10px;
-        border-radius: 12px;
-        transition: background 140ms;
+      .panel header {padding:0 21px 0 29px;height:42px}
+      .panel header h1 {font-size:12.5px;color:#c7c7d1}
+      .panel header button {color:#b1b1be}
+      .panel header button:hover {color:white;background:#ffffff17}
+      .panel header button:active {scale:.92}
+      .panel header .preview[aria-pressed="true"] {color:white}
+      .panel header .pin[aria-pressed="true"] {color:var(--amber)}
+      .panel header .all {margin-left:-6px}
+      .panel header .brand {width:18px}
+      .panel .document {margin:0 19px}
+      .panel article {padding:0 9px 8px}
+      .identity {display:flex;align-items:center;min-height:64px;gap:13px}
+      .identity .who {flex:1;min-width:0}
+      .identity .byline {margin:0}
+      .identity .sender {font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .identity .source {margin:3px 0 0;font-size:12px;color:#bdbdc7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .identity:has(.sender:empty) {display:none}
+      .panel article .body {margin:7px 0 2px;font-size:14.5px;line-height:23px;color:#f5f5fa}
+      .panel article .context {font-size:12px;line-height:18px;color:#9e9ead}
+      .panel article .result {margin:10px 0 0;font-size:13px;line-height:20px;max-width:none;text-align:left}
+      .panel article .body:empty {display:none}
+      .identity .stamp:empty {display:none}
+      .flow .route .owner, .identity .owner {margin-right:3px}
+      .flow > button:first-of-type .owner,.identity .owner {color:#b4b3bd}
+      .flow > button:first-of-type {padding-right:12px}
+      .flow .copy .route bdi {letter-spacing:.015em}
+      .flow .copy .route i {color:#9696a2}
+      /* Only a verified read shares the question's rail. Keep document
+         names and versions clickable without repeating the entire header. */
+      .flow > button[data-linked] {min-height:36px;padding-block:1px}
+      .flow > button[data-linked] .copy {display:flex;gap:7px;align-items:baseline}
+      .flow > button[data-linked] .route {flex:none}
+      .flow > button[data-linked] .route bdi {
+        position:absolute;clip-path:inset(50%);height:1px;width:1px;
       }
-      .flow > button:hover,
-      .flow > button:focus-visible {
-        background: #ffffff0f;
-      }
-      .flow .copy {
-        min-width: 0;
-        flex: 1;
-        text-align: left;
-      }
-      .route {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-      }
-      .route bdi,
-      .detail {
-        display: block;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .route bdi:empty {display:none}
-      .route bdi {
-        min-width: 0;
-        font-size:12.5px;
-        font-weight: 550;
-      }
-      .route i {
-        color:#b3b3bd; flex:none;
-        font-style: normal;
-        font-size: 12px;
-      }
-      .detail {
-        color: var(--quiet);
-        font-size: 11.5px;
-        line-height: 17px;
-        margin-top: 3px;
-      }
-      .flow button:has(.answer) { height: 72px; }
-      .detail :is(.question,.answer) {
-        display: block;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .detail .answer { color: var(--ink) }
-      .flow time {
-        align-self:flex-start;margin-top:10px;color:#92929b;font-size:10.5px;letter-spacing:.02em;
-      }
-      .flow [data-tone='attention'] .detail {
-        color: var(--amber);
-      }
-      .flow > button {
-        position: relative;
-      }
-      .flow .symbol {
-        position:relative;width:30px;height:30px;border-radius:50%;background: linear-gradient(155deg,#ffffff10,#ffffff06);box-shadow: inset 0 0 0 1px #ffffff0b;
-        flex: none;
-        display: grid;
-        place-items: center;
-      }
-      .flow .symbol svg {
-        width:17px;height:17px;
-      }
-      .flow .symbol svg[data-symbol='attachment'] {width:15px;height:15px;
-      }
-      .flow .jump {
-        position: absolute;
-        right: 12px;
-        opacity: 0;
-        width: 14px;
-        height: 14px;
-        color: var(--quiet);
-        transform: translateX(-4px);
-      }
-      .flow time,
-      .flow .jump {
-        transition:
-          opacity 150ms ease,
-          transform 180ms var(--ease);
-      }
-      .flow > button:is(:hover, :focus-visible) time {
-        opacity: 0;
-        transform: translateX(4px);
-      }
-      .flow > button:is(:hover, :focus-visible) .jump {
-        opacity: 1;
-        transform: none;
-      }
-      .flow > button[data-tone='attention'] .jump {
-        color: var(--amber);
-      }
-      .flow > button[data-tone='attention'] .route i {
-        color: var(--amber);
-      }
-      .flow > button[data-tone='attention'] .detail {
-        color: var(--quiet);
-      }
-      .flow > button[data-tone='attention'] .symbol {
+      .flow > button[data-linked] .detail {color:#b5cce6;margin:0}
+      .flow > button[data-linked] .eventGlyph {width:15px;height:15px}
+      .flow.scrolling > button, .flow.scrolling :is(time,.jump,.quick) {transition:none}
+      .flow.scrolling > button:hover:not(:focus-visible) {background:none}
+      .flow.scrolling > button:hover time {opacity:1}
+      .flow.scrolling > button:hover .jump {opacity:0}
+      .panel footer .latest[data-new] {color:#bcd5fa}
+      .panel article .identity {min-height:70px}
+      .panel article .identity .source {margin-top:3px;font-size:12.5px}
+      .panel article .identity .sender {font-size:16px;line-height:22px}
+      .panel:has(.sendReply:not([hidden])) .choice .full {right:87px}
+      .flow {mask-image:linear-gradient(to bottom,#000 calc(100% - var(--fade,0px)),transparent)}
+      .flow.more {--fade:14px}
+      .reviewing article .result {padding-right:4px}
+      .panel .replyBox {margin:6px 22px 18px;background:#ffffff0b;border-radius:17px;padding:12px 14px 9px}
+      .panel .replyBox:focus-within {background:#ffffff10;box-shadow:inset 0 0 0 1px #ffffff28}
+      .replyBox textarea {caret-color:#f6d29a}
+      .panel:has(.replyBox:not([hidden])) .choice .sendReply {right:32px;bottom:27px}
+      .choice .sendReply:disabled {opacity:.34}
+      .panel .choice {margin-inline:23px}
+      .panel:has(.replyBox:not([hidden])) .choice {margin:0}
+      .panel:has(.replyBox:not([hidden])) .choice .full {top:7px;right:87px;width:28px;height:28px}
+      .panel:has(.replyBox:not([hidden])) .full span {display:none}
+      .panel:has(.result.success) .choice {display:none}
+      .panel article .result.success {display:flex;align-items:center;gap:8px;color:#8fe1bc;margin:12px 0 0}
+      .panel article:has([data-tone="declined"]) .result.success {color:#f0a2a2}
 
-        --thread: #ffcb8542;
-        background: linear-gradient(145deg,#ffcb8521,#ffa9420b);
-        box-shadow: inset 0 0 0 1px #ffcb8526;
-      }
-      .flow > button[data-tone='attention']:is(:hover,:focus-visible) {
-        background: #ffcb850d;
-        box-shadow: inset 0 0 0 1px #ffcb8515;
-      }
-      .flow > button:not(:last-child) .symbol::after {
-        content: '';
-        position: absolute;
-        top: calc(100% + 4px);
-        height: 18px;
-        width: 1px;
-        background: linear-gradient(var(--thread, #ffffff1f),#ffffff0e);
-      }
-      .flow .symbol :is([data-symbol='decision'],[data-symbol='question']) .shape {display:none}
-      .flow .symbol :is([data-symbol='decision'],[data-symbol='question']) .trace {stroke:var(--amber)}
-      .flow .symbol:has([data-symbol='fetched'],[data-symbol='done']) {
-        background: linear-gradient(145deg,#92d7bc18,#92d7bc08);
-        box-shadow: inset 0 0 0 1px #92d7bc1f;
-      }
-      .flow .symbol :is([data-symbol='fetched'],[data-symbol='done']) {color:#92d7bc
-      }
-      .flow > button .symbol {
-        transition: transform 180ms var(--ease);
-      }
-      .flow > button:active .symbol {
-        transform: scale(0.9);
-      }
-      @media (max-width: 300px) {
-        .flow .jump {
-          display: none;
-        }
-      }
-      .flow .placeholder {
-        display: grid;
-        place-items: center;
-        color: var(--quiet);
-        height: 100%;
+      .activity-mode section.represented {display:none}
+      .activity-mode:not(.reviewing) .flow {display:block}
+      .reviewing .flow {display:none}
+      .reviewing .choice button {border-radius:18px}
+      .reviewing .choice button.full {border-radius:8px}
+      .reviewing .choice .sendReply {border-radius:50%}
+      .reviewing .choice .full span {font-size:12px}
+      @media(prefers-reduced-motion:no-preference) {
+        .compact:hover .signal .bars {animation:listen .55s ease-out;transform-origin:center}
+        @keyframes listen {35%{transform:scaleY(.52)}65%{transform:scaleY(1.1)}}
       }
       .activity-mode section {
         scrollbar-width: none;
@@ -976,6 +1021,12 @@
         background:#ffffff0b;
         box-shadow:inset 0 0 0 1px #ffffff0b;
       }
+      footer button[data-action="offers"] {
+        color:#17181b;
+        background:#eeeef0;
+        font-weight:600;
+      }
+      footer button:last-child[data-action="offers"]:hover {background:white}
       footer button:last-child:hover { background:#ffffff18 }
       footer button, footer .history {font-size:11.5px}
       footer .history {
@@ -983,21 +1034,31 @@
         color: var(--quiet);
         gap: 6px;
       }
-      footer .project-name {
-        min-width: 0;
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
-        unicode-bidi: plaintext;
+      .activity-mode .latest {margin:0 auto 0 -6px;color:var(--ink);gap:5px;font-size:12px}
+      .activity-mode .latest svg {width:14px;height:14px}
+      .activity-mode .history {margin:0 auto 0 -6px;font-size:12px;color:#9d9da9}
+      .activity-mode footer button:last-child:not([data-action="offers"]) {
+        font-size:12px;background:none;box-shadow:none;margin-right:-6px;padding-inline:6px
       }
-      .activity-mode footer .project-name { margin-right: auto; }
-      footer button { flex: none; }
-      .flow > button:active { background: #ffffff16; }
-      .flow .route i { max-width: 6em; }
-      .flow button[data-tone="waiting"] .symbol { color: #f1c48c; background: #ffbc6410; }
-      .flow button[data-tone="read"] .symbol { color: #cac7e6; background: #c7bfff10; }
-      .flow button[data-tone="reply"] .symbol { color: #98d9be; }
-      @media(max-width: 314px) { .activity-mode footer .project-name { display: none; } }
+      .activity-mode footer button:last-child:not([data-action="offers"]):hover {background:#ffffff0c}
+      .activity-mode footer {border:0;margin:0 30px;height:40px;padding-bottom:4px}
+      .activity-mode footer button:last-child:not([data-action="offers"]) {color:#cbcad2}
+      .activity-mode footer button {font-weight:400}
+      .activity-mode .pin[aria-pressed="true"] {width:29px}
+      .activity-mode .pin[aria-pressed="true"] span {display:none}
+      .activity-mode .pin[aria-pressed="true"] svg {transform:rotate(-40deg)}
+      .activity-mode section.inline button {border:none;background:#ffffff09;color:#cacbd4}
+      .activity-mode section.inline button strong {color:var(--amber)}
+      .activity-mode section.inline button::after {display:none}
+      .activity-mode section.inline button:is(:hover,:focus-visible) {background:#ffffff17}
+      h1 {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42%;letter-spacing:.01em}
+      header button {flex:none}
+      .panel .choice {border:0}
+      @media (max-width:314px) {
+        .flow > button {gap:8px}
+        .quick svg {display:none}
+        .flow button:not([data-quick="true"]) time {display:none}
+      }
       .reviewing .flow {
         display: none;
       }
@@ -1050,6 +1111,7 @@
         *::before,
         *::after {
           transition: none !important;
+          animation: none !important;
         }
       }
       .instant *,
@@ -1104,10 +1166,10 @@
       <div class="panel" id="panel" role="region" aria-labelledby="heading" inert>
         <header title="按住标题拖动，松手后记住位置">
           <i class="brand" aria-hidden="true"></i>
-          <button class="all" type="button" aria-label="返回待办" title="返回待办" hidden>
+          <button class="all" type="button" aria-label="返回列表" title="返回" hidden>
             <svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" /></svg>
           </button>
-          <h1 id="heading">协作待办</h1>
+          <h1 id="heading" class="project-name">协作待办</h1>
           <output aria-hidden="true" hidden></output>
           <div class="reviewNav" hidden>
             <button aria-label="上一项" class="prev" title="上一项">
@@ -1118,8 +1180,8 @@
               <svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg>
             </button>
           </div>
-          <button class="preview" type="button" aria-label="显示问答预览" title="显示问答预览（仅本次展开）" aria-pressed="false">
-            <svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4L20 20"/></svg>
+          <button class="preview" disabled type="button" aria-label="显示问答预览" title="显示问答预览（仅本次展开）" aria-pressed="false">
+            <svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span aria-hidden="true">预览问答</span>
           </button>
           <button class="pin" type="button" aria-label="固定展开" aria-pressed="false">
             <svg viewBox="0 0 24 24"><path d="m14 3 7 7-3 1-4 5v3L5 10h3l5-4 1-3ZM9.5 14.5 4 20" /></svg>
@@ -1176,23 +1238,28 @@
               <span class="route"><bdi></bdi><i></i><bdi></bdi></span>
               <bdi class="detail"></bdi>
             </span>
-            <time></time
-            ><svg class="jump" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+            <time></time>
+            <span class="quick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5-7 6 7 6M4 11h9a7 7 0 0 1 7 7v1"/></svg>回复</span>
+            <svg class="jump" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
           </button>
         </template>
         <div class="document" hidden>
           <article aria-label="当前决策" tabindex="0">
-            <div class="byline"><bdi class="sender"></bdi><time class="stamp"></time></div>
-            <bdi class="source"></bdi>
+            <div class="identity"><div class="who"><div class="byline"><bdi class="sender"></bdi><time class="stamp"></time></div>
+            <bdi class="source"></bdi></div></div>
             <div class="body"></div>
             <div class="context" aria-live="polite"></div>
             <div class="result" role="status"></div>
           </article>
           <div class="rail" aria-hidden="true" hidden><div class="thumb"></div></div>
         </div>
+        <div class="replyBox" hidden>
+          <textarea rows="2" maxlength="600" placeholder="输入回复…" aria-label="回复原提问者"></textarea>
+          <small role="status"></small>
+        </div>
         <div class="choice" hidden>
           <button class="full" aria-label="在 Kude 查看 ↗" title="在 Kude 查看">
-            <span>在 Kude 查看</span>
+            <span>在 Kude 中打开</span>
             <svg viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11" /></svg>
           </button>
           <button class="read" aria-label="继续阅读 ↓" hidden>
@@ -1201,13 +1268,14 @@
           <button class="back" hidden>取消</button>
           <button class="no">驳回</button>
           <button class="yes">通过</button>
+          <button class="sendReply" aria-label="发送回复" title="发送回复 (Ctrl + Enter)" hidden><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
         </div>
         <footer>
           <svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6Z M9 12l2 2 4-4" /></svg>
-          <span class="project-name" dir="auto">当前项目</span>
+          <button class="latest" type="button" aria-label="回到顶部" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>回到顶部</button>
           <button class="history" aria-label="查看全部动态" title="查看全部动态" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11h4l3-7 4 16 3-9h4" /></svg>全部动态</button>
           <button type="button">
-            打开收件箱<svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
+            打开待办与跟进<svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
           </button>
         </footer>
       </div>

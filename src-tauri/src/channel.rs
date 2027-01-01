@@ -1,12 +1,10 @@
-//! Signed release channel for the existing side-by-side Windows installer.
+//! Signed release channel for the Windows NSIS installer.
 //! The renderer never supplies a package URL, verification key or executable.
 use crate::{update, window, VERSION};
 use serde_json::{json, Value};
 use std::{
     fs,
     io::Write,
-    os::windows::process::CommandExt,
-    process::Command,
     sync::{
         atomic::{AtomicBool, Ordering},
         Mutex,
@@ -21,7 +19,6 @@ struct Channel {
     endpoint: Url,
     preview: bool,
     stable: AtomicBool,
-    lite: bool,
     checking: AtomicBool,
     staged: Mutex<Option<(Update, NamedTempFile)>>,
 }
@@ -46,21 +43,13 @@ pub fn configure(
     ) else {
         return Ok(());
     };
-    let Some(root) = update::install_root() else {
-        return Ok(());
-    };
-    // Portable copies must not create shortcuts or silently become installations.
-    if std::env::current_exe()?.parent() != Some(root.join(VERSION).as_path()) {
+    if update::install_root().is_none() {
         return Ok(());
     }
-    let lite = crate::runtime::is_lite(&root.join(VERSION));
-    let Ok(mut endpoint) = Url::parse(feed) else {
+    let Ok(endpoint) = Url::parse(feed) else {
         return Ok(());
     };
     let preview = endpoint.host_str() == Some("api.github.com");
-    if lite && !preview {
-        endpoint = endpoint.join("latest-lite.json")?;
-    }
     if !secure(&endpoint) || key.trim().is_empty() {
         return Ok(());
     }
@@ -75,7 +64,6 @@ pub fn configure(
         endpoint,
         preview,
         stable: AtomicBool::new(window::read(&home.join("update-track.json"))["stable"] == true),
-        lite,
         checking: AtomicBool::new(false),
         staged: Mutex::new(None),
     });
@@ -104,12 +92,10 @@ pub fn status(app: &AppHandle, result: &mut Value) {
 fn candidate(
     list: &Value,
     stable: bool,
-    lite: bool,
     current: &str,
 ) -> Result<Option<(String, String)>, String> {
     let prefix = if stable { "v" } else { "preview-v" };
     let mut selected: Option<(String, String)> = None;
-    let suffix = if lite { "-lite" } else { "" };
     for release in list.as_array().ok_or(NETWORK)? {
         if release["draft"] != false || release["prerelease"] != !stable {
             continue;
@@ -133,15 +119,18 @@ fn candidate(
         let Some(assets) = release["assets"].as_array() else {
             continue;
         };
-        let zip = format!("Kude-{v}-win-x64{suffix}.zip");
-        if [format!("latest{suffix}.json"), format!("{zip}.sig"), zip]
-            .iter()
-            .all(|name| {
-                assets
-                    .iter()
-                    .any(|a| a["name"].as_str() == Some(name.as_str()) && a["state"] == "uploaded")
-            })
-        {
+        let installer = format!("Kude-{v}-win-x64-setup.exe");
+        if [
+            "latest.json".to_string(),
+            format!("{installer}.sig"),
+            installer,
+        ]
+        .iter()
+        .all(|name| {
+            assets
+                .iter()
+                .any(|a| a["name"].as_str() == Some(name.as_str()) && a["state"] == "uploaded")
+        }) {
             selected = Some((tag.into(), v.into()));
         }
     }
@@ -175,12 +164,8 @@ async fn resolve_feed(channel: &Channel) -> Result<Option<(Url, Option<(String, 
         .await
         .map_err(|_| NETWORK)?;
     let releases = serde_json::from_slice(&list).map_err(|_| NETWORK)?;
-    let Some((tag, version)) = candidate(
-        &releases,
-        channel.stable.load(Ordering::Acquire),
-        channel.lite,
-        VERSION,
-    )?
+    let Some((tag, version)) =
+        candidate(&releases, channel.stable.load(Ordering::Acquire), VERSION)?
     else {
         return Ok(None);
     };
@@ -188,12 +173,9 @@ async fn resolve_feed(channel: &Channel) -> Result<Option<(Url, Option<(String, 
         "https://github.com/{repo}/releases/download/{tag}/"
     ))
     .map_err(|_| NETWORK)?;
-    let suffix = if channel.lite { "-lite" } else { "" };
-    let manifest = base
-        .join(&format!("latest{suffix}.json"))
-        .map_err(|_| NETWORK)?;
+    let manifest = base.join("latest.json").map_err(|_| NETWORK)?;
     let archive = base
-        .join(&format!("Kude-{version}-win-x64{suffix}.zip"))
+        .join(&format!("Kude-{version}-win-x64-setup.exe"))
         .map_err(|_| NETWORK)?;
     Ok(Some((manifest, Some((version, archive)))))
 }
@@ -222,12 +204,12 @@ pub fn select_track(app: &AppHandle, stable: bool) -> Result<Value, String> {
 }
 
 #[test]
-fn preview_selects_only_complete_newer_signed_editions() {
+fn preview_selects_only_complete_newer_signed_installers() {
     let row = |v: &str, pre: bool| {
         json!({
             "tag_name": format!("{}{}", if pre {"preview-v"} else {"v"},v),
             "prerelease":pre, "draft":false,
-            "assets": (["latest.json".to_string(),format!("Kude-{v}-win-x64.zip"),format!("Kude-{v}-win-x64.zip.sig")].map(|name| json!({"name":name,"state":"uploaded"})))
+            "assets": (["latest.json".to_string(),format!("Kude-{v}-win-x64-setup.exe"),format!("Kude-{v}-win-x64-setup.exe.sig")].map(|name| json!({"name":name,"state":"uploaded"})))
         })
     };
     let mut partial = row("1.9.2", true);
@@ -243,15 +225,11 @@ fn preview_selects_only_complete_newer_signed_editions() {
         draft
     ]);
     assert_eq!(
-        candidate(&list, false, false, "1.0.0").unwrap().unwrap().1,
+        candidate(&list, false, "1.0.0").unwrap().unwrap().1,
         "1.1.12"
     );
-    assert_eq!(
-        candidate(&list, true, false, "1.0.0").unwrap().unwrap().1,
-        "1.2.0"
-    );
-    assert!(candidate(&list, false, true, "1.0.0").unwrap().is_none());
-    assert!(candidate(&list, false, false, "1.1.12").unwrap().is_none());
+    assert_eq!(candidate(&list, true, "1.0.0").unwrap().unwrap().1, "1.2.0");
+    assert!(candidate(&list, false, "1.1.12").unwrap().is_none());
 }
 
 pub async fn check(app: &AppHandle) -> Result<Value, String> {
@@ -266,7 +244,7 @@ pub async fn check(app: &AppHandle) -> Result<Value, String> {
         }
     }
     let _guard = Reset(&channel.checking);
-    let mut result = update::inspect();
+    let mut result = json!({});
     status(app, &mut result);
     if result["version"].is_string() || result["error"].is_string() {
         return Ok(result);
@@ -310,7 +288,7 @@ pub async fn check(app: &AppHandle) -> Result<Value, String> {
         )
         .await
         .map_err(|_| DOWNLOAD)?;
-    // Tauri verifies the signature before returning the archive. Keep it
+    // Tauri verifies the signature before returning the installer. Keep it
     // private until the user requests a restart. No installer runs on check.
     let tmp = tauri::async_runtime::spawn_blocking(move || {
         let mut tmp = NamedTempFile::new()?;
@@ -322,75 +300,34 @@ pub async fn check(app: &AppHandle) -> Result<Value, String> {
     .map_err(|_| DOWNLOAD)?
     .map_err(|_| DOWNLOAD)?;
     *channel.staged.lock().unwrap() = Some((package, tmp));
-    result = update::inspect();
+    result = json!({});
     status(app, &mut result);
     Ok(result)
 }
 
-fn unpack_verified(
-    bytes: &[u8],
-    expected: &str,
-    lite: bool,
-) -> Result<(tempfile::TempDir, std::path::PathBuf), String> {
-    let dir = tempfile::tempdir().map_err(|_| INSTALL)?;
-    let archive = dir.path().join("update.zip");
-    fs::write(&archive, bytes).map_err(|_| INSTALL)?;
-    let system =
-        std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or(INSTALL)?).join("System32");
-    let ok = Command::new(system.join("tar.exe"))
-        .creation_flags(0x08000000)
-        .current_dir(dir.path())
-        .args(["-xf", "update.zip"])
-        .status()
-        .is_ok_and(|s| s.success());
-    let suffix = if lite { "-lite" } else { "" };
-    let source = dir.path().join(format!("Kude-{expected}-win-x64{suffix}"));
-    if !ok
-        || ![
-            "KudeSetup.exe",
-            "Kude.exe",
-            "resources/app/dist/index.html",
-            "resources/app/package.json",
-        ]
-        .iter()
-        .all(|file| source.join(file).is_file())
-        || crate::runtime::is_lite(&source) != lite
-        || window::read(&source.join("resources/app/package.json"))["version"] != expected
-    {
-        return Err(INSTALL.into());
-    }
-    Ok((dir, source))
-}
-
 pub fn install_if_staged(app: &AppHandle, expected: &str) -> Result<(), String> {
-    let Some(channel) = app.try_state::<Channel>() else {
-        return Ok(());
-    };
+    let channel = app.try_state::<Channel>().ok_or(INSTALL)?;
     let mut slot = channel.staged.lock().unwrap();
-    let Some((package, tmp)) = slot.as_ref() else {
-        return Ok(());
-    };
-    if update::inspect()["version"].is_string() {
-        return Ok(());
-    }
-    if package.version != expected || !update::newer(expected, VERSION) {
+    let (package, tmp) = slot.as_ref().ok_or(INSTALL)?;
+    if package.version != expected
+        || !update::newer(expected, VERSION)
+        || update::install_root().is_none()
+    {
         return Err(INSTALL.into());
     }
     let bytes = fs::read(tmp.path()).map_err(|_| INSTALL)?;
     package.verify(&bytes).map_err(|_| DOWNLOAD)?;
-    let (_dir, source) = unpack_verified(&bytes, expected, channel.lite)?;
-    let installed = Command::new(source.join("KudeSetup.exe"))
-        .current_dir(&source)
-        .creation_flags(0x08000000)
-        .arg("--update-root")
-        .arg(update::install_root().ok_or(INSTALL)?)
-        .status()
-        .is_ok_and(|s| s.success());
-    if !installed {
-        return Err(INSTALL.into());
+    if !bytes.starts_with(b"MZ") {
+        return Err(DOWNLOAD.into());
     }
-    slot.take();
-    Ok(())
+    let state = app.state::<crate::Desktop>();
+    window::save(app);
+    state.gateway.stop(true)?;
+    state.update.finish(true);
+    let (package, tmp) = slot.take().ok_or(INSTALL)?;
+    drop(tmp);
+    drop(slot);
+    package.install(&bytes).map_err(|_| INSTALL.to_string())
 }
 
 #[test]
@@ -441,9 +378,7 @@ fn signed_release_over_https() {
         assert!(secure(&release.download_url));
         let mut bytes = release.download(|_, _| {}, || {}).await.unwrap();
         release.verify(&bytes).unwrap();
-        let (_dir, source) =
-            unpack_verified(&bytes, VERSION, endpoint.ends_with("latest-lite.json")).unwrap();
-        assert!(source.join("KudeSetup.exe").is_file());
+        assert!(bytes.starts_with(b"MZ"));
         let mut fake = release.raw_json.clone();
         fake["version"] = json!("999.999.999");
         let relabeled = client.restore_update(fake).unwrap().unwrap();

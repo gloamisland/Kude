@@ -1,9 +1,9 @@
 {
   "productName": "Kude",
-  "version": "0.79.0",
+  "version": "0.80.0",
   "identifier": "app.kude.desktop",
   "plugins": {
-    "updater": { "pubkey": "", "requireSignedVersion": true }
+    "updater": { "pubkey": "", "requireSignedVersion": true, "windows": { "installMode": "passive" } }
   },
   "build": {
     "frontendDist": "island"

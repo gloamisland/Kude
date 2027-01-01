@@ -125,6 +125,8 @@ fn dispatch(paths: &Paths, plugin: &Value, method: &str, p: &Value) -> Reply {
     }
     match method {
         "icon-license" => Ok(json!(include_str!("../ICON-LICENSE.txt"))),
+        #[cfg(host = "deepseek")]
+        "resumeSession" => transports::resume(&paths.home, plugin, p),
         "discover" => transports::discover(&paths.home, plugin, &p["ids"]),
         "deliver" => Ok(json!(match transports::deliver(
             &paths.home,
@@ -135,6 +137,8 @@ fn dispatch(paths: &Paths, plugin: &Value, method: &str, p: &Value) -> Reply {
             &AtomicBool::new(false)
         ) {
             transports::Delivery::Sent => "sent",
+            #[cfg(host = "codex")]
+            transports::Delivery::WaitingForPlugin => "waitingForPlugin",
             transports::Delivery::Offline => "offline",
             transports::Delivery::Unknown => "unknown",
         })),

@@ -10,6 +10,12 @@ for (const a of document.querySelectorAll('[data-target]')) {
   a.hidden = false
 }
 document.querySelector('#source-hint').hidden = !document.querySelector('[data-target=download]').hidden
+const download = document.querySelector('[data-target=download]')
+if (!download.hidden) {
+  const cta = document.querySelector('#get-app')
+  cta.href = download.href
+  cta.firstChild.nodeValue = en ? 'Download for Windows ' : '下载 Windows 版 '
+}
 function selector(group, select) {
   const buttons = [...document.querySelectorAll(group + ' button')]
   let current = 0
@@ -81,7 +87,8 @@ drawWires()
 const preview = document.querySelector('.zoom img')
 selector('.steps', (_, button) => {
   preview.src = 'assets/' + button.dataset.image + '.png'
-  preview.alt = button.querySelector('b').textContent.slice(3)
+  preview.alt = button.querySelector('b').textContent + (en ? ' · Chinese interface' : ' · 示例项目')
+  document.querySelector('#tour figcaption strong').textContent = button.querySelector('.step-title').textContent
   document.querySelector('#tour .step-description').textContent = button.querySelector('.step-summary').textContent
   const guide = document.querySelector('#tour figcaption a')
   // Offline links carry the current language and theme in the query string.

@@ -12,11 +12,11 @@ pub struct Controls {
     inbox: MenuItem<tauri::Wry>,
     reminder: MenuItem<tauri::Wry>,
     settings: MenuItem<tauri::Wry>,
-    pending_exit: Mutex<Option<Uuid>>,
+    pending_exit: Mutex<Option<(Uuid, Option<bool>)>>,
 }
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "show", "打开 Kude", true, None::<&str>)?;
-    let inbox = MenuItem::with_id(app, "inbox", "收件箱", false, None::<&str>)?;
+    let inbox = MenuItem::with_id(app, "inbox", "待办与跟进", false, None::<&str>)?;
     let reminder = MenuItem::with_id(app, "reminder", reminder_label(false), true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "应用设置…", false, None::<&str>)?;
     let tools = PredefinedMenuItem::separator(app)?;
@@ -58,7 +58,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
                 window::show(app);
                 window::dispatch(app, "settings", json!(null));
             }
-            "quit" => request_exit(app),
+            "quit" => request_exit(app, None),
             _ => {}
         })
         .build(app)?;
@@ -72,22 +72,23 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 }
 fn reminder_label(enabled: bool) -> &'static str {
     if enabled {
-        "隐藏顶部提醒"
+        "隐藏悬浮窗"
     } else {
-        "显示顶部提醒"
+        "显示悬浮窗"
     }
 }
 fn inbox_label(count: u32) -> String {
     match count {
-        0 => "收件箱".into(),
-        1000.. => "收件箱（999+ 项待办）".into(),
-        n => format!("收件箱（{n} 项待办）"),
+        0 => "待办与跟进".into(),
+        1000.. => "待办与跟进（999+）".into(),
+        n => format!("待办与跟进（{n}）"),
     }
 }
 
 // A single-use challenge links the renderer's draft verdict to a native tray click.
 // A crashed or unresponsive renderer must never silently discard unsent work.
-fn request_exit(app: &AppHandle) {
+// None keeps the tray's existing force-quit prompt. Settings never force quit.
+pub fn request_exit(app: &AppHandle, restart: Option<bool>) {
     let nonce = Uuid::new_v4();
     {
         let controls = app.state::<Controls>();
@@ -98,7 +99,7 @@ fn request_exit(app: &AppHandle) {
         if pending.is_some() {
             return;
         }
-        *pending = Some(nonce);
+        *pending = Some((nonce, restart));
     }
     window::dispatch(app, "check-exit", json!(nonce.to_string()));
     let app = app.clone();
@@ -114,17 +115,27 @@ pub fn finish_exit(app: &AppHandle, id: &str, state: &str) {
     let Some(controls) = app.try_state::<Controls>() else {
         return;
     };
-    {
+    let mode = {
         let mut pending = controls
             .pending_exit
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if *pending != Some(id) {
+        let Some((expected, mode)) = *pending else {
+            return;
+        };
+        if expected != id {
             return;
         }
         *pending = None;
-    }
-    if state == "ready" || native::confirm_exit(state) {
+        mode
+    };
+    if let Some(restart) = mode {
+        if state == "ready" {
+            crate::shutdown(app, false, restart);
+        } else {
+            window::dispatch(app, "gateway-blocked", json!(state));
+        }
+    } else if state == "ready" || native::confirm_exit(state) {
         crate::quit(app, false);
     } else {
         window::show(app);
@@ -183,9 +194,9 @@ pub fn attention(
 
 #[test]
 fn menu_actions_reflect_current_state() {
-    assert_eq!(reminder_label(true), "隐藏顶部提醒");
-    assert_eq!(reminder_label(false), "显示顶部提醒");
-    assert_eq!(inbox_label(0), "收件箱");
-    assert_eq!(inbox_label(3), "收件箱（3 项待办）");
-    assert_eq!(inbox_label(1200), "收件箱（999+ 项待办）");
+    assert_eq!(reminder_label(true), "隐藏悬浮窗");
+    assert_eq!(reminder_label(false), "显示悬浮窗");
+    assert_eq!(inbox_label(0), "待办与跟进");
+    assert_eq!(inbox_label(3), "待办与跟进（3）");
+    assert_eq!(inbox_label(1200), "待办与跟进（999+）");
 }

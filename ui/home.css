@@ -1,0 +1,301 @@
+.projectScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  container-type: inline-size;
+}
+.projectHome {
+  max-width: 1120px;
+  margin: auto;
+  padding: clamp(24px, 4cqw, 50px) clamp(24px, 5cqw, 66px) 60px;
+  color: var(--bodyText);
+}
+.projectIntro,
+.projectFacts,
+.homeColumns header,
+.homeAsset,
+.homeFilter,
+.homeFollow button,
+.projectTools > button,
+.homeRoom {
+  display: flex;
+  align-items: center;
+}
+.projectIntro {
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 32px;
+}
+.projectIntro h1 {
+  font-size: clamp(22px, 3cqw, 29px);
+  line-height: 1.35;
+  letter-spacing: -0.035em;
+  margin: 0 0 10px;
+  color: var(--ink);
+  font-weight: 630;
+}
+.projectFacts {
+  gap: 17px;
+  flex-wrap: wrap;
+  row-gap: 5px;
+}
+.projectFacts button,
+.homeColumns time,
+.homeColumns small,
+.homeFollow span,
+.homeHint,
+.homeEmpty p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.projectFacts button:hover,
+.projectTools > button:hover,
+.homeTitle:hover {
+  color: var(--ink);
+}
+.projectFacts .dot {
+  background: var(--success);
+}
+
+.homeFollow {
+  border: 1px solid var(--line);
+  background: var(--subtle);
+  padding: 4px;
+  border-radius: 10px;
+  margin: 0 0 26px;
+}
+.homeFollow button {
+  width: 100%;
+  padding: 9px 12px;
+  gap: 11px;
+  text-align: left;
+}
+.homeFollow span {
+  flex: 1;
+}
+.homeFollow svg:first-child {
+  color: var(--amber);
+}
+.homeColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.72fr) minmax(240px, 1fr);
+  gap: clamp(30px, 6cqw, 70px);
+}
+.homeColumns header {
+  gap: 4px;
+  min-height: 36px;
+  margin-bottom: 9px;
+}
+.homeTitle {
+  font-size: 15px;
+  font-weight: 620;
+  color: var(--ink);
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+.homeTitle svg,
+.homeColumns button > svg,
+.homeFollow svg {
+  color: var(--muted);
+}
+.homeColumns .homeTitle:hover svg {
+  transform: translateX(2px);
+  color: var(--ink);
+}
+.homeColumns button,
+.homeColumns svg,
+.homeAsset {
+  transition:
+    background-color 120ms,
+    color 120ms,
+    transform 150ms ease;
+}
+.homeColumns section,
+.projectSide {
+  min-width: 0;
+}
+.homeFilter {
+  gap: 20px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 5px;
+}
+.homeFilter button {
+  position: relative;
+  padding: 4px 0 11px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.homeFilter button[aria-pressed='true'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.homeFilter button[aria-pressed='true']:after {
+  position: absolute;
+  content: '';
+  bottom: -1px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: currentColor;
+  border-radius: 2px;
+}
+.homeAsset,
+.homeRoom,
+.projectTools > button {
+  margin: 0 -9px;
+  border-radius: 8px;
+  padding: 0 9px;
+  gap: 10px;
+  width: calc(100% + 18px);
+}
+.homeAsset {
+  padding-right: 4px;
+  gap: 2px;
+}
+.homeAsset > button:first-child {
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+  padding: 11px 0;
+}
+.homeAsset > button:first-child > span,
+.homeRoom span {
+  flex: 1;
+}
+.homeColumns .ell {
+  display: block;
+}
+.homeColumns strong {
+  font-weight: 550;
+  color: var(--ink);
+}
+.homeColumns small {
+  margin-top: 3px;
+}
+.homeColumns time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.homeAsset .starDoc[aria-pressed='false'],
+.homeRoom > svg:last-child {
+  opacity: 0;
+}
+.homeAsset:is(:hover, :focus-within) .starDoc,
+.homeRoom:is(:hover, :focus-visible) > svg:last-child {
+  opacity: 1;
+}
+.homeAsset .starDoc[aria-pressed='true'] svg,
+.docControls .starDoc[aria-pressed='true'] {
+  color: var(--ink);
+}
+.homeAsset:hover,
+.homeRoom:hover,
+.projectTools > button:hover,
+.homeFollow button:hover {
+  background: var(--hover);
+}
+.homeRoom {
+  padding-block: 10px;
+}
+.homeRoom b {
+  background: var(--light);
+  border-radius: 8px;
+  font-size: 11px;
+  padding: 1px 6px;
+}
+.homeRecent {
+  margin-top: 24px;
+}
+.homeRecent .homeRoom .recentIcon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: var(--light);
+  color: var(--bodyText);
+}
+.homeRecent .recentIcon[data-kind='attention'] {
+  color: var(--amber, var(--ink));
+}
+.homeRecent time {
+  font-size: 11px;
+}
+.projectTools {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.projectTools > button {
+  justify-content: flex-start;
+  padding-block: 8px;
+}
+.projectTools > button svg:last-child {
+  margin-left: auto;
+}
+.homeEmpty {
+  padding: 24px;
+  border-radius: 11px;
+  background: var(--subtle);
+  border: 1px dashed var(--border);
+}
+.homeEmpty > svg {
+  display: block;
+  margin-bottom: 20px;
+  color: var(--secondary);
+}
+.homeEmpty p {
+  max-width: 32em;
+  line-height: 1.8;
+  margin: 6px 0 20px;
+}
+.homeEmpty button + button {
+  margin-left: 14px;
+}
+.homeMore {
+  margin-top: 10px;
+}
+@container (width < 710px) {
+  .homeColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .projectIntro {
+    margin-bottom: 18px;
+  }
+}
+@container (width < 415px) {
+  .projectHome {
+    padding: 20px 16px;
+  }
+  .homeAsset time {
+    display: none;
+  }
+  .projectFacts {
+    gap: 10px;
+  }
+  .homeEmpty {
+    padding: 16px;
+  }
+}
+@media (hover: none) {
+  .homeAsset .starDoc[aria-pressed='false'] {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .projectHome,
+  .docSheet,
+  .spaceBrief {
+    animation: read-in 0.18s ease-out;
+  }
+  @keyframes read-in {
+    from {
+      opacity: 0.55;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}

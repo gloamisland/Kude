@@ -1,3 +1,4 @@
+import { localOffers } from '../sdk/host.mjs'
 import { admitMcp } from './standalone-operations.mjs'
 import { join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
@@ -8,16 +9,39 @@ import {
   resumeProject,
   relayAddress,
   createInvite,
+  manageInvites,
+  manageIdentity,
+  linkDevice,
+  transferAdmin,
+  labelDevice,
   revokeMember,
   publishGit,
   publishRefs,
 } from '../relay/client.mjs'
+import { library } from '../relay/library.mjs'
+function localLibrary(db, user, d) {
+  try {
+    return library(db, user, d)
+  } catch (e) {
+    throw Error(
+      {
+        document_conflict: '资料已有新版本，请对照最新内容后再保存。',
+        invalid_document: '请检查标题和正文。正文上限为 48 KB。',
+        library_unavailable: '资料文件不可用，请联系服务管理员。',
+        document_missing: '没有找到这份资料。',
+        library_full: '资料库已达容量上限。',
+      }[e.code] || '无法打开本机资料库',
+    )
+  }
+}
+import { teamLibrary } from '../relay/client.mjs'
+import { storedBox } from '../relay/box.mjs'
 import { directoryField, field, requireValue, guid, Router, canAccept } from './routing.mjs'
 import { overview } from './overview.mjs'
 import { Notices } from './notices.mjs'
 import { enabledPlugin, pluginForAgent, pluginEnabled, pluginUpdate } from './plugins.mjs'
 import { binding, offerPi } from './binding.mjs'
-import { callTool, handoffKnowledge, instructions, tools } from './tools.mjs'
+import { suggestions, callTool, handoffKnowledge, instructions, tools } from './tools.mjs'
 
 export const secret = () => randomBytes(32).toString('base64url')
 export const newProject = (
@@ -41,6 +65,7 @@ export const newProject = (
 }
 function selected(p, ids) {
   requireValue(Array.isArray(ids) && ids.every((id) => p.spaces.some((s) => s.id === id)), '请选择有效的空间')
+  requireValue(new Set(ids).size === 1, '一个会话只能加入一个空间。请为其他空间接入新会话。')
   return [...new Set(ids)]
 }
 function ready(lease) {
@@ -93,8 +118,10 @@ function collaborationProgress(m, humanId, name) {
 }
 
 export class Project {
+  handoffs = new Map()
   constructor(dir, db, p, changes, launch) {
     this.dir = dir
+    for (const a of p.agents) if (!a.sample && a.spaceIds.length > 1) a.paused = true
     this.project = p
     this.changes = changes
     this.launch = launch
@@ -107,6 +134,7 @@ export class Project {
     this.members = []
     this.status = 'local'
     this.kb = new Knowledge(join(dir, 'knowledge', p.id))
+    this.libraryReads = 0
     const sourceId = this.kb.status().sourceId
     if (sourceId) {
       let changed = false
@@ -131,7 +159,6 @@ export class Project {
       p.accessBlocked = true
       this.status = 'unauthorized'
     } else if (p.credentials) this.connect()
-    if (this.kb.status().configured) this.sync()
   }
   save() {
     this.db.save(this.project)
@@ -251,7 +278,7 @@ export class Project {
       .map((a) => ({ id: a.id, spaces: a.spaceIds.filter((s) => rooms.has(s)) }))
       .filter((a) => a.spaces.length)
     const reads = this.db
-      .collaborationReads(projectId, scope, this.kb.status().sourceId)
+      .collaborationReads(projectId, scope, this.project.credentials ? 'library-team' : 'library-local')
       .filter((r) => !r.message || roster.get(r.sender)?.spaceIds.includes(r.space))
     const items = reads.map((r) => ({
       key: 'read:' + r.seq,
@@ -293,6 +320,13 @@ export class Project {
         ...(mentions?.length && { mentions }),
         ...collaborationProgress(m, humanId, name),
       })
+    }
+    const questions = new Map(
+      items.filter((m) => m.kind === 'ask' && m.status !== 'cancelled').map((m) => [m.messageId, m]),
+    )
+    for (const [i, read] of reads.entries()) {
+      const root = questions.get(read.message || read.question)
+      if (root?.peerId === read.actor) items[i].trailFor = root.key
     }
     items.sort((a, b) => b.at - a.at)
     return { projectId, revision, items: items.slice(0, 100) }
@@ -399,11 +433,23 @@ export class Project {
       git: credentials?.git || null,
       invite: this.invite,
       members: this.members,
+      adminTransfer: this.status === 'online' ? this.adminTransfer : null,
       error: this.relayError || this.router.inboundError || this.router.outboxError,
     }
     return {
       revision: snapshot?.revision ?? this.changeCount.get().n,
       project: { id, name, owner, humanId, demo },
+      handoffDrafts: blocked
+        ? []
+        : [...this.handoffs.values()].filter((v) => {
+            const a = localById.get(v.source)
+            return (
+              a &&
+              !a.paused &&
+              v.team === !!this.project.credentials &&
+              this.participationVersion(a) === v.ownerVersion
+            )
+          }),
       localPlugins: this.project.localPlugins || [],
       driverPlugins: this.project.driverPlugins || [],
       disabledPlugins: this.project.disabledPlugins || [],
@@ -443,7 +489,7 @@ export class Project {
       answeredItems: blocked
         ? []
         : this.#questions(snapshot?.answered ?? this.db.answeredItems(id, localIds), addresses),
-      knowledge: this.kb.status(),
+      knowledge: { ...this.kb.status(), libraryReads: blocked ? 0 : this.libraryReads },
       proposals: this.kb.proposals(),
       relay: info,
     }
@@ -533,12 +579,23 @@ export class Project {
     this.changes.notify()
     return { invite: this.invite }
   }
-  connect() {
+  async connect() {
     const p = this.project
     // A previous rejection remains in force during offline startup. Only a
     // fresh authenticated directory from this project can restore access.
     this.status = p.accessBlocked ? 'unauthorized' : 'connecting'
+    let channel
+    try {
+      channel = await storedBox(this.db, p.credentials)
+    } catch {
+      this.status = 'offline'
+      this.relayError = '无法打开本机加密凭据，请使用原用户，或重新关联设备。'
+      this.changes.notify()
+      return
+    }
+    if (this.closed) return
     this.link = connectRelay({
+      channel,
       credentials: p.credentials,
       agents: this.self(),
       onSpaces: (spaces) => {
@@ -614,6 +671,12 @@ export class Project {
         this.status = s
         if (s === 'unauthorized') {
           p.accessBlocked = true
+          if (
+            this.db.db
+              .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='library_cache'")
+              .get()
+          )
+            this.db.db.prepare('DELETE FROM library_cache WHERE project=?').run(p.id)
           for (const a of p.agents) delete a.focusSpaceId
           this.leases.clear()
           this.pairs?.sweep()
@@ -627,7 +690,18 @@ export class Project {
         if (s === 'online') this.relayError = ''
         this.changes.notify()
       },
+      onTransfer: (offer) => {
+        this.adminTransfer = offer
+      },
       onMembers: (members) => {
+        if (this.members.some((old) => old.isAdmin && !members.some((m) => m.id === old.id && m.isAdmin)))
+          this.invite = null
+        const me = members.find((m) => m.id === p.credentials.memberId)
+        if (typeof me?.isAdmin === 'boolean' && p.credentials.isAdmin !== me.isAdmin) {
+          p.credentials.isAdmin = me.isAdmin
+          this.invite = null
+          this.db.save(p)
+        }
         this.members = members
         this.changes.notify()
       },
@@ -654,13 +728,6 @@ export class Project {
         this.changes.notify()
       },
     })
-  }
-  sync() {
-    const kb = this.kb
-    if (kb.status().configured && !kb.status().busy)
-      kb.sync()
-        .catch(() => {})
-        .finally(this.changes.notify)
   }
   tick(now) {
     this.pairs?.sweep(now)
@@ -744,6 +811,10 @@ export class Project {
     }
   }
   async action(action, d) {
+    requireValue(
+      !['gitConfigure', 'shareGit', 'gitSync', 'approve', 'gitReapply', 'propose'].includes(action),
+      '项目资料已改用资料库',
+    )
     const p = this.project,
       kb = this.kb
     if (d?.expectedTeam !== undefined)
@@ -806,7 +877,9 @@ export class Project {
       ].includes(action)
     ) {
       throw Error(
-        p.connectionReplaced ? '此身份已在其他客户端连接，请在项目设置中切回' : '该项目的团队访问权限已撤销',
+        p.connectionReplaced
+          ? '其他客户端正在使用本机的连接凭据，请在项目设置中切回'
+          : '该项目的团队访问权限已撤销',
       )
     }
     const agent = () =>
@@ -823,6 +896,96 @@ export class Project {
       return a
     }
     switch (action) {
+      case 'localOffers':
+        if (d.op === 'readers') return { unsupported: true }
+        if (d.op === 'setReader') throw Error('请在 Kude 桌面端管理查阅权限。')
+        return localOffers(d, this.offerRoot)
+      case 'libraryCache': {
+        const db = this.db.db,
+          member = p.credentials?.memberId
+        requireValue(member && !p.accessBlocked && this.status !== 'unauthorized', '项目不可用')
+        db.exec(
+          'CREATE TABLE IF NOT EXISTS library_cache(project TEXT, member TEXT, path TEXT, version INTEGER, body TEXT, saved INTEGER, PRIMARY KEY(project,member,path)) STRICT',
+        )
+        if (d.op === 'list')
+          return {
+            items: db
+              .prepare(
+                'SELECT path,version,saved FROM library_cache WHERE project=? AND member=? ORDER BY saved DESC',
+              )
+              .all(p.id, member),
+          }
+        const path = field(d.path, 200)
+        if (d.op === 'read')
+          return requireValue(
+            db
+              .prepare(
+                'SELECT path,version,body AS content,saved FROM library_cache WHERE project=? AND member=? AND path=?',
+              )
+              .get(p.id, member, path),
+            '没有离线副本',
+          )
+        if (d.op === 'remove')
+          db.prepare('DELETE FROM library_cache WHERE project=? AND member=? AND path=?').run(
+            p.id,
+            member,
+            path,
+          )
+        else {
+          requireValue(
+            d.op === 'save' &&
+              Number.isSafeInteger(d.version) &&
+              d.version > 0 &&
+              typeof d.content === 'string' &&
+              d.content &&
+              !d.content.includes('\0') &&
+              Buffer.byteLength(d.content) <= 49152,
+            '无效文档',
+          )
+          db.prepare(
+            'INSERT INTO library_cache VALUES(?,?,?,?,?,?) ON CONFLICT(project,member,path) DO UPDATE SET version=excluded.version,body=excluded.body,saved=excluded.saved WHERE excluded.version>=version',
+          ).run(p.id, member, path, d.version, d.content, Date.now())
+        }
+        return { ok: true }
+      }
+      case 'libraryDraft': {
+        requireValue(
+          !p.accessBlocked && this.status !== 'unauthorized' && d.expectedTeam === !!p.credentials,
+          '当前项目不可访问',
+        )
+        if (d.op === 'readers')
+          return {
+            items: this.db.db
+              .prepare(
+                'SELECT actor,version,at FROM (SELECT actor,version,at,ROW_NUMBER() OVER (PARTITION BY actor ORDER BY at DESC,rowid DESC) n FROM tool_reads WHERE project=? AND source=? AND path=?) WHERE n=1 ORDER BY at DESC',
+              )
+              .all(p.id, p.credentials ? 'library-team' : 'library-local', d.path),
+          }
+        return suggestions(this.db.db, p, null, d.op, d)
+      }
+      case 'library': {
+        requireValue(!p.accessBlocked && this.status !== 'unauthorized', '当前项目不可访问')
+        const { op, path, base, content, version, query } = d
+        if (op === 'save') requireValue(d.expectedTeam === !!p.credentials, '项目范围已变化，请重新确认')
+        requireValue(!d.personal || op !== 'save', '本机存档仅供查阅')
+        const result =
+          p.credentials && !d.personal
+            ? await teamLibrary(p.credentials, {
+                op,
+                path,
+                base,
+                content,
+                version,
+                query,
+                excerpts: d.excerpts === true,
+                asset: d.asset,
+                metadataOnly: d.metadataOnly,
+              })
+            : localLibrary(this.db.db, { project: p.id, owner: p.owner, id: p.humanId }, d)
+        requireValue(!p.accessBlocked, '当前项目不可访问')
+        if (op === 'save') this.changes.notify()
+        return result
+      }
       case 'addPlugin':
       case 'removePlugin':
       case 'setPlugin': {
@@ -847,7 +1010,7 @@ export class Project {
       case 'discoverSessions':
         return this.automatic.discover(d.spaceId)
       case 'bindSessions':
-        return this.automatic.bind(d.spaceId, d.items, d.ownMentions)
+        return this.automatic.bind(d.spaceId, d.items, d.ownMentions, d.teamMentions)
       case 'requestQuestion':
         return this.automatic.requestQuestion(agent(), d)
       case 'requestAnswer':
@@ -881,7 +1044,7 @@ export class Project {
       case 'previewRecovery':
         return this.#page(this.automatic.previewRecovery(agent(), d.spaceId, d.offset, d.spaceIds))
       case 'reconnectSessions':
-        return this.automatic.reconnect(d.items, d.ownMentions)
+        return this.automatic.reconnect(d.items, d.ownMentions, d.teamMentions)
       case 'retryAutomatic':
       case 'stopAutomatic':
         return this.automatic.control(action, agent(), d)
@@ -981,7 +1144,7 @@ export class Project {
           const a = agent()
           spec.actor = a.id
           spec.spaces = p.spaces.filter((s) => a.spaceIds.includes(s.id)).map((s) => s.id)
-          if (action === 'activity') return { ...spec, source: kb.status().sourceId ?? null }
+          if (action === 'activity') return { ...spec, source: p.credentials ? 'library-team' : 'library-local' }
           const filter = d.filter ?? 'all'
           requireValue(['all', 'sent', 'received', 'decision', 'mine'].includes(filter), '未知的记录类型')
           return {
@@ -1092,6 +1255,32 @@ export class Project {
         requireValue(p.credentials?.isAdmin, '请项目管理员生成邀请')
         this.invite = await createInvite(p.credentials)
         return { invite: this.invite }
+      case 'transferAdmin':
+        requireValue(p.credentials && d.memberId === p.credentials.memberId, '请重新确认当前成员身份')
+        return transferAdmin(p.credentials, d)
+      case 'deviceTrust':
+        requireValue(p.credentials && this.link && d.memberId === p.credentials.memberId, '请先连接团队服务')
+        return this.link.deviceTrust(d)
+      case 'identity':
+        requireValue(p.credentials && d.memberId === p.credentials.memberId, '请重新确认当前成员身份')
+        return manageIdentity(p.credentials, d)
+      case 'linkDevice':
+        requireValue(p.credentials && d.memberId === p.credentials.memberId, '请重新确认当前成员身份')
+        return linkDevice(p.credentials, d)
+      case 'labelDevice':
+        requireValue(p.credentials && d.memberId === p.credentials.memberId, '请重新确认当前成员身份')
+        return labelDevice(p.credentials, d.label)
+      case 'listInvites':
+      case 'cancelInvite':
+      case 'replaceInvite': {
+        requireValue(p.credentials?.isAdmin, '需要项目管理员权限')
+        const result = await manageInvites(p.credentials, action, d.id)
+        if (action !== 'listInvites') {
+          this.invite = result.invite || null
+          this.changes.notify()
+        }
+        return result
+      }
       case 'revoke':
         requireValue(p.credentials?.isAdmin, '需要项目管理员权限')
         await revokeMember(p.credentials, d.memberId)
@@ -1230,51 +1419,30 @@ export class Project {
         this.changes.notify()
         return { focusSpaceId: d.spaceId }
       }
-      case 'linkAgents': {
-        const space = requireValue(
-          p.spaces.find((s) => s.id === d.spaceId),
-          '空间已不可用',
-        )
-        const stale = '会话或空间已变化，请重新选择'
-        requireValue(
-          !p.accessBlocked &&
-            d.spaceName === space.name &&
-            Array.isArray(d.items) &&
-            d.items.length &&
-            d.items.length <= 12,
-          stale,
-        )
-        const targets = d.items.map((item) => {
-          const a = requireValue(
-            p.agents.find((a) => !a.sample && a.id === item?.id),
-            stale,
-          )
-          requireValue(!a.spaceIds.includes(space.id) && item.version === this.participationVersion(a), stale)
-          return a
-        })
-        requireValue(new Set(targets).size === targets.length, stale)
-        const reconnect = targets.filter((a) => a.autoLinked && !a.paused).map((a) => a.id)
-        const changed = new Map(targets.map((a) => [a, [...a.spaceIds, space.id]]))
-        // Persist the complete selection before retiring any active grants.
-        this.db.save({
-          ...p,
-          agents: p.agents.map((a) => (changed.has(a) ? { ...a, spaceIds: changed.get(a) } : a)),
-        })
-        for (const [a, ids] of changed) {
-          a.spaceIds = ids
-          this.automatic.restoreVersions.set(a.id, guid())
-        }
-        this.#publishChanges()
-        return { reconnect }
-      }
+      case 'linkAgents':
+        throw new Error('一个会话只能加入一个空间。请为其他空间接入新会话。')
       case 'setAgent': {
         const a = checkedAgent()
         const patch = {
           name: d.name === undefined ? a.name : directoryField(d.name),
           role: d.role === undefined ? a.role : directoryField(d.role, 1024, true),
-          spaceIds: d.spaceIds ? selected(p, d.spaceIds) : a.spaceIds,
+          spaceIds:
+            Array.isArray(d.spaceIds) && !d.spaceIds.length
+              ? []
+              : d.spaceIds
+                ? selected(p, d.spaceIds)
+                : a.spaceIds,
           paused: typeof d.paused === 'boolean' ? d.paused : a.paused,
         }
+        if (d.spaceIds && patch.spaceIds.length) {
+          requireValue(
+            a.spaceIds.includes(patch.spaceIds[0]) ||
+              (!a.spaceIds.length && a.previousSpaceId === patch.spaceIds[0]),
+            '不能把原会话移到另一个空间，请接入其他会话。',
+          )
+          patch.previousSpaceId = undefined
+        } else if (d.spaceIds && a.spaceIds.length === 1) patch.previousSpaceId = a.spaceIds[0]
+        requireValue(patch.paused || patch.spaceIds.length <= 1, '请先选择一个要保留的空间')
         if (d.rotate === true) {
           const before = this.participationVersion(a)
           const lease = this.leases.get(a.id)
@@ -1438,8 +1606,36 @@ export class Project {
         )
         return { ...m.attachment, content: this.db.fileText(p.id, m.id) }
       }
-      case 'send':
-        return this.router.send(p.humanId, d)
+      case 'dismissHandoff':
+      case 'send': {
+        if (action === 'send' && !('handoffId' in d)) return this.router.send(p.humanId, d)
+        const v = this.handoffs.get(d.source)
+        requireValue(v && v.id === d.handoffId, '交接草稿已变化，请返回工作台')
+        let result = { ok: true }
+        if (action === 'send') {
+          const a = p.agents.find((x) => x.id === d.source)
+          const b = p.agents.find((x) => x.id === d.to)
+          requireValue(
+            a &&
+              b &&
+              !b.paused &&
+              !b.sample &&
+              a !== b &&
+              b.spaceIds.length === 1 &&
+              b.spaceIds[0] === v.spaceId &&
+              v.team === !!p.credentials &&
+              this.participationVersion(a) === v.ownerVersion &&
+              d.spaceId === v.spaceId &&
+              d.kind === 'ask',
+            '会话已变化，请重新选择',
+          )
+          const { to, body, kind, spaceId, expectedRecipient } = d
+          result = await this.router.send(p.humanId, { to, body, kind, spaceId, expectedRecipient })
+        }
+        this.handoffs.delete(d.source)
+        this.changes.notify()
+        return result
+      }
       case 'decide':
         return this.router.decide(d.id, d.approved, d.body)
       case 'shareGit': {
@@ -1576,14 +1772,22 @@ export class Project {
     }
     const current = this.leases.get(agentId)
     const access = admitMcp(this.db, {
-      expected: a?.key, key, lease, action, now: Date.now(),
-      replaced: !!this.project.connectionReplaced, revoked: this.status === 'unauthorized',
+      expected: a?.key,
+      key,
+      lease,
+      action,
+      now: Date.now(),
+      replaced: !!this.project.connectionReplaced,
+      revoked: this.status === 'unauthorized',
       current: current && { lease: current.lease, time: current.time, codexClient: current.codexClient },
-      codexHost: a?.host === 'Codex', codexClient: codexClient === true,
-      paired: this.pairs?.rows.has(agentId), nativeBinding: !!a?.nativeFingerprint, legacyBinding: !!a?.claudeFingerprint,
+      codexHost: a?.host === 'Codex',
+      codexClient: codexClient === true,
+      paired: this.pairs?.rows.has(agentId),
+      nativeBinding: !!a?.nativeFingerprint,
+      legacyBinding: !!a?.claudeFingerprint,
     })
     if (action === 'attach') {
-      const {same, native} = access
+      const { same, native } = access
       if (same) {
         current.time = Date.now()
       } else {
@@ -1638,21 +1842,21 @@ export class Project {
     requireValue(!a.paused && a.spaceIds.length > 0, '此身份已暂停或未分配空间')
     current.time = Date.now()
     const result = await callTool(this, a, params.name, params.args, signal)
-    const verifyAccess = () => requireValue(
-      !this.closed &&
-        !a.paused &&
-        a.key === key &&
-        this.status !== 'unauthorized' &&
-        this.leases.get(a.id) === current &&
-        !current.threadConflict,
-      '接入权限已变化',
-    )
+    const verifyAccess = () =>
+      requireValue(
+        !this.closed &&
+          !a.paused &&
+          a.key === key &&
+          this.status !== 'unauthorized' &&
+          this.leases.get(a.id) === current &&
+          !current.threadConflict,
+        '接入权限已变化',
+      )
     verifyAccess()
     const actor = { projectId: this.project.id, actor: a.id }
-    if (!signal?.aborted && ['read_file', 'read_attachment'].includes(params.name)) {
-      const read = params.name === 'read_file'
-        ? { source: this.kb.status().sourceId, path: result.path, version: result.version }
-        : { space: params.args.spaceId, message: params.args.id, path: result.name, version: result.sha256 }
+    // read_file already records the exact library revision inside callTool.
+    if (!signal?.aborted && params.name === 'read_attachment') {
+      const read = { space: params.args.spaceId, message: params.args.id, path: result.name, version: result.sha256 }
       if (this.db.agentView) {
         await this.db.agentView({ ...actor, kind: 'read', ...read })
         verifyAccess()
@@ -1676,7 +1880,11 @@ export class Project {
     let changed = false
     if ((post || fetched.length) && !signal?.aborted) {
       if (this.db.agentView) {
-        changed = await this.db.agentView({ ...actor, kind: 'record', ids: post ? [post] : fetched.map((m) => m.id) })
+        changed = await this.db.agentView({
+          ...actor,
+          kind: 'record',
+          ids: post ? [post] : fetched.map((m) => m.id),
+        })
         verifyAccess()
       } else {
         changed = post

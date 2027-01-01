@@ -22,6 +22,7 @@ test('本机按安装目录显示客户端，远端不借用本机同名插件�
   assert.equal(hostLabel({ ...a, pluginId: 'config' }), '其他 Agent')
   assert.equal(hostLabel({ local: true, host: 'Other' }), '其他 Agent')
   assert.equal(hostLabel({ host: 'Codex' }), 'Codex')
+  assert.equal(hostLabel({ host: 'Codex', local: false }), '')
 })
 
 test('Hermes 生成专用的 MCP 配置，路径作为字符串逐项保留', () => {

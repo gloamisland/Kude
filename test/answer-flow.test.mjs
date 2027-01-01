@@ -221,7 +221,18 @@ test('跨网关按职责找到协作者，单次授权只答第一条，原线�
   const { a, b, spaceId, front, back, sender, arm, ask, notice, notices, read, answer, live, call } =
     await team(t)
   const found = await sender.call('find_context', { spaceId, query: '退款 币种' })
-  assert.equal(found.knowledge.status, 'unconfigured')
+  // The project library is available even with no linked documents. An
+  // empty space search must still allow discovery of the right teammate.
+  assert.deepEqual(found.knowledge, {
+    configured: true,
+    source: 'library',
+    scope: 'linkedTitles',
+    files: [],
+    total: 0,
+    truncated: false,
+    search: 'search_files',
+    read: 'read_file',
+  })
   assert.deepEqual(
     found.collaborators.map((row) => row.id),
     [back],

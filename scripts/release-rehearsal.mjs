@@ -1,4 +1,4 @@
-import { testInstaller } from './build-installer.mjs'
+import { testInstaller } from '../test/installer.mjs'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -46,7 +46,8 @@ try {
     WORKSPACE_UPDATE_PUBKEY: config.publicKey,
   })
   npm('package:online')
-  npm('verify:release', '--', '--try')
+  if (process.argv.includes('--installer-only')) npm('verify:release')
+  else npm('verify:release', '--', '--try')
   run('scripts/release-channel.mjs', 'stage')
   run('scripts/release-channel.mjs', 'unsigned')
   for (const { file: zip } of editions)
@@ -73,6 +74,7 @@ try {
 } finally {
   rmSync(sandbox, { recursive: true, force: true, maxRetries: 3 })
 }
+if (process.argv.includes('--installer-only')) process.exit(0)
 run('scripts/desktop-check.mjs')
 npm('smoke')
 // Stock integrations must also work without a script-driver runtime.

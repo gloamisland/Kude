@@ -49,7 +49,8 @@ test('投递详情可逐条核对待发补充，再返回原消息决定是否�
   browser = await chromium.launch({ headless: true, channel: process.env.WORKSPACE_BROWSER || 'msedge' })
   const { page, errors } = await workspacePage(browser, a)
   await page.goto(a.url)
-  await page.locator('.nav').getByTitle('收件箱', { exact: true }).click()
+  await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
+  await page.locator('.hubBar').getByTitle('待办与跟进', { exact: true }).click()
   await page.locator('.inboxTabs button').filter({ hasText: '投递队列' }).click()
   await page.locator('.inboxRows button.task').filter({ hasText: body }).click()
   await page
@@ -179,7 +180,7 @@ test('启动时网关暂时不可用，频繁刷新不会让慢响应一直失�
   await page.evaluate(() => {
     window.focusBurst = setInterval(() => window.dispatchEvent(new Event('focus')), 45)
   })
-  await page.locator('.nav').getByTitle('收件箱', { exact: true }).waitFor({ timeout: 3000 })
+  await page.locator('.nav').getByTitle('工作台', { exact: true }).waitFor({ timeout: 3000 })
   await page.evaluate(() => clearInterval(window.focusBurst))
   await page.locator('.roomLink').filter({ hasText: '综合讨论' }).click()
   const compose = page.locator('#compose')

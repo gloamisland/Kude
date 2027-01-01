@@ -8,15 +8,16 @@ if ($env:KUDE_RUNNER -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or
 }
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
-$old = '0.76.3'
+$old = $env:KUDE_BASE_VERSION
+$hash = $env:KUDE_BASE_SHA256
+if ($old -notmatch '^\d+\.\d+\.\d+$' -or $hash -notmatch '^[a-fA-F0-9]{64}$') { throw 'Expected NSIS preview version and pinned SHA-256' }
 $base = Join-Path $env:RUNNER_TEMP 'Kude Installed'
 $downloads = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'KudeDownloads')
-$installer = Join-Path $downloads.FullName 'Kude-0.76.3-win-x64-setup.exe'
-$hash = 'DA038DACE4B0E225196BA48D40599D583CA0C104C44437C206969C756ADC9632'
+$installer = Join-Path $downloads.FullName "Kude-$old-win-x64-setup.exe"
 $ProgressPreference = 'SilentlyContinue'
-Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/gloamisland/Kude/releases/download/preview-v0.76.3/Kude-0.76.3-win-x64-setup.exe' -OutFile $installer -TimeoutSec 120
+Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/gloamisland/Kude/releases/download/preview-v$old/Kude-$old-win-x64-setup.exe" -OutFile $installer -TimeoutSec 120
 if ((Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash -ne $hash) { throw 'Unexpected installer digest' }
-$setup = Start-Process -FilePath $installer -ArgumentList "--install-dir ""$base""" -PassThru -Wait -WindowStyle Hidden
+$setup = Start-Process -FilePath $installer -ArgumentList "/S /D=$base" -PassThru -Wait -WindowStyle Hidden
 if ($setup.ExitCode -ne 0) { throw "Setup returned $($setup.ExitCode)" }
 
 function Read-KudeRecord($name) {
@@ -26,10 +27,11 @@ function Read-KudeRecord($name) {
 
 function Assert-KudeInstall($version) {
     $reg = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kude'
-    $link = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Kude.lnk'
+    $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Kude.lnk'
+    if (!(Test-Path -LiteralPath $link)) { throw 'Missing Start menu shortcut' }
     $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
-    if ((Read-KudeRecord 'installed.json').version -ne $version -or $reg.DisplayVersion -ne $version -or
-        $reg.InstallLocation -ne $base -or $target -ne "$base\$version\Kude.exe") {
+    if (!(Test-Path -LiteralPath (Join-Path $base 'uninstall.exe')) -or $reg.DisplayVersion -ne $version -or
+        $reg.InstallLocation -ne $base -or $target -ne "$base\Kude.exe") {
         throw "Install marker, uninstall registration or shortcut mismatch for $version"
     }
 }
@@ -84,7 +86,7 @@ function Invoke-KudeButton($button) {
 
 Assert-KudeInstall $old
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
-$client = Start-Process -FilePath "$base\$old\Kude.exe" -WorkingDirectory "$base\$old" -PassThru
+$client = Start-Process -FilePath "$base\Kude.exe" -WorkingDirectory $base -PassThru
 Write-Host "Started installed preview $old, waiting for automatic download."
 $button = Wait-KudeButton $client '^版本更新\s*·\s*\d+\.\d+\.\d+$' 290
 $next = [regex]::Match($button.Current.Name, '\d+\.\d+\.\d+').Value
@@ -103,11 +105,11 @@ do {
     $owner = Read-KudeRecord 'data\desktop-owner.json'
     if ($client.HasExited -and $owner.version -eq $next -and $owner.pid -ne $client.Id) {
         $new = Get-Process -Id $owner.pid
-        if ($new.Path -ne "$base\$next\Kude.exe") { throw 'Unexpected restart path' }
+        if ($new.Path -ne "$base\Kude.exe") { throw 'Unexpected restart path' }
         Assert-KudeInstall $next
         $null = Wait-KudeButton $new '^版本与更新$' 40
         Write-Host "Confirmed $old -> $next, new desktop owner and UI, install location, shortcut and uninstall entry."
         exit 0
     }
 } while ([DateTime]::UtcNow -lt $end)
-throw "No confirmed restart. Install record: $((Read-KudeRecord 'installed.json').version), owner: $($owner.version)"
+throw "No confirmed restart. Previous version $old, owner: $($owner.version)"

@@ -13,7 +13,7 @@ import {
   X,
   Activity,
   PanelsTopLeft,
-  Inbox,
+  ListChecks,
   Users,
   BookOpen,
   SlidersHorizontal,
@@ -22,10 +22,10 @@ import {
 // The sidebar, page heading and command palette share the same identity.
 export const workspacePages = {
   overview: { title: '项目总览', icon: PanelsTopLeft },
-  inbox: { title: '收件箱', icon: Inbox },
+  inbox: { title: '待办与跟进', icon: ListChecks },
   activity: { title: '协作动态', icon: Activity },
   agents: { title: '项目 Agent', icon: Users },
-  library: { title: '项目知识', icon: BookOpen },
+  library: { title: '资料库', icon: BookOpen },
   settings: { title: '项目设置', icon: SlidersHorizontal },
 }
 
@@ -122,9 +122,16 @@ export function ProfileAudience({ ids, previous = [], joining }) {
   const rooms = scope(ids)
   const everyone = rooms.some((s) => !s.memberIds)
   const members = new Set(rooms.flatMap((s) => s.memberIds || []))
-  const peers = (relay.members || []).filter(
-    (m) => m.id !== relay.memberId && (everyone || members.has(m.id)),
-  )
+  const roster = relay.members || []
+  const myself = roster.find((m) => m.id === relay.memberId)?.identityId || relay.memberId
+  const peers = roster.filter((m, index) => {
+    const id = m.identityId || m.id
+    return (
+      id !== myself &&
+      (everyone || members.has(id)) &&
+      roster.findIndex((x) => (x.identityId || x.id) === id) === index
+    )
+  })
   const newlyPublic = (keys) => keys.length > 0 && !scope(keys).some((s) => !s.memberIds)
   const expanded =
     everyone && (joining ? joining.some((a) => newlyPublic(a.spaceIds)) : newlyPublic(previous))
@@ -190,7 +197,7 @@ export function noticeLabel(live) {
 }
 export function inboxIssue(a) {
   if (a?.automatic?.awaitingPermission) return '待确认权限'
-  if (a?.automatic?.status === 'failed') return '收信异常'
+  if (a?.automatic?.status === 'failed') return '连接异常'
   if (a?.automatic?.checking && a.automatic.status !== 'offline') return '检查中'
   return ''
 }
@@ -201,6 +208,9 @@ export function onlineSession(a) {
   return !!a?.online && !a.sample && !sessionWarning(a) && a.automatic?.status !== 'offline'
 }
 export function status(a) {
+  if (a?.deliveryHold === 'unverified') return '待核对设备'
+  if (a?.deliveryHold === 'changed') return '设备密钥已变更'
+  if (a?.deliveryHold === 'unsupported') return '待对方升级'
   if (a?.sample) return '演示会话'
   if (a?.paused) return '已暂停'
   if (a?.threadConflict) return '线程不符'
@@ -208,7 +218,7 @@ export function status(a) {
   const issue = inboxIssue(a)
   if (issue) return issue
   if (onlineSession(a)) return '在线'
-  if (a?.gatewayOnline) return '离线，可收件'
+  if (a?.gatewayOnline) return '会话离线'
   return '离线'
 }
 export function rosterPresence(agents) {
@@ -313,9 +323,7 @@ export function HostGlyph({ id, size = 18 }) {
     </svg>
   )
 }
-export function Avatar({ a, size = 24, dot = true }) {
-  const id = a?.pluginId || packagedByLabel.get(a?.host)?.id
-  const driver = useDriver(id)
+export function Avatar({ a, size = 24, dot = true, showHost = false }) {
   const type = human(a) ? 'user' : 'session'
   const tone = [...String(a?.name || '')].reduce((v, c) => v + c.charCodeAt(0), 0) % 5
   return (
@@ -325,14 +333,24 @@ export function Avatar({ a, size = 24, dot = true }) {
       title={
         (a?.name || '未知成员') +
         ' · ' +
-        (human(a) ? '成员' : a?.host === 'Other' ? driver?.label || 'Agent' : a?.host || 'Agent') +
+        (human(a) ? '成员' : '会话') +
         (dot || a?.sample ? ' · ' + status(a) : '')
       }
     >
       {type === 'user' ? (
         [...(a.name || a.owner || '我')][0]
+      ) : showHost && a?.local !== false ? (
+        <HostGlyph
+          id={a?.pluginId || packagedByLabel.get(a?.host)?.id}
+          size={Math.max(12, Math.round(size * 0.84))}
+        />
       ) : (
-        <HostGlyph id={id} size={Math.max(12, Math.round(size * 0.84))} />
+        <Bot
+          size={Math.max(13, Math.round(size * 0.8))}
+          strokeWidth={1.65}
+          className="toolGlyph"
+          aria-hidden="true"
+        />
       )}
       {dot && !a?.sample && (
         <span className={'light ' + (sessionWarning(a) ? 'away' : onlineSession(a) ? 'online' : '')} />
@@ -512,6 +530,34 @@ export function CopyButton({ text, title = '复制', labelled = false, onFail })
     </IconButton>
   )
 }
+export function CommandHelp({ cmd, prompt = '' }) {
+  return (
+    <details className="commandHelp">
+      <summary>在 Agent 里用快捷指令</summary>
+      <p>
+        {prompt
+          ? '复制时会带上上面的要求，也可以直接输入指令。'
+          : '在原会话中输入指令，后面可以补充交接范围。'}
+      </p>
+      {[
+        ['Codex', '$kude:' + cmd],
+        ['Claude Code', '/kude:' + cmd],
+        ['DeepSeek Harness', '/kude-' + cmd],
+      ].map(([name, command]) => (
+        <div key={name}>
+          <span>{name}</span>
+          <code>{command}</code>
+          <CopyButton
+            key={command}
+            title={'复制 ' + name + ' 指令'}
+            text={command + (prompt ? ' ' + prompt : '')}
+          />
+        </div>
+      ))}
+      <small>在 DeepSeek Harness 输入 /kude 查看用法。没有快捷指令时，直接描述你的需求。</small>
+    </details>
+  )
+}
 export function FileIcon({ path }) {
   const ext = path.split('.').at(-1).toLowerCase()
   const code = ['ts', 'rs', 'js', 'py', 'json', 'yml', 'yaml', 'go', 'css', 'html', 'jsx', 'tsx'].includes(
@@ -672,7 +718,7 @@ export function Modal({
         {children}
         {pendingInboxLabel && (
           <div className="pendingInbox" role="status">
-            {pendingInboxLabel === '协作动态' ? <Activity size={15} /> : <Inbox size={15} />}
+            {pendingInboxLabel === '协作动态' ? <Activity size={15} /> : <ListChecks size={15} />}
             <span>
               {inboxAccepted ? '编辑结束后打开' : '稍后查看'}「{pendingInboxLabel}」
               {inboxAccepted ? '' : '？'}
@@ -713,10 +759,11 @@ export function useOutside(element, handler, active = true) {
     }
   }, [active, element, handler])
 }
-export function useQuery(action, args = {}, deps = []) {
+export function useQuery(action, args = {}, deps = [], keepWithin) {
   const { request } = useApp()
   const [result, set] = useState({ loading: true })
-  const key = JSON.stringify([action, args, ...deps])
+  const key = JSON.stringify([action, args, keepWithin, ...deps])
+  const scope = action && keepWithin ? JSON.stringify([action, args, keepWithin]) : null
   useEffect(() => {
     let alive = true
     if (!action) {
@@ -727,7 +774,7 @@ export function useQuery(action, args = {}, deps = []) {
       () => {
         request(action, args)
           .then((data) => {
-            if (alive) set({ data, key })
+            if (alive) set({ data, key, scope })
           })
           .catch((e) => {
             if (alive) set({ error: e.message, key })
@@ -740,5 +787,7 @@ export function useQuery(action, args = {}, deps = []) {
       clearTimeout(handle)
     }
   }, [key, request])
-  return result.key === key ? result : { loading: true }
+  return result.key === key
+    ? result
+    : { loading: true, data: scope && scope === result.scope ? result.data : undefined }
 }

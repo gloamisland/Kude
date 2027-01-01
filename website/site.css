@@ -4,14 +4,14 @@
 :root {
   color-scheme: dark;
   --ink: #f4f3f1;
-  --paper: #101011;
+  --paper: #0d0e10;
   --muted: #ababaf;
   --line: #323236;
   --hint: #929297;
-  --copper: #ffa86a;
+  --signal: #c6d6f8;
   --secondary: #bdbdc5;
   --strong: #dbdbdf;
-  --panel: #19191b;
+  --panel: #131518;
   --panel-hover: #262629;
   --raised: #1e1e22;
   --chip: #36363b;
@@ -24,11 +24,11 @@
   --reject: #ffb3ac;
   --reject-bg: #432b2a;
   --warm-bg: #372a23;
-  --accent: #ffb57f;
-  --accent-ink: #281a10;
-  --accent-hover: #ffc7a0;
+  --accent: #aec8f8;
+  --accent-ink: #111925;
+  --accent-hover: #cbdcff;
   --shadow: #0006;
-  --glow: #e889433d;
+  --glow: #679aff26;
   --viewer-bg: #0b0b0dfc;
   --primary: #f5f4f2;
   --primary-hover: #dcdcd9;
@@ -50,11 +50,11 @@
 :root[data-theme='light'] {
   color-scheme: light;
   --ink: #201f22;
-  --paper: #faf9f6;
+  --paper: #f9fafb;
   --muted: #5b5a62;
   --line: #dddcd6;
   --hint: #68686e;
-  --copper: #993f0b;
+  --signal: #324f7e;
   --secondary: #505057;
   --strong: #37373b;
   --panel: #ffffff;
@@ -70,11 +70,11 @@
   --reject: #982f29;
   --reject-bg: #ffe7e5;
   --warm-bg: #fce9d9;
-  --accent: #9e450c;
+  --accent: #295999;
   --accent-ink: #ffffff;
-  --accent-hover: #853e0f;
-  --shadow: #43240312;
-  --glow: #ce71392a;
+  --accent-hover: #214879;
+  --shadow: #00244312;
+  --glow: #709be526;
   --viewer-bg: #f6f5f4fc;
   --primary: #232327;
   --primary-hover: #3d3d45;
@@ -144,7 +144,7 @@ a {
   text-decoration: none;
 }
 :focus-visible {
-  outline: 2px solid var(--copper);
+  outline: 2px solid var(--signal);
   outline-offset: 4px;
 }
 .skip {
@@ -258,10 +258,10 @@ footer a:hover {
   display: block;
   width: 22px;
   height: 2px;
-  background: var(--copper);
+  background: var(--signal);
 }
 .hero {
-  padding: clamp(46px, 5.1vw, 82px) 0 clamp(58px, 6.5vw, 94px);
+  padding: clamp(44px, 5vw, 76px) 0 34px;
   position: relative;
   isolation: isolate;
 }
@@ -269,7 +269,7 @@ footer a:hover {
   text-align: center;
 }
 h1 {
-  font-size: clamp(44px, 5.45vw, 80px);
+  font-size: clamp(42px, 4.7vw, 68px);
   line-height: 1.2;
   font-weight: 650;
   letter-spacing: -0.055em;
@@ -282,11 +282,11 @@ h1 span {
   white-space: nowrap;
 }
 h1 em {
-  color: var(--copper);
+  color: var(--signal);
   font: inherit;
 }
 .pitch p {
-  margin: 23px auto 28px;
+  margin: 18px auto 24px;
   font-size: clamp(16px, 1.32vw, 18px);
   color: var(--secondary);
   line-height: 1.8;
@@ -318,7 +318,7 @@ h1 em {
   border-color: var(--edge-dark);
 }
 .brand svg {
-  color: var(--copper);
+  color: var(--ink);
 }
 .actions,
 .columns > div,
@@ -371,43 +371,63 @@ summary:hover {
   margin-bottom: 34px;
   text-wrap: balance;
 }
-.tour-grid {
-  grid-template-columns: 1fr 2fr;
-  gap: 4%;
-  align-items: center;
+.pitch small {
+  display: block;
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--muted);
 }
+#tour {
+  max-width: 1040px;
+  margin: 0 auto clamp(44px, 6vw, 84px);
+  isolation: isolate;
+}
+.tour-grid { display: block; }
 .steps {
-  flex-direction: column;
-  gap: 6px;
-}
-.step-description {
-  display: none;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 4px;
+  gap: 2px;
 }
 .steps button {
-  display: block;
-  text-align: left;
-  width: 100%;
-  padding: 15px 18px;
+  padding: 8px 20px;
+  border: 1px solid transparent;
   color: var(--muted);
-  border-radius: 10px;
+  border-radius: 8px;
   font-size: 14px;
+  justify-content: center;
+  transition: color 120ms, background-color 120ms;
 }
-.steps b {
-  display: block;
+.steps b { font-weight: 550; }
+.steps button:hover { color: var(--ink); }
+.steps [aria-pressed='true'] {
+  background: var(--pressed);
+  border-color: var(--edge);
   color: var(--ink);
-  font-size: 16px;
-  margin-bottom: 4px;
+  box-shadow: 0 1px 4px var(--shadow);
 }
-.steps [aria-pressed='true'],
-.steps button:hover {
-  background: var(--raised);
+#tour figcaption {
+  text-align: left;
+  margin: 22px auto 0;
+  padding: 0 4px;
+  font-size: 15px;
 }
-.steps [aria-pressed='true'] b {
-  color: var(--accent);
-}
+#tour figcaption strong { color: var(--ink); font-size: 17px; }
+#tour figcaption a { color: var(--accent); }
+.step-description { margin-top: 4px; color: var(--secondary); }
+#how h2 { margin-bottom: 14px; }
+#how p { max-width: 740px; color: var(--secondary); font-size: 16px; }
+#how .network { margin-top: 30px; }
 .zoom {
   width: 100%;
-  aspect-ratio: 1.7;
+  aspect-ratio: 1260 / 800;
+  background: #101114;
+  border-radius: 11px;
+  box-shadow: 0 0 0 1px var(--edge), 0 0 0 7px var(--panel), 0 0 0 8px var(--line), 0 18px 55px var(--shadow), 0 -20px 110px var(--glow);
   position: relative;
   justify-content: center;
   cursor: zoom-in;
@@ -419,6 +439,9 @@ summary:hover {
   object-fit: contain;
   border-radius: 10px;
 }
+.zoom svg { opacity: 0; }
+.zoom:is(:hover, :focus-visible) svg { opacity: 1; }
+@media (hover: none) { .zoom svg { opacity: 1; bottom: 10px; top: auto; } }
 .zoom svg,
 dialog button {
   position: absolute;
@@ -496,6 +519,8 @@ dialog button {
 .split img {
   justify-self: center;
   max-height: 340px;
+  max-width: 100%;
+  margin-inline: auto;
 }
 .columns > div {
   align-items: flex-start;
@@ -541,14 +566,6 @@ footer b {
   nav {
     gap: 14px;
   }
-  .tour-grid {
-    grid-template-columns: 1fr;
-    gap: 22px;
-  }
-  .steps {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
   .split img {
     max-width: 100%;
   }
@@ -577,33 +594,12 @@ footer b {
     grid-template-columns: 1fr;
     gap: 12px;
   }
-  #tour .steps button {
-    padding: 10px;
-    border: 1px solid var(--line);
-  }
-  #tour .steps [aria-pressed='true'] {
-    border-color: var(--accent);
-  }
-  #tour .steps b {
-    margin: 0;
-    font-size: 14px;
-  }
-  .steps b span {
-    display: block;
-    font: 12px var(--mono);
-    margin-bottom: 4px;
-  }
-  .tour-grid:has(.step-description:not(:empty)) .step-summary {
-    display: none;
-  }
-  .step-description:not(:empty) {
-    display: block;
-    font-size: 14px;
-    line-height: 1.6;
-    min-height: 4.8em;
-    margin: 0 0 12px;
-    color: var(--secondary);
-  }
+  .steps { width: 100%; }
+  .steps button { min-width: 0; flex: 1; padding: 9px 1px; font-size: 12px; line-height: 1.25; }
+  :lang(en).steps { display: grid; grid-template-columns: 1fr 1fr; }
+  #tour figcaption { font-size: 14px; min-height: 138px; align-content: start; }
+  #tour { padding-inline: 6px; }
+  .zoom svg { width: 26px; height: 26px; padding: 5px; }
   .pitch .actions {
     gap: 8px;
     flex-wrap: wrap;
@@ -693,16 +689,16 @@ footer b {
 }
 .rail,
 .branch {
-  stroke: color-mix(in srgb, var(--copper) 54%, var(--edge));
+  stroke: color-mix(in srgb, var(--signal) 54%, var(--edge));
   stroke-width: 1.4;
 }
 .branch {
   stroke-dasharray: 4 6;
-  stroke: var(--copper);
+  stroke: var(--signal);
   opacity: 0.76;
 }
 .pulse {
-  stroke: var(--copper);
+  stroke: var(--signal);
   stroke-width: 2.6;
   stroke-dasharray: 12 112;
   stroke-dashoffset: 14;
@@ -750,16 +746,16 @@ footer b {
   gap: 10px;
   justify-content: center;
   padding: 0;
-  border-color: color-mix(in srgb, var(--copper) 30%, var(--line));
+  border-color: color-mix(in srgb, var(--signal) 30%, var(--line));
 }
 .project-node svg {
-  color: var(--copper);
+  color: var(--signal);
   width: 19px;
   height: 19px;
 }
 .project-node:hover,
 .project-node:focus-visible {
-  border-color: var(--copper);
+  border-color: var(--signal);
   background: var(--panel-hover);
 }
 .knowledge {
@@ -779,10 +775,10 @@ footer b {
   gap: 3px;
   border-radius: 30px;
   background: linear-gradient(145deg, var(--raised), var(--slot));
-  color: var(--copper);
-  border: 1px solid color-mix(in srgb, var(--copper) 52%, var(--line));
+  color: var(--signal);
+  border: 1px solid color-mix(in srgb, var(--signal) 52%, var(--line));
   box-shadow:
-    0 0 0 7px color-mix(in srgb, var(--copper) 8%, transparent),
+    0 0 0 7px color-mix(in srgb, var(--signal) 8%, transparent),
     0 0 74px 3px var(--glow),
     inset 0 1px #ffffff15;
 }

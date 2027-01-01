@@ -142,11 +142,13 @@ function FollowRecovery({ row }) {
   const actionLabel = {
     agent: '查看收件会话',
     automatic: '管理收件会话',
-    reconnect: '核对恢复收信',
+    reconnect: '检查连接',
   }[action]
   let hint
-  if (target.paused) hint = '恢复协作后，再核对原会话的收信方式。'
-  else if (action === 'reconnect') hint = '核对原会话和待收内容后，可恢复自动收信。'
+  if (target.paused) hint = '会话已暂停。重连会话后，它才能查收这条消息。'
+  else if (auto?.awaitingPermission)
+    hint = '原会话正在等你确认工具权限。请回到 ' + hostLabel(target) + ' 查看请求，无需重复提问。'
+  else if (action === 'reconnect') hint = '核对原会话和待收内容后，可重新连接会话。'
   else if (auto?.status === 'failed' || auto?.status === 'submitted')
     hint = '请先到原窗口查看是否需要批准工具调用。提醒可能还在排队，无需重复发问。'
   else if (auto?.checking && auto.status !== 'offline') hint = '首次连接还在检查中，请留意原窗口的工具审批。'
@@ -157,7 +159,7 @@ function FollowRecovery({ row }) {
       : row.canAccept
         ? '问题已保留，无需重发。也可以接手后以你的身份回复。'
         : '问题已保留。重新接入后，请让原会话查收。'
-  else if (!auto) hint = '本机已收到消息。可以请原会话查收项目收件箱。'
+  else if (!auto) hint = '本机已收到消息。请打开原会话查看消息。'
   else return null
   return (
     <div className="inboxReason followRecovery">
@@ -486,11 +488,7 @@ function AnswerScope({ row, draft, shared, offer, onSelect, changed }) {
         {id !== me.id && (
           <small>
             <bdi>
-              {[
-                a.owner !== a.name && a.owner,
-                a.host === 'Human' ? '项目成员' : hostLabel(a, allPlugins),
-                id.slice(-8),
-              ]
+              {[a.owner !== a.name && a.owner, a.host === 'Human' ? '项目成员' : a.role, id.slice(-8)]
                 .filter(Boolean)
                 .join(' · ')}
             </bdi>
@@ -635,12 +633,12 @@ function AuthorizeAnswer({ row }) {
           {questionName(actor, a.id)} ·{' '}
           {grant.checked
             ? grant.draftOnly
-              ? '已取回问题，等待本机草稿'
-              : '已取回问题，答复尚未发送'
-            : '等待原会话取回问题，尚未发送'}
+              ? '已查收问题，正在等会话拟稿'
+              : '已查收问题，答复尚未发送'
+            : '等待原会话查收问题'}
         </strong>
         <AnswerScope row={row} draft={grant.draftOnly} shared={grant.attachmentConclusion === true} />
-        {grant.automatic && <small>由限时授权触发。取消本题不会取消后续授权，可在「管理收信」中结束。</small>}
+        {grant.automatic && <small>由限时授权触发。取消本题不会取消后续授权，可在「管理连接」中结束。</small>}
         <GrantCountdown
           expiresAt={grant.expiresAt}
           label={grant.draftOnly ? '等待草稿，还剩' : '等待答复，还剩'}
@@ -819,7 +817,7 @@ function InboxPreview({ row, tab, index, count, navigate, action, back, accepted
             </b>
             {source && source.host !== 'Human' && (
               <span className="ell" title={source.owner}>
-                {[hostLabel(source, allPlugins), source.owner].filter(Boolean).join(' · ')}
+                {source.owner}
               </span>
             )}
             {!file && row.to !== '*' && (
@@ -893,7 +891,7 @@ function InboxPreview({ row, tab, index, count, navigate, action, back, accepted
                 }
               >
                 <Bell size={14} />
-                {noticeLabel(source.live) ? '查看收信方式' : '只等这条回复'}
+                {noticeLabel(source.live) ? '查看消息提醒' : '只等这条回复'}
               </button>
             )}
           {response && (
@@ -927,7 +925,7 @@ function InboxPreview({ row, tab, index, count, navigate, action, back, accepted
                         else open('agent', { id: source.id })
                       }}
                     >
-                      {source.automatic ? '管理收信' : canReconnect(source) ? '核对恢复收信' : '查看提问会话'}
+                      {source.automatic ? '管理连接' : canReconnect(source) ? '检查连接' : '查看提问会话'}
                     </button>
                   )}
                 </div>
@@ -1316,7 +1314,7 @@ function InboxContents() {
   return (
     <>
       <PageHeader page="inbox" className="inboxTitle">
-        <div className="inboxTabs pageTabs" onKeyDown={stepButtons} role="group" aria-label="收件箱分类">
+        <div className="inboxTabs pageTabs" onKeyDown={stepButtons} role="group" aria-label="待办与跟进分类">
           {tabs.map(([id, label, n]) => {
             const shown =
               scoped && n
@@ -1364,7 +1362,7 @@ function InboxContents() {
                 <input
                   ref={input}
                   value={query}
-                  aria-label="搜索当前收件箱"
+                  aria-label="搜索当前待办与跟进"
                   aria-keyshortcuts="Control+f Meta+f /"
                   placeholder={tab === 'history' ? '搜索问题、答复或附件名' : '搜索事项、成员或附件名'}
                   title="按 / 搜索当前分类，支持成员、附件名和多个关键词"
@@ -1654,6 +1652,7 @@ function InboxContents() {
 
 export function DeliveryDialog() {
   const {
+    relay,
     modal,
     messages,
     openById,
@@ -1676,6 +1675,7 @@ export function DeliveryDialog() {
     answeredItems.find((m) => m.id === modal.id) ||
     modal.original
   const { data, loading, error } = useQuery('deliveryDetails', { id: modal.id }, [
+    relay.members?.map((m) => [m.id, m.protection]),
     message?.delivery,
     message?.acceptedBy,
     message?.answerId,
@@ -1746,7 +1746,7 @@ export function DeliveryDialog() {
           </IconButton>
         </div>
         {message?.to === '*' && message.kind === 'post' && (
-          <p className="hint">这是空间消息。@ 只提醒会话查收，想收到答复请用「定向消息」提问。</p>
+          <p className="hint">回到原讨论即可回复，或 @ 其他参与者。</p>
         )}
         {message?.kind === 'ask' && data && data.status !== 'cancelled' && (
           <small>问题进度 · {questionOwner({ ...data, to: message.to }, actor, me)}</small>
@@ -1771,9 +1771,7 @@ export function DeliveryDialog() {
                   />
                   <b className="ell">{r.name || '已离开项目'}</b>
                   <small className="ell">
-                    {[r.host === 'Human' ? '项目成员' : hostLabel(actor[r.target] || r, allPlugins), r.owner]
-                      .filter(Boolean)
-                      .join(' · ')}
+                    {[r.host === 'Human' ? '项目成员' : '会话', r.owner].filter(Boolean).join(' · ')}
                   </small>
                   <span className={'inboxState ' + r.state}>
                     {r.blocked ? '原消息已停投' : states[r.state] || r.state}
@@ -1812,6 +1810,15 @@ export function DeliveryDialog() {
                   )}
                   {r.state !== 'queued' && !!r.updatedAt && <small>更新于 {pretty(r.updatedAt)}</small>}
                   {r.reason && <small>{r.reason}</small>}
+                  {r.verifyDevice && (
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => open('verifyRecipient', { peer: r.verifyDevice, back: modal })}
+                    >
+                      核对设备指纹
+                    </button>
+                  )}
                 </div>
                 {r.followUp && (
                   <div className="alert">

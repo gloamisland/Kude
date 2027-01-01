@@ -1,4 +1,4 @@
-import { packagedByLabel } from '../plugins/catalog.mjs'
+import { packagedById, packagedByLabel } from '../plugins/catalog.mjs'
 import { createPortal } from 'react-dom'
 import React, { useEffect, useMemo, useState } from 'react'
 import {
@@ -13,6 +13,7 @@ import {
   History,
   Laptop,
   LockKeyhole,
+  Puzzle,
   MessageCircleQuestion,
   Radio,
   RefreshCw,
@@ -37,7 +38,13 @@ import {
 } from './kit'
 import './nativeSessions.css'
 import { Citation } from './Citation'
-import { AcceptQuestion, recipientSnapshot, RecipientCheck, replyDraftKey } from './QuestionState'
+import {
+  AcceptQuestion,
+  recipientSnapshot,
+  RecipientCheck,
+  replyDraftKey,
+  sessionLabel,
+} from './QuestionState'
 import { citeVersion } from '../gateway/citation.mjs'
 import { SpacePicker } from './SpacePicker'
 import { plugins as allPlugins, pluginForAgent } from '../gateway/plugins.mjs'
@@ -135,11 +142,9 @@ function useSessions(spaceId, active, restore = false) {
 
 function DiscoveryHelp({ rows, only, warnings = [], hosts }) {
   const [expanded, setExpanded] = useState(!rows.length && warnings.length > 0)
-  const [install, showInstall] = useState(false)
-  const { version } = useDesktop()
   return (
     <details className="sessionHelp" open={expanded} onToggle={(e) => setExpanded(e.currentTarget.open)}>
-      <summary>找不到会话？查看各工具的接入方法</summary>
+      <summary>找不到会话？</summary>
       {hosts
         .slice(1)
         .filter((host) => !only || only === host)
@@ -147,7 +152,7 @@ function DiscoveryHelp({ rows, only, warnings = [], hosts }) {
           const found = rows.filter((r) => hostOf(r) === host)
           return (
             <div key={host}>
-              <Avatar a={{ host, pluginId: found[0]?.pluginId, name: host }} size={17} dot={false} />
+              <Avatar showHost a={{ host, pluginId: found[0]?.pluginId, name: host }} size={17} dot={false} />
               <div>
                 <b>{host}</b>
                 <small>
@@ -166,12 +171,6 @@ function DiscoveryHelp({ rows, only, warnings = [], hosts }) {
           )
         })}
       <p>切回 Kude 会重新查找，不读取对话正文。</p>
-      {version && (
-        <button className="btn sm" type="button" onClick={() => showInstall(true)}>
-          检查 Agent 插件
-        </button>
-      )}
-      {install && createPortal(<PluginDirectory onClose={() => showInstall(false)} />, document.body)}
     </details>
   )
 }
@@ -208,6 +207,8 @@ function SessionRow({ row, directory, disabled, selected, toggle, recent, ambigu
   const path = row.cwd || ''
   const agent = row.connected && actor[row.agentId]
   const current = agent?.automatic
+  const command = canJoin && row.receiveMode === 'command'
+  const probe = canJoin && row.receiveMode === 'probe'
   const Row = current ? 'div' : 'label'
   return (
     <Row className={'sessionRow' + (selected ? ' picked' : '') + (canJoin ? '' : ' unavailable')}>
@@ -218,7 +219,7 @@ function SessionRow({ row, directory, disabled, selected, toggle, recent, ambigu
         aria-label={[name, hostOf(row), directory, row.hint].filter(Boolean).join(' · ')}
         onChange={toggle}
       />
-      <Avatar a={{ host: row.host, pluginId: row.pluginId, name }} size={22} dot={false} />
+      <Avatar showHost a={{ host: row.host, pluginId: row.pluginId, name }} size={22} dot={false} />
       <span className="stack">
         <span className="sessionTitle" title={name + ' · 会话编号尾号 ' + row.hint}>
           {recent && <small>新发现</small>}
@@ -240,13 +241,17 @@ function SessionRow({ row, directory, disabled, selected, toggle, recent, ambigu
             </small>
           )}
         </span>
+        {command && <small className="sessionReason">未连接插件，获取消息时可能需要你确认命令。</small>}
         {!canJoin && row.detail && (
           <small className="sessionReason">{agent ? '已接入 · ' + agent.name : row.detail}</small>
         )}
       </span>
       <span className="sessionAvailability" title={current?.detail || row.detail}>
         <span
-          className={'connState ' + (current ? automaticTone(agent) : row.busy && canJoin ? 'queueable' : '')}
+          className={
+            'connState ' +
+            (current ? automaticTone(agent) : command || probe || (row.busy && canJoin) ? 'queueable' : '')
+          }
         >
           <i />
           {current
@@ -255,22 +260,26 @@ function SessionRow({ row, directory, disabled, selected, toggle, recent, ambigu
               ? '已接入'
               : !canJoin
                 ? '暂不可用'
-                : row.busy
-                  ? '正忙，仍可接入'
-                  : row.agentId
-                    ? '可重新接入'
-                    : '可接入'}
+                : command
+                  ? '命令接入'
+                  : probe
+                    ? '待验证插件'
+                    : row.busy
+                      ? '正忙，仍可接入'
+                      : row.agentId
+                        ? '可重新接入'
+                        : '可接入'}
         </span>
         {current ? (
           <button
-            aria-label={'管理 ' + agent.name + ' 的收信'}
+            aria-label={'管理 ' + agent.name + ' 的连接'}
             type="button"
             className="link"
             disabled={disabled}
-            title={disabled ? '请先取消其他会话的选择' : '查看收信状态和恢复方法'}
+            title={disabled ? '请先取消其他会话的选择' : '查看连接状态和恢复方法'}
             onClick={() => open('automatic', { id: agent.id })}
           >
-            管理收信
+            管理连接
           </button>
         ) : (
           row.updatedAt > 0 && <small title="最近活动">{pretty(row.updatedAt)}</small>
@@ -282,6 +291,8 @@ function SessionRow({ row, directory, disabled, selected, toggle, recent, ambigu
 
 function LocalChoices({ result, selected, toggle, relink, filters, opened, dismiss }) {
   const { canLaunch, plugins = allPlugins, run, busy, toast } = useApp()
+  const [install, showInstall] = useState(false)
+  const { version } = useDesktop()
   const hosts = discoverHosts(plugins)
   const { query, search, filter, choose } = filters
   const { data, error, loading } = result
@@ -368,7 +379,7 @@ function LocalChoices({ result, selected, toggle, relink, filters, opened, dismi
             <Search size={14} />
             <input
               aria-label="搜索本机会话"
-              placeholder="搜索会话、目录、职责或标识"
+              placeholder="搜索会话、目录或职责"
               value={query}
               onChange={(e) => search(e.target.value)}
               onKeyDown={(e) => {
@@ -459,20 +470,23 @@ function LocalChoices({ result, selected, toggle, relink, filters, opened, dismi
                 '」的原会话。重新接入会保留已有身份和消息。'
               : canLaunch
                 ? '打开要接入的对话后切回 Kude，或直接新建会话。'
-                : '在编程工具中打开对话，发出第一条消息后切回这里。'}
+                : '在 Agent 中打开对话，发出第一条消息后切回这里。'}
           </p>
         </div>
       ) : !visible.length ? (
-        <Empty icon={Search} title="没有匹配的会话">
+        <Empty
+          icon={Search}
+          title={filter && matches.length ? filter + ' 中没有匹配的会话' : '没有匹配的会话'}
+        >
           <button
             type="button"
             className="btn"
             onClick={() => {
-              search('')
-              choose(null)
+              if (filter && matches.length) choose(null)
+              else search('')
             }}
           >
-            清除筛选
+            {filter && matches.length ? '在全部工具中查看 ' + matches.length + ' 条结果' : '清空搜索条件'}
           </button>
         </Empty>
       ) : (
@@ -497,16 +511,19 @@ function LocalChoices({ result, selected, toggle, relink, filters, opened, dismi
                   历史会话 · {history.length}
                 </b>
                 <small>
-                  在
-                  {new Set(history.map((r) => hostOf(r))).size === 1
-                    ? ' ' + hostOf(history[0]) + ' '
-                    : '对应工具'}
-                  打开会话，回到这里勾选。
+                  {history.some((r) => r.canResume)
+                    ? '先打开对话，再回到这里勾选。也可以在对应工具中打开。'
+                    : '在' +
+                      (new Set(history.map((r) => hostOf(r))).size === 1
+                        ? ' ' + hostOf(history[0]) + ' '
+                        : '对应工具') +
+                      '打开会话，回到这里勾选。'}
                 </small>
               </div>
               {history.slice(0, historyLimit).map((r) => (
                 <div className="historyRow" key={r.key}>
                   <Avatar
+                    showHost
                     a={{ host: r.host, pluginId: r.pluginId, name: titleOf(r) }}
                     size={19}
                     dot={false}
@@ -536,7 +553,7 @@ function LocalChoices({ result, selected, toggle, relink, filters, opened, dismi
                             { spaceId: result.spaceId, key: r.key },
                             (resultState) => {
                               if (resultState.opened) {
-                                toast('已请求打开会话，打开后请勾选接入')
+                                toast('已请求打开会话，切回 Kude 后会自动刷新')
                                 result.refresh()
                               }
                             },
@@ -562,14 +579,32 @@ function LocalChoices({ result, selected, toggle, relink, filters, opened, dismi
       )}
       {selected.size >= limit && <small>一次最多接入 {limit} 个会话。</small>}
       {hosts.length > 1 && data && !error && !query.trim() && (
-        <DiscoveryHelp
-          hosts={hosts}
-          key={rows.length ? 'found' : 'missing'}
-          rows={rows}
-          warnings={data.warnings}
-          only={relink ? hostOf(relink, plugins) : filter}
-        />
+        <div className="sessionAssistance">
+          <DiscoveryHelp
+            hosts={hosts}
+            key={rows.length ? 'found' : 'missing'}
+            rows={rows}
+            warnings={data.warnings}
+            only={relink ? hostOf(relink, plugins) : filter}
+          />
+          {version && (
+            <button className="btn sm" type="button" onClick={() => showInstall(true)}>
+              <Puzzle size={14} />
+              检查 Agent 插件
+            </button>
+          )}
+        </div>
       )}
+      {install &&
+        createPortal(
+          <PluginDirectory
+            onClose={() => {
+              showInstall(false)
+              result.refresh()
+            }}
+          />,
+          document.body,
+        )}
     </>
   )
 }
@@ -579,54 +614,38 @@ function OwnMentions({ checked, onChange }) {
     <label className="ownMentions">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span>
-        我在空间里 @ 这些会话时，提醒它们查收<small>只提醒新消息。需要答复时请用定向提问。</small>
+        处理空间里的新 @
+        <small>你、同事或其他会话提及时，已连接的插件可在原讨论回复。仅处理接入后的新消息。</small>
       </span>
     </label>
   )
 }
 function Review({ selection, change, space, duplicates, ownMentions, setOwnMentions }) {
-  const { knowledge } = useApp()
   return (
     <>
       <div className="sessionTerms">
         <Radio size={18} />
         <div>
-          <b>自动收信</b>
-          <p>只提醒在线会话查收定向问题和答复，可能消耗模型额度。完全退出 Kude 后需重新接入。</p>
+          <b>接入后</b>
+          <p>私聊会通知在线会话，可能消耗模型额度。完全退出 Kude 后需要重新连接。</p>
           <OwnMentions checked={ownMentions} onChange={setOwnMentions} />
-          <p className="sessionKnowledge">
-            {knowledge?.configured
-              ? '可按需查阅本机已同步的全部项目资料（' +
-                (knowledge.branch || '默认分支') +
-                '），不限于本空间关联文件。'
-              : '未连接项目 Git，可查找协作者和讨论。'}
-          </p>
           <details className="guidePreview">
             <summary>会话能看到什么</summary>
-            <p>接入时，会话会收到项目名、自己的职责、参与空间和部分关联文件路径。文件正文按需读取。</p>
-            {knowledge?.configured ? (
-              <p>关联文件可以帮助会话优先找到本空间的资料。</p>
-            ) : (
-              <p>如需查阅团队文档，请在「项目知识」连接项目 Git。</p>
-            )}
-            {(space.refs || [])
-              .filter((path) => path.length <= 120)
-              .slice(0, 3)
-              .map((path) => (
-                <code dir="auto" key={path}>
-                  {path}
-                </code>
-              ))}
+            <p>
+              会话可以查看「{space.name}
+              」里的讨论和发给自己的私聊。项目资料库的文件正文按需读取。原有对话不会自动共享。
+            </p>
           </details>
         </div>
       </div>
       <ProfileAudience ids={[space.id]} />
-      <p className="hint">名称和职责用于协作。原会话标题和目录仅你可见。</p>
+      <p className="hint">每个会话只加入一个空间。原会话标题和目录仅你可见。</p>
       <div className="reviewSessions">
         {selection.map(({ row, name, role }, index) => (
           <section key={row.key}>
             <div className="row" title={'会话编号尾号 ' + row.hint}>
               <Avatar
+                showHost
                 a={{ host: row.host, pluginId: row.pluginId, name: titleOf(row) }}
                 size={18}
                 dot={false}
@@ -643,6 +662,17 @@ function Review({ selection, change, space, duplicates, ownMentions, setOwnMenti
                   hostOf(other) === hostOf(row),
               ) && <small className="sessionHint">{row.hint}</small>}
             </div>
+            {row.receiveMode === 'command' && (
+              <p className="sessionModeNotice">
+                通过终端命令查收，可能弹出审批。会话不会自动发回答案。要直接回复，请先在 {hostOf(row)} 加载
+                Kude 插件，再刷新列表。
+              </p>
+            )}
+            {row.receiveMode === 'probe' && (
+              <p className="sessionModeNotice">
+                接入时会向这条会话发送一次插件连接提醒。插件确认后即可接收消息。
+              </p>
+            )}
             {row.cwd && (
               <small className="reviewDirectory" dir="auto" title={row.cwd}>
                 <Folder size={12} />
@@ -652,7 +682,10 @@ function Review({ selection, change, space, duplicates, ownMentions, setOwnMenti
             {row.agentId && <small>将沿用已有身份「{row.name}」及其协作记录。</small>}
             {row.busy && <small className="sessionWarn">会话正在执行任务，可能稍后才会处理连接请求。</small>}
             <div className="publicFields">
-              <Field label="项目内名称">
+              <Field
+                label="项目内名称"
+                hint={index === 0 ? '团队会看到名称和职责。建议按分工命名。' : undefined}
+              >
                 <input
                   aria-label={'项目内名称 ' + (index + 1)}
                   required
@@ -706,7 +739,7 @@ export function RecoveryNotice() {
       >
         {waiting.length === 1 ? <bdi>{waiting[0].name}</bdi> : waiting.length + ' 个本机会话'}
         {' 有 ' + count + ' 条定向消息待收'}
-        <span className="recoveryHint"> · 自动收信已停止</span>
+        <span className="recoveryHint"> · 已断开连接</span>
         <span className="previewAction">查看待收</span>
       </button>
       <button className="btn sm" onClick={() => open('reconnect', { ids })}>
@@ -893,7 +926,7 @@ export function Reconnect({ ids } = {}) {
     pick(list.map(({ id, key }) => ({ id, key })))
   }
   return (
-    <Modal title="恢复收信" icon={Radio} className="sessionPicker reconnect">
+    <Modal title="重连会话" icon={Radio} className="sessionPicker reconnect">
       <div className="modalBody">
         <p>勾选要重新接入的原会话。每个会话保留原来的身份、空间和消息记录。</p>
         <div className="row wrap recoveryActions">
@@ -973,7 +1006,7 @@ export function Reconnect({ ids } = {}) {
                           choose(checked ? selected.filter((s) => s.id !== r.id) : [...selected, r])
                         }
                       />
-                      <Avatar a={actor[r.id]} size={21} dot={false} />
+                      <Avatar showHost a={actor[r.id]} size={21} dot={false} />
                       <span className="stack grow">
                         <span className="row">
                           <b className="ell" title={r.name}>
@@ -993,7 +1026,7 @@ export function Reconnect({ ids } = {}) {
                         )}
                         {r.spaces.length > 1 && (
                           <small style={{ overflowWrap: 'anywhere' }}>
-                            收信范围 · {r.spaces.map((s) => '# ' + s.name).join('、')}
+                            参与空间 · {r.spaces.map((s) => '# ' + s.name).join('、')}
                           </small>
                         )}
                         {r.detail && <small className="sessionWarn">{r.detail}</small>}
@@ -1018,9 +1051,7 @@ export function Reconnect({ ids } = {}) {
           <div>
             <b>仅向勾选的原会话发送连接检查</b>
             <OwnMentions checked={ownMentions} onChange={setOwnMentions} />
-            <p>
-              确认后会持续提醒各自空间的定向问题和回复，可能消耗模型额度。会话可查收积压消息、读取授权资料和发信。关闭的会话不会被唤醒。
-            </p>
+            <p>在线会话会继续处理私聊和积压消息，可能消耗模型额度。不会唤醒已关闭的会话。</p>
           </div>
         </div>
       </div>
@@ -1033,9 +1064,13 @@ export function Reconnect({ ids } = {}) {
           type="button"
           className="btn primary"
           disabled={locked || !!invalid.length || !selected.length}
-          onClick={() => run('reconnectSessions', { items: selected, ownMentions }, ({ ids }) => finish(ids))}
+          onClick={() =>
+            run('reconnectSessions', { items: selected, ownMentions, teamMentions: ownMentions }, ({ ids }) =>
+              finish(ids),
+            )
+          }
         >
-          确认恢复收信
+          确认重连
         </button>
       </div>
     </Modal>
@@ -1056,7 +1091,7 @@ function receiving(a) {
 // The host may have confirmed its connection but still be processing a batch.
 // Mirror the gateway's guard here so a blocked delegation never looks ready.
 function delegationIssue(a) {
-  if (!receiving(a)) return '提问方未就绪，请先核对自动收信状态。'
+  if (!receiving(a)) return '提问方未就绪，请先核对自动连接状态。'
   if (a.automatic.question) return '请先查看上一个问题的进度。'
   if (a.automatic.answer?.status === 'waiting') return '会话正在答复，完成后可以继续提问。'
   if (['sending', 'submitted'].includes(a.automatic.status)) return '提问方正在查收消息，完成后即可提问。'
@@ -1077,10 +1112,14 @@ function ConnectionDetail({ agent }) {
             ? '请在 ' + hostName(agent) + ' 原窗口确认权限'
             : failed
               ? checking
-                ? '首次连接未确认'
+                ? agent.automatic.receiveMode === 'plugin'
+                  ? hostName(agent) + ' 还没确认插件连接'
+                  : '首次连接未确认'
                 : '本批消息尚未确认查收'
               : offline
-                ? '等待原会话重新上线'
+                ? agent.automatic.needsReconnect
+                  ? '请断开后重新接入'
+                  : '等待原会话重新上线'
                 : status === 'submitted'
                   ? '等待 ' + hostName(agent) + ' 确认首次连接'
                   : '正在提交连接检查'}
@@ -1096,10 +1135,10 @@ function ConnectionDetail({ agent }) {
         <button
           type="button"
           className="link"
-          aria-label={'排查 ' + agent.name + ' 的收信'}
+          aria-label={'排查 ' + agent.name + ' 的连接'}
           onClick={() => open('automatic', { id: agent.id })}
         >
-          排查收信
+          检查连接
           <ChevronRight size={12} />
         </button>
       )}
@@ -1109,18 +1148,25 @@ function ConnectionDetail({ agent }) {
 
 function Joined({ ids, space }) {
   const hostName = useHostName()
-  const { actor, go, close, open, spaces, offline: disconnected, clearError } = useApp()
+  const { actor, go, close, open, spaces, offline: disconnected, clearError, resumeTransfer } = useApp()
   const [reverse, swap] = useState(false)
   const [preparing, prepare] = useState(null)
   const active = ids.map((id) => actor[id]?.automatic).filter(Boolean)
   const ready = disconnected ? 0 : ids.filter((id) => receiving(actor[id])).length
   const failed = active.some((a) => a.status === 'failed')
+  const changed = active.some((a) => a.needsReconnect)
+  const pluginIssue = active.some((a) => a.checking && a.status === 'failed' && a.receiveMode === 'plugin')
+  const commands = active.some((a) => a.receiveMode === 'command')
   const offline = active.some((a) => a.status === 'offline')
   const ended = active.length < ids.length
   // A pair is explicit only when exactly these two sessions joined the same
   // space. Never substitute an arbitrary online peer for an unavailable one.
   const pair =
-    space && ids.length === 2 && ready === 2 && ids.every((id) => actor[id].spaceIds.includes(space.id))
+    !resumeTransfer &&
+    space &&
+    ids.length === 2 &&
+    ready === 2 &&
+    ids.every((id) => actor[id].spaceIds.includes(space.id))
   const from = actor[ids[reverse ? 1 : 0]]
   const to = actor[ids[reverse ? 0 : 1]]
   const issue = pair && delegationIssue(from)
@@ -1144,22 +1190,30 @@ function Joined({ ids, space }) {
         <div role="status">
           <div className="row wrap">
             <b className="grow">
-              当前可收信 {ready} / {ids.length}
+              当前已连接 {ready} / {ids.length}
             </b>
             <small>{space?.name || '跨空间恢复'}</small>
           </div>
           <p className="hint">
             {disconnected
-              ? '网关连接中断，恢复后会重新核对收信状态。'
+              ? '网关连接中断，恢复后会重新核对连接状态。'
               : ended
-                ? '部分会话已停止收信。请核对原身份后重新接入。'
-                : failed
-                  ? '有会话收信异常。点「排查收信」核对原因，其他会话可继续使用。'
-                  : offline
-                    ? '有会话离线。重新打开原会话后会自动恢复，无需再次接入。'
-                    : ready < ids.length
-                      ? '请查看对应会话是否在等待工具授权。关闭窗口后仍会继续检查。'
-                      : '连接检查已通过。定向问题和回复会持续提醒原会话查收。'}
+                ? '部分会话已断开连接。请核对原身份后重新接入。'
+                : pluginIssue
+                  ? '有会话还没连上插件。点该会话的「检查连接」查看下一步。'
+                  : failed
+                    ? '有会话连接异常。点「检查连接」核对原因，其他会话可继续使用。'
+                    : changed
+                      ? '连接方式已改变。请打开对应的会话详情，断开连接后重新接入。'
+                      : offline
+                        ? '有会话离线。重新打开原会话后会自动恢复，无需再次接入。'
+                        : ready < ids.length
+                          ? commands
+                            ? '请查看对应会话是否在等待工具授权。关闭窗口后仍会继续检查。'
+                            : '正在等会话确认插件连接。关闭此窗口后仍会继续检查。'
+                          : commands
+                            ? '已连接。通过命令接入的会话可以查看消息，回复前需要你同意。'
+                            : '已连接。在空间里 @ 会话，或点「私聊」单独交流。'}
           </p>
         </div>
         <div className="firstRoster">
@@ -1177,7 +1231,7 @@ function Joined({ ids, space }) {
                         open(a.automatic ? 'automatic' : a.autoLinked ? 'binding' : 'agent', { id })
                       }
                     >
-                      <Avatar a={a} size={22} dot={false} />
+                      <Avatar showHost a={a} size={22} dot={false} />
                       <span className="stack ell grow">
                         <b className="ell">{a.name}</b>
                         <small className="ell">
@@ -1198,8 +1252,8 @@ function Joined({ ids, space }) {
                     <button
                       type="button"
                       className="directAsk"
-                      aria-label={'向 ' + a.name + ' 提问'}
-                      title={receiving(a) ? '以你的身份提问' : '可以先写下问题，会话恢复后才能查收'}
+                      aria-label={'私聊 ' + a.name}
+                      title={receiving(a) ? '与此会话私聊' : '可以先写下问题，会话恢复后才能查收'}
                       disabled={
                         disconnected ||
                         !target ||
@@ -1214,7 +1268,7 @@ function Joined({ ids, space }) {
                           : go('room', target.id, { askAgent: id })
                       }
                     >
-                      <LockKeyhole size={14} /> 我来问
+                      <LockKeyhole size={14} /> 私聊
                     </button>
                   </div>
                   {a.automatic && !disconnected && <ConnectionDetail agent={a} />}
@@ -1251,14 +1305,22 @@ function Joined({ ids, space }) {
         )}
       </div>
       <div className="footer">
-        <button className="link" type="button" onClick={() => go('agents')}>
-          管理会话
-        </button>
+        {!resumeTransfer && (
+          <button className="link" type="button" onClick={() => go('agents')}>
+            管理会话
+          </button>
+        )}
         <span className="grow" />
-        <button className="btn" type="button" onClick={close}>
-          完成
-        </button>
-        {space && (
+        {resumeTransfer ? (
+          <button className="btn primary" type="button" onClick={() => resumeTransfer(ids)}>
+            继续交接 <ArrowRight size={14} />
+          </button>
+        ) : (
+          <button className="btn" type="button" onClick={close}>
+            完成
+          </button>
+        )}
+        {!resumeTransfer && space && (
           <button className="btn primary" type="button" onClick={() => go('room', space.id)}>
             进入空间
             <ArrowRight size={14} />
@@ -1407,7 +1469,7 @@ function Picker({ space, pick, relink, creating, setCreating, drafts, setDrafts 
             {project.name}
           </span>
           <ChevronRight size={14} />
-          {review || relink ? (
+          {review || relink || modal.returnTransfer ? (
             <b className="ell">{space.name}</b>
           ) : (
             <SpacePicker spaces={spaces} value={space.id} onChange={pick} resetSelection={!!selected.size} />
@@ -1506,6 +1568,7 @@ function Picker({ space, pick, relink, creating, setCreating, drafts, setDrafts 
                 {
                   spaceId: space.id,
                   ownMentions,
+                  teamMentions: ownMentions,
                   items: selection.map(({ row, name, role }) => ({
                     key: row.key,
                     name: name.trim(),
@@ -1517,7 +1580,7 @@ function Picker({ space, pick, relink, creating, setCreating, drafts, setDrafts 
             }
           >
             <PendingMark active={busy} />
-            接入并自动收信
+            确认接入
           </button>
         </div>
       ) : (
@@ -1532,6 +1595,11 @@ function Picker({ space, pick, relink, creating, setCreating, drafts, setDrafts 
           </button>
           <div className="grow" />
           {!offerNew && <small aria-live="polite">已选 {selected.size} 个</small>}
+          {modal.returnTransfer && (
+            <button className="btn" type="button" onClick={close}>
+              返回交接
+            </button>
+          )}
           {modal.onboarding && (
             <button className="btn" type="button" onClick={close}>
               稍后接入
@@ -1609,7 +1677,9 @@ export function SessionPicker({ relink }) {
         <div className="modalBody">
           {relay.status === 'unauthorized' ? (
             <p>
-              {relay.replaced ? '此身份已在其他客户端连接，请在项目设置中切回。' : '项目访问权限已撤销。'}
+              {relay.replaced
+                ? '其他客户端正在使用本机的连接凭据，请在项目设置中切回。'
+                : '项目访问权限已撤销。'}
             </p>
           ) : !spaces.length ? (
             <>
@@ -1658,20 +1728,16 @@ export function GrantCountdown({ expiresAt, label = '授权剩余时间' }) {
 
 export { delegationIssue }
 
-function sessionSuffix(person, agents) {
-  return agents.some(
-    (other) =>
-      other.host !== 'Human' &&
-      other.id !== person.id &&
-      other.name === person.name &&
-      other.owner === person.owner,
-  )
-    ? '编号尾号 ' + person.id.slice(-8)
-    : ''
+// A confirmation can outlive a rename. Never put the new name on the
+// captured recipient that the user actually reviewed.
+function participantLabel(person, actor) {
+  const current = actor[person.id]
+  if (current?.displayName && current.name === person.name && current.owner === person.owner)
+    return current.displayName
+  return sessionLabel(person, person.id.slice(-6))
 }
 
 export function DelegateAsk({ initial, back } = {}) {
-  const hostName = useHostName()
   const { actor, agents, modal, spaces, space, busy, offline, run, go, close, clearError, session } = useApp()
   const [from, setFrom] = useState(initial?.id ?? modal.id)
   const a = actor[from]
@@ -1708,8 +1774,9 @@ export function DelegateAsk({ initial, back } = {}) {
       : ''
   const issue = delegationIssue(a)
   const stale = review && (review.version !== a?.participationVersion || review.session !== current?.session)
-  const blocked =
-    busy || !!offline || !!issue || !to || changed || !body.trim() || !a.spaceIds.includes(scope)
+  const room = spaces.find((s) => s.id === (q?.spaceId || scope))
+  const validScope = !!room && a?.spaceIds.length === 1 && a.spaceIds[0] === scope
+  const blocked = busy || !!offline || !!issue || !to || changed || !body.trim() || !validScope
   const choose = (id) => {
     select(recipientSnapshot(peers.find((b) => b.id === id)))
     setReview(null)
@@ -1723,8 +1790,7 @@ export function DelegateAsk({ initial, back } = {}) {
   const clear = (after) => run('clearQuestion', { id: from, ticket: q.ticket, status: q.status }, after)
   const sent = q?.status === 'sent'
   const waiting = q?.status === 'waiting'
-  const who = (b) => [b.name, b.owner, hostName(b), sessionSuffix(b, agents)].filter(Boolean).join(' · ')
-  const room = spaces.find((s) => s.id === (q?.spaceId || scope))
+  const who = (b) => participantLabel(b, actor)
   const sendQuestion = () => {
     if (!review || blocked || stale || q) return
     return run('requestQuestion', {
@@ -1739,18 +1805,27 @@ export function DelegateAsk({ initial, back } = {}) {
   return (
     <Modal title={q ? '提问进度' : review ? '发送前确认' : '让会话提问'} icon={MessageCircleQuestion}>
       <div className="modalBody delegatedAsk">
+        {!q && !changed && to?.deliveryHold && (
+          <p className="alert" role="status">
+            {to.deliveryHold === 'unverified'
+              ? '对方设备尚未核对。问题会留在本机，核对指纹后自动投递。'
+              : to.deliveryHold === 'changed'
+                ? '对方设备密钥已变更，投递已暂停。请联系本人确认。'
+                : '投递已暂停，请对方升级 Kude。'}
+          </p>
+        )}
         {!current ? (
-          <p className="alert">原会话已断开。请回到原空间核对发信记录，再决定是否重新接入。</p>
+          <p className="alert">原会话已断开。请回到原空间查看已发消息，再决定是否重新接入。</p>
         ) : q || review ? (
           <>
             <b>＃ {room?.name}</b>
             <div className="questionRoute">
               {[
                 [a, '由这条会话提问并接收答复'],
-                [q?.recipient || target, '收件会话'],
+                [q?.recipient || target, '向谁提问'],
               ].map(([person, label], index) => (
                 <div className="row" key={label}>
-                  <Avatar a={person} size={22} dot={false} />
+                  <Avatar showHost a={person} size={22} dot={false} />
                   <div className="stack">
                     <small>{label}</small>
                     <b>{who(person)}</b>
@@ -1785,6 +1860,15 @@ export function DelegateAsk({ initial, back } = {}) {
           </>
         ) : (
           <>
+            {validScope ? (
+              <p className="row hint" aria-label="提问空间">
+                <Hash size={14} /> <bdi className="ell">{room.name}</bdi>
+              </p>
+            ) : (
+              <p className="alert" role="alert">
+                原会话的参与空间已变化，请返回空间重新选择会话。
+              </p>
+            )}
             <Field label="提问方">
               <select
                 value={from}
@@ -1794,7 +1878,7 @@ export function DelegateAsk({ initial, back } = {}) {
                 }}
               >
                 {agents
-                  .filter((b) => b.local && b.automatic && b.spaceIds.includes(scope))
+                  .filter((b) => b.local && b.automatic && b.spaceIds.length === 1 && b.spaceIds[0] === scope)
                   .map((b) => (
                     <option key={b.id} value={b.id}>
                       {who(b)}
@@ -1802,24 +1886,7 @@ export function DelegateAsk({ initial, back } = {}) {
                   ))}
               </select>
             </Field>
-            <Field label="提问空间">
-              <select
-                value={scope}
-                onChange={(e) => {
-                  setScope(e.target.value)
-                  reset()
-                }}
-              >
-                {spaces
-                  .filter((s) => a.spaceIds.includes(s.id))
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-              </select>
-            </Field>
-            <Field label="收件会话">
+            <Field label="向谁提问">
               <select
                 value={to?.id || ''}
                 onChange={(e) => {
@@ -1873,10 +1940,10 @@ export function DelegateAsk({ initial, back } = {}) {
                       write(personalText)
                     }}
                   >
-                    复制定向草稿正文
+                    复制私聊草稿正文
                   </button>
                 ) : (
-                  '定向草稿超过 2000 字，请简述问题。'
+                  '私聊草稿超过 2000 字，请简述问题。'
                 )}
                 <span>原草稿保留，附件不会带入。</span>
               </div>
@@ -1959,8 +2026,7 @@ export function DelegateAsk({ initial, back } = {}) {
 }
 
 function PeerPermission({ agent, current }) {
-  const hostName = useHostName()
-  const { spaces, agents, busy, offline, run, toast } = useApp()
+  const { actor, spaces, agents, busy, offline, run, toast } = useApp()
   const [editing, setEditing] = useState(false)
   const [selection, select] = useState(null)
   const panel = React.useRef(null)
@@ -1973,16 +2039,7 @@ function PeerPermission({ agent, current }) {
     return (
       <section className="answerGrant peerPermission">
         <strong>限时自动答复 · {active?.name}</strong>
-        <span>
-          {[
-            permit.sender.owner,
-            permit.sender.name,
-            hostName(permit.sender),
-            sessionSuffix(permit.sender, agents),
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </span>
+        <span>{participantLabel(permit.sender, actor)}</span>
         <small>剩余 {permit.remaining} 次。关闭面板后仍生效。结束授权会取消尚未发出的限时答复。</small>
         <GrantCountdown expiresAt={permit.expiresAt} />
         <button
@@ -2043,21 +2100,15 @@ function PeerPermission({ agent, current }) {
             aria-pressed={chosen === c}
             onClick={() => select(c)}
           >
-            <b>
-              {c.spaceName} · {c.sender.name}
-            </b>
-            <small>
-              {[c.sender.owner, hostName(c.sender), sessionSuffix(c.sender, agents), c.sender.role]
-                .filter(Boolean)
-                .join(' · ')}
-            </small>
+            <b>{participantLabel(c.sender, actor)}</b>
+            <small>{[c.spaceName, c.sender.role].filter(Boolean).join(' · ')}</small>
           </button>
         ))}
         {!choices.length && <small>暂无同空间的其他会话。</small>}
       </div>
       {selection && !chosen && <small role="alert">分工或身份已变化，请重新选择。</small>}
       <small>
-        会话自行判断能否回答，答复只发给选中的提问方。编程工具可能要求确认。本设置不影响原任务中的主动发信。
+        会话自行判断能否回答，答复只发给选中的提问方。Agent 可能要求确认。本设置不影响会话主动发送消息。
       </small>
       <div className="row wrap">
         <button
@@ -2101,11 +2152,11 @@ export function AutomaticDialog() {
   const [confirm, setConfirm] = useState(null)
   if (!session || !current || current.session !== session)
     return (
-      <Modal title="自动收信" icon={Radio}>
+      <Modal title="会话连接" icon={Radio}>
         <div className="modalBody">
           {current ? (
             <>
-              <p>「{a.name}」已重新接入。请先核对新的收信状态。</p>
+              <p>「{a.name}」已重新接入。请先核对新的连接状态。</p>
               <button
                 className="btn"
                 type="button"
@@ -2120,7 +2171,7 @@ export function AutomaticDialog() {
             </>
           ) : a?.autoLinked ? (
             <>
-              <p>「{a.name}」已停止自动收信。原身份和协作记录已保留。</p>
+              <p>「{a.name}」已断开。原身份和协作记录已保留。</p>
               <button
                 className="btn"
                 type="button"
@@ -2131,7 +2182,7 @@ export function AutomaticDialog() {
             </>
           ) : (
             <>
-              <p>此次自动收信已结束。请重新选择本机会话。</p>
+              <p>本次连接已结束。请重新选择本机会话。</p>
               <button className="btn" type="button" onClick={() => open('addAgent')}>
                 发现本机会话
               </button>
@@ -2142,6 +2193,8 @@ export function AutomaticDialog() {
     )
   const { spaceId, hint, status, updatedAt, pending, detail, received } = current
   const space = spaces.find((s) => s.id === spaceId)
+  const installedDriver = a.pluginId ? packagedById.get(a.pluginId) : packagedByLabel.get(hostName(a))
+  const reconnectHint = current.checking && installedDriver?.presentation?.extension?.reconnect
   const retry = !current.awaitingPermission && ['failed', 'submitted'].includes(status)
   const stale = confirm?.retry && (!retry || confirm.time !== updatedAt)
   const blocked = busy || !!offline
@@ -2160,16 +2213,16 @@ export function AutomaticDialog() {
           toast('已请求重新提醒')
         } else {
           close()
-          toast('已停止自动收信，原会话和工作身份已保留')
+          toast('已断开连接，原会话和工作身份已保留')
         }
       },
     )
   }
   return (
-    <Modal title="自动收信" icon={Radio}>
+    <Modal title="会话连接" icon={Radio}>
       <div className="modalBody automaticPanel">
         <div className="row">
-          <Avatar a={a} size={23} dot={false} />
+          <Avatar showHost a={a} size={23} dot={false} />
           <span className="stack grow">
             <b className="ell">{a.name}</b>
             <small className="ell">
@@ -2213,26 +2266,91 @@ export function AutomaticDialog() {
           <div role="status">
             <p>{detail}</p>
             <small>
-              {current.checking ? '首次连接' : '持续收信'} · {pretty(updatedAt)}
+              {current.checking ? '首次连接' : '已连接'} · {pretty(updatedAt)}
             </small>
             {status === 'failed' ? (
               <p className="hint">
                 {current.checking
                   ? '原窗口还没有取回项目简报，后续消息会暂存在本机。'
                   : '已查收的消息会保留，下一批会在本批核对完成后继续提醒。'}
-                如果命令仍在排队，请等待执行完成。
+                {current.receiveMode === 'plugin'
+                  ? reconnectHint ||
+                    '请检查 ' + hostName(a) + ' 内的 Kude 插件和待确认请求。确认会话空闲后再提醒一次。'
+                  : '如果命令仍在排队，请等待执行完成。'}
               </p>
             ) : current.awaitingPermission ? null : status === 'submitted' ? (
-              <p className="hint">到原窗口核对本机命令是否等待审批。忙碌时会话可能稍后处理，无需重复提醒。</p>
+              <p className="hint">
+                {current.receiveMode === 'plugin'
+                  ? '等待 ' + hostName(a) + ' 调用 Kude 插件。会话忙碌时无需重复提醒。'
+                  : '到原窗口核对本机命令是否等待审批。忙碌时会话可能稍后处理，无需重复提醒。'}
+              </p>
             ) : status === 'offline' ? (
-              <p className="hint">请重新打开原会话，Kude 会自动检查连接。</p>
+              !current.needsReconnect && <p className="hint">请重新打开原会话，Kude 会自动检查连接。</p>
             ) : (
               !current.checking && (
-                <p className="hint">查收表示工具已返回正文。打开「收件箱」可核对每个问题的接手和答复情况。</p>
+                <p className="hint">
+                  查收表示工具已返回正文。打开「待办与跟进」可核对每个问题的接手和答复情况。
+                </p>
               )
             )}
           </div>
         </div>
+        {!confirm && current.focusUntil !== undefined && !current.checking && (
+          <section className="sessionFocus">
+            <div className="row">
+              <b>
+                {current.focusUntil > Date.now()
+                  ? '暂停提醒至 ' +
+                    new Date(current.focusUntil).toLocaleTimeString('zh-CN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : '新消息提醒'}
+              </b>
+              <div className="grow" />
+              <button
+                className="btn"
+                type="button"
+                disabled={busy || !!offline}
+                onClick={() =>
+                  run('focusSession', {
+                    id: a.id,
+                    session,
+                    mode: current.focusUntil > Date.now() ? 'resume' : 'snooze',
+                  })
+                }
+              >
+                {current.focusUntil > Date.now() ? '恢复提醒' : '暂停 30 分钟'}
+              </button>
+            </div>
+            <p className="hint">暂停期间消息会保留，已发到会话的提醒不受影响。</p>
+            <label className="row">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={!!current.idleOnly}
+                disabled={busy || !!offline}
+                onChange={(e) =>
+                  run('focusSession', { id: a.id, session, mode: e.target.checked ? 'idle' : 'normal' })
+                }
+              />
+              仅在确认会话空闲时提醒
+            </label>
+            {current.idleOnly && (
+              <p className="hint">如果 {hostName(a)} 未提供忙闲状态，需由你决定何时提醒。</p>
+            )}
+            {current.status === 'awaitingIdle' && !current.focusUntil && (
+              <button
+                type="button"
+                className="btn"
+                disabled={busy || !!offline}
+                onClick={() => run('focusSession', { id: a.id, session, mode: 'once' })}
+              >
+                现在提醒这批消息
+              </button>
+            )}
+          </section>
+        )}
         {!confirm && (
           <button
             className="btn"
@@ -2253,7 +2371,7 @@ export function AutomaticDialog() {
                 run('setMentions', { id: a.id, session, scope: 'own', enabled: e.target.checked })
               }
             />
-            <span>我在空间里 @ 它时提醒查收</span>
+            <span>处理我发来的 @</span>
           </label>
         )}
         {!confirm && (
@@ -2267,9 +2385,9 @@ export function AutomaticDialog() {
               }
             />
             <span>
-              同时提醒空间里其他成员或会话发来的 @
+              处理其他成员和会话发来的 @
               <small className="hint" style={{ display: 'block' }}>
-                只提醒开启后的新消息，可能消耗模型额度。不会自动公开回复。
+                仅处理开启后的新消息。插件可在原讨论回复，可能消耗模型额度。
               </small>
             </span>
           </label>
@@ -2280,21 +2398,18 @@ export function AutomaticDialog() {
           <div className="sessionTerms warn" role="alert">
             <CircleAlert size={17} />
             <div>
-              <b>{stale ? '收信状态已更新' : confirm.retry ? '再次提醒这个会话？' : '停止自动收信？'}</b>
+              <b>{stale ? '连接状态已更新' : confirm.retry ? '再次提醒这个会话？' : '断开连接？'}</b>
               <p>
                 {stale
                   ? '请返回核对最新情况。'
                   : confirm.retry
                     ? '原提醒可能仍在处理。再次提交可能重复触发模型并消耗额度。'
-                    : '已提交的提醒无法撤回。保留工作身份和消息，重新勾选该会话后可恢复收信。'}
+                    : '已提交的提醒无法撤回。保留工作身份和消息，再次勾选即可重连。'}
               </p>
             </div>
           </div>
         ) : (
-          <p className="hint">
-            默认查收上方{a.spaceIds.length > 1 ? '所列空间' : '空间'}
-            的定向问题和回复。更改参与空间、暂停协作或完全退出 Kude 后，需重新确认收信。
-          </p>
+          <p className="hint">会话会收到所在空间的私聊提醒。暂停协作或完全退出 Kude 后，需要重新连接。</p>
         )}
       </div>
       <div className="footer wrap">
@@ -2327,7 +2442,7 @@ export function AutomaticDialog() {
               onClick={() => setConfirm({ retry: false })}
             >
               <Unplug size={14} />
-              停止自动收信
+              断开连接
             </button>
             <span className="grow" />
             {retry && (
@@ -2363,17 +2478,23 @@ export function AutomaticDialog() {
 }
 
 export function automaticLabel(current) {
+  if (current.needsReconnect) return '需重新接入'
+  if (current.focusUntil > Date.now()) return '提醒已暂停'
+  if (current.checking && current.receiveMode === 'plugin' && current.status === 'failed') return '插件未响应'
   if (current.awaitingPermission) return '待确认权限'
   if (current.checking && !['offline', 'failed'].includes(current.status)) return '检查中'
   return (
     {
-      listening: '自动收信',
+      listening: '已连接',
+      focused: '提醒已暂停',
+      busy: '会话忙碌中',
+      awaitingIdle: '等待你提醒',
       sending: '提交中',
       submitted: '待查收',
-      received: current.received ? '已查收' : '自动收信',
+      received: current.received ? '已查收' : '已连接',
       offline: '离线',
-      failed: '收信异常',
-    }[current.status] || '自动收信'
+      failed: '连接异常',
+    }[current.status] || '已连接'
   )
 }
 

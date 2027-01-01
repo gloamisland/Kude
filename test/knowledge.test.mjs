@@ -518,8 +518,8 @@ test('交接区分未读、改动、内容相同和路径失效。同一提交�
   assert.deepEqual(kb.proposals(), [])
 })
 
-test('MCP 提议只在本机可见，人工确认后推送，发布后另一个身份检测到引用版本变化', async (t) => {
-  const { remote, repo, data } = setup(t)
+test('资料库 MCP 草稿须经本人确认，其他会话只看到已发布版本', async (t) => {
+  const { data } = setup(t)
   const g = await openGateway({ dir: data, demo: false })
   try {
     const { id: projectId } = await g.action('createProject', { name: '退款', owner: '审核人' })
@@ -545,125 +545,43 @@ test('MCP 提议只在本机可见，人工确认后推送，发布后另一个�
         return JSON.parse(result.content[0].text)
       }
     }
-    await act('gitConfigure', { remote })
+    const path = 'docs/退款金额'
+    const content = 'amount 表示退款金额。'
+    const save = (base, content) => act('library', { op: 'save', path, base, content, expectedTeam: false })
+    const draft = (op, id) => act('libraryDraft', { op, id, expectedTeam: false })
+    await save(0, content)
     const back = await agent('后端'),
       front = await agent('前端')
-    const [{ path, line, snapshotId, stale }] = await front('search_files', {
-      query: 'docs AMOUNT',
-      mode: 'all',
-    })
-    assert.equal(line, 2)
-    assert.ok(snapshotId)
-    assert.equal(stale, false)
-    await assert.rejects(front('search_files', { query: 'amount', expectedSnapshot: 'stale' }), /快照/)
-    const { version, content } = await front('read_file', { path, expectedSnapshot: snapshotId })
+    const [hit] = await front('search_files', { query: 'amount' })
+    assert.equal(hit.path, path)
+    const first = await front('read_file', { path, expectedSnapshot: hit.snapshotId })
+    assert.equal(first.content, content)
     const identity = (await act('state')).agents.find((a) => a.name === '前端')
-    const { items } = await act('activity', { id: identity.id })
-    assert.equal(items[0].path, path)
-    assert.equal(items[0].version, version)
-    assert.ok(!('content' in items[0]))
-    const [read] = (await act('collaboration')).items
-    assert.equal(read.actorId, identity.id)
-    assert.equal(read.kind, 'file')
-    assert.equal(read.path, path)
-    assert.equal(read.version, version)
-    assert.ok(!('content' in read) && !('messageId' in read) && !('spaceId' in read))
-    const [island] = (await g.islandActivity({ projectId })).items
-    assert.equal(island.file, path.split('/').at(-1))
-    assert.equal(island.actorName, '前端')
-    assert.ok(!('path' in island) && !('content' in island) && !('version' in island))
-    assert.ok(!JSON.stringify(island).includes(path))
-    const expected = content + '单位为分。\n'
-    const draft = { base: version, path, content: expected, note: '新文件', createOnly: true }
-    await assert.rejects(act('propose', draft), /已有文件/)
-    assert.equal((await act('state')).proposals.length, 0)
-    const created = await act('propose', { ...draft, path: 'docs/新增.md' })
-    assert.equal((await act('review', { id: created.id })).before, '')
-    await act('reject', { id: created.id })
-    const { id, branch } = await back('propose_change', {
+    const readers = await act('libraryDraft', { op: 'readers', path, expectedTeam: false })
+    assert.equal(readers.items[0].actor, identity.id)
+    assert.ok(!JSON.stringify(readers).includes(content))
+    const updated = content + '单位为分。'
+    const { id } = await back('propose_change', {
       path,
-      base: version,
-      content: expected,
-      note: '接口测试已验证',
+      base: String(first.version),
+      content: updated,
+      note: '明确单位',
+      expectedSnapshot: hit.snapshotId,
     })
-    const { base, revision, diff } = await act('review', { id })
-    assert.match(diff, /\+单位为分/)
-    await act('setRefs', { spaceId, refs: [path, '../private', 'C:/local'] })
-    const initialBrief = await front('space_brief', { spaceId })
-    assert.equal(initialBrief.knowledge.head, base)
-    assert.deepEqual(initialBrief.knowledge.refs, [path])
-    assert.deepEqual(initialBrief.knowledge.references, [{ path, state: 'current' }])
-    const expectedSnapshot = initialBrief.knowledge.snapshotId
-    assert.ok(expectedSnapshot)
-    assert.deepEqual(initialBrief.knowledge.changes, [])
-    for (const hidden of [revision, id, remote, '接口测试已验证', 'C:/local', '../private', 'team/proposal'])
-      assert.ok(!JSON.stringify(initialBrief).includes(hidden))
-    await assert.rejects(back('approve', { id, base, revision }), /不能执行/)
-    await assert.rejects(front('change_status', { id }), /本人提议/)
-    assert.equal(repo('branch', '--list', branch), '')
-    await act('approve', { id, base, revision })
-    assert.equal((await back('change_status', { id })).status, 'pushed')
-    assert.deepEqual((await front('check_updates')).changes, [])
-    repo('update-ref', 'refs/heads/main', revision, base)
-    await act('gitSync')
+    assert.equal((await back('change_status', { id })).status, 'pending')
+    await assert.rejects(front('change_status', { id }))
+    assert.equal((await front('read_file', { path })).content, content)
+    const review = await draft('draft', id)
+    assert.equal(review.content, updated)
+    await save(Number(review.base), review.content)
+    await draft('published', id)
     assert.equal((await back('change_status', { id })).status, 'published')
-    assert.equal((await act('gitActivity')).outdated[0].name, '前端')
-    assert.equal((await act('gitChanges', { base, head: revision })).files[0].path, path)
-    assert.equal((await act('gitDiff', { base, head: revision, path })).after, expected)
-    const updated = (await front('space_brief', { spaceId })).knowledge
-    assert.deepEqual(updated.references, [{ path, state: 'changed' }])
-    assert.deepEqual(updated.changes, [{ path, base, head: revision }])
-    const newcomer = (await back('space_brief', { spaceId })).knowledge
-    assert.deepEqual(newcomer.changes, [])
-    assert.deepEqual(newcomer.references, [{ path, state: 'unread' }])
-    await assert.rejects(front('read_file', { path, expectedSnapshot }), /快照已变化/)
-    await assert.rejects(front('space_brief', { spaceId, expectedSnapshot }), /快照已变化/)
-    await assert.rejects(
-      back('propose_change', { path, expectedSnapshot, content: '不应保存', base: revision, note: '切换前' }),
-      /快照已变化/,
-    )
-    assert.equal((await act('state')).proposals.length, 2)
-    const frontId = (await act('state')).agents.find((a) => a.name === '前端').id
-    const local = await act('handoffKnowledge', { id: frontId, spaceId })
-    assert.deepEqual(local.references, updated.references)
-    await assert.rejects(act('handoffKnowledge', { id: frontId, spaceId: 'unknown' }))
-    const many = Array.from({ length: 16 }, (_, i) => '不存在' + i + '.md')
-    await act('setRefs', { spaceId, refs: [...many, path] })
-    const first = (await front('space_brief', { spaceId })).knowledge
-    assert.equal(first.nextRefOffset, 16)
-    assert.ok(first.references.every((r) => r.state === 'missing'))
-    const next = (
-      await front('space_brief', {
-        spaceId,
-        refOffset: first.nextRefOffset,
-        expectedSnapshot: first.snapshotId,
-      })
-    ).knowledge
-    assert.deepEqual(next.references, updated.references)
-    assert.equal(next.nextRefOffset, null)
-    await assert.rejects(front('space_brief', { spaceId, refOffset: -1 }), /起始位置/)
-    await act('setRefs', { spaceId, refs: ['docs/unrelated.md'] })
-    assert.deepEqual((await front('space_brief', { spaceId })).knowledge.changes, [])
-    assert.deepEqual((await front('project_context')).knowledge.updates.changes, [
-      { path, base, head: revision },
-    ])
-    assert.deepEqual((await front('check_updates')).changes, [{ path, base, head: revision }])
-    assert.equal((await front('read_file', { path, expectedSnapshot: updated.snapshotId })).content, expected)
+    const [change] = (await front('check_updates')).changes
+    assert.equal(change.path, path)
+    await assert.rejects(front('read_file', { path, expectedSnapshot: hit.snapshotId }), /文档已更新/)
+    assert.equal((await front('read_file', { path, version: 1 })).content, content)
+    assert.equal((await front('read_file', { path, expectedSnapshot: change.snapshotId })).content, updated)
     assert.deepEqual((await front('check_updates')).changes, [])
-    const getStatus = Knowledge.prototype.status
-    t.mock.method(Knowledge.prototype, 'status', function () {
-      return { ...getStatus.call(this), busy: true, lastSync: 1, error: 'PRIVATE_REMOTE_ERROR' }
-    })
-    const sync = t.mock.method(Knowledge.prototype, 'sync')
-    const compare = t.mock.method(Knowledge.prototype, 'handoff')
-    const offline = await front('space_brief', { spaceId })
-    assert.equal(sync.mock.callCount(), 0)
-    assert.equal(compare.mock.callCount(), 0)
-    assert.equal(offline.knowledge.stale, true)
-    assert.equal(offline.knowledge.changes, null)
-    assert.equal(offline.knowledge.references[0].state, 'unchecked')
-    assert.equal(offline.knowledge.lastSync, 1)
-    assert.ok(!JSON.stringify(offline).includes('PRIVATE_REMOTE_ERROR'))
   } finally {
     await g.close()
   }
@@ -855,22 +773,27 @@ test('团队推荐在 Git 拉取时变更，已确认的快照仍可用', async 
   await kb.close()
   assert.equal(open().status().branch, 'main')
 })
-test('团队推荐核对后排队的连接不能覆盖另一窗口刚切换的来源', async (t) => {
-  const { data, remote, repo } = setup(t)
-  repo('branch', 'candidate', 'main')
-  const g = await openGateway({ dir: data, demo: false })
+test('另一窗口把项目共享后，旧窗口的本机写入不能发布到团队', async (t) => {
+  const { data } = setup(t)
+  const { createRelay } = await import('../relay/server.mjs')
+  const relay = await createRelay({ port: 0, dbPath: join(data, 'relay.sqlite') })
+  let g
   try {
-    const { id: projectId } = await g.action('createProject', { name: '文档', owner: 'A' })
-    const configure = (branch, expectedSourceId = '') =>
-      g.action('gitConfigure', { projectId, remote, branch, expectedSourceId, expectedRecommendation: null })
-    const [first, next] = await Promise.allSettled([configure('main'), configure('candidate')])
-    if (first.status === 'rejected') throw first.reason
-    assert.match(next.reason.message, /本机仓库已切换/)
-    const current = async () => (await g.action('state', { projectId })).knowledge
-    assert.equal((await current()).branch, 'main')
-    await configure('candidate', (await current()).sourceId)
-    assert.equal((await current()).branch, 'candidate')
+    g = await openGateway({ dir: data, demo: false })
+    const { id: projectId } = await g.action('createProject', { name: '文档', owner: '林溪' })
+    const path = '草案'
+    const save = (expectedTeam, content) =>
+      g.action('library', { projectId, op: 'save', path, base: 0, expectedTeam, content })
+    await save(false, '本机笔记')
+    await g.action('hostProject', { projectId, url: relay.url })
+    await assert.rejects(save(false, '旧窗口的私人内容'), /范围已变化/)
+    assert.equal((await g.action('library', { projectId, op: 'list' })).items.length, 0)
+    await save(true, '团队版本')
+    const read = (personal) => g.action('library', { projectId, op: 'read', path, personal })
+    assert.equal((await read(true)).content, '本机笔记')
+    assert.equal((await read(false)).content, '团队版本')
   } finally {
-    await g.close()
+    await g?.close()
+    await relay.close()
   }
 })

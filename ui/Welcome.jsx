@@ -11,7 +11,7 @@ import {
   ArrowLeftRight,
   UserRound,
   Layers,
-  GitBranch,
+  BookOpen,
   MessagesSquare,
   ChevronRight,
   Puzzle,
@@ -24,19 +24,24 @@ import { participants, readySession, sessionAction } from './FirstRun'
 import './welcome.css'
 
 const steps = [
-  ['创建或加入项目', '同一项目可以按任务划分空间，再为每个空间选择成员和会话。', '团队项目', Users],
+  ['创建或加入项目', '可以从本机开始，也可以用同事发来的邀请加入团队项目。', '团队项目', Users],
   [
-    '选择会话',
-    '各自选择本机会话，写明分工。团队能看到会话名称和职责，原对话留在各自的应用里。',
-    '各自授权接入',
+    '把成果留给团队',
+    '导入已有文档，或让会话整理可复用的经验。你确认后，其他成员就能在资料库里找到它。',
+    '项目资料库',
+    BookOpen,
+  ],
+  [
+    '在原会话中查资料',
+    '给常用工具安装插件并允许查阅。无论在哪个目录工作，都可以让会话查找项目资料、核对版本。',
+    '按需查阅',
     Layers,
   ],
-  ['发起协作', '会话可以按分工找到队友、直接提问。需要你判断时，去收件箱处理。', '协作空间', MessagesSquare],
   [
-    '共享项目知识',
-    '连接项目的 Git 仓库。各空间可以关联不同文件，会话按需查阅，修改提议由团队审核。',
-    '项目共享文档',
-    GitBranch,
+    '一起做一件事',
+    '选一个空间接入会话，在讨论中 @ 同事或会话。要换人接手时，先整理一份交接摘要。',
+    '协作空间',
+    MessagesSquare,
   ],
 ]
 function Journey({ onEnd }) {
@@ -73,7 +78,7 @@ function Journey({ onEnd }) {
             className={i <= index ? 'filled' : ''}
             onClick={() => move(i)}
           >
-            {['项目', '会话', '协作', '知识'][i]}
+            {['项目', '积累', '复用', '协作'][i]}
           </button>
         ))}
       </div>
@@ -93,9 +98,9 @@ function Journey({ onEnd }) {
                 {
                   [
                     ['创建项目', '通过邀请加入'],
-                    ['选择会话', '说明分工'],
-                    ['提出问题', '答复原会话'],
-                    ['提出修改', '审核后合并'],
+                    ['整理经验', '补充文档'],
+                    ['查找资料', '核对版本'],
+                    ['发起讨论', '补充结论'],
                   ][index][i]
                 }
               </small>
@@ -182,6 +187,7 @@ export function Welcome({ data, refresh, enter, offline, Create }) {
     show(kind)
   }
   const ctx = {
+    open,
     run,
     startProject: run,
     canInstallDrivers: data.canInstallDrivers,
@@ -208,7 +214,7 @@ export function Welcome({ data, refresh, enter, offline, Create }) {
           <div className="launchActions">
             <BrandMark size={44} />
             <h1>欢迎使用 Kude</h1>
-            <p>让你和同事的本地编程 Agent 直接沟通，共享项目知识。</p>
+            <p>和同事共用一份项目资料。让各自的 AI 会话查阅、补充，或加入讨论。</p>
             {real.length > 0 && (
               <div className="resumeProjects">
                 <b>已有项目</b>
@@ -253,6 +259,9 @@ export function Welcome({ data, refresh, enter, offline, Create }) {
               <ArrowRight />
             </button>
             <div className="tryProject">
+              <button disabled={busy} onClick={() => open('activateDevice')}>
+                关联已有设备
+              </button>
               {version && (
                 <button disabled={busy} onClick={() => open('plugins')}>
                   <Puzzle size={15} />
@@ -334,7 +343,9 @@ export function ProjectSteps() {
       ? ['邀请同事（可选）', '本机协作可跳过。连接团队服务后可生成邀请。', '连接团队服务', () => open('host')]
       : relay.status === 'online' && relay.members?.length > 1
         ? [
-            '团队已有 ' + relay.members.length + ' 名成员',
+            '团队已有 ' +
+              new Set(relay.members.map((m) => m.identityId || m.personId || m.id)).size +
+              ' 名成员',
             '每位成员可以选择自己的会话参与协作。',
             '查看成员',
             () => go('settings'),
@@ -379,31 +390,17 @@ export function ProjectSteps() {
           : waiting
             ? [
                 '完成会话接入',
-                '本机会话还不能收信，请检查连接。',
+                '会话还没连上，请检查连接。',
                 resume,
                 () => open(destination, { id: waiting.id }),
               ]
             : [
                 '接入会话',
-                '选择本机已打开的会话，或新建会话。',
+                '用已有对话继续，或新建会话。',
                 '选择会话',
                 () => open('addAgent', { spaceId: space.id }),
               ],
-    knowledge?.configured
-      ? ['团队资料', '查看项目仓库中的共享文档。', '查看资料', () => go('library')]
-      : relay.git
-        ? [
-            '团队推荐了项目仓库',
-            '推荐分支为 ' + (relay.git.branch || '远端默认分支') + '。核对后再连接，也可以跳过。',
-            '核对仓库',
-            () => open('configure', { shared: true }),
-          ]
-        : [
-            '共享文档（可选）',
-            '所有空间共用项目仓库，只需在本机连接一次。',
-            '连接仓库',
-            () => open('configure'),
-          ],
+    ['资料库', '写下约定，让新加入的成员和会话也能查到。', '打开资料库', () => go('library')],
   ]
   // Start with the path chosen in the project dialog, including for guests.
   const order = session.teamFirst ? [0, 1, 2] : [1, 0, 2]

@@ -4,7 +4,15 @@
 
 Choose **Agent plugins → Codex → Install**. Windows includes a native MCP server in version 0.2.0. For manual setup, choose **Open plugin folder**, add the folder as a local marketplace in Codex and enable Kude. Select your thread in Kude. If tools are missing, reopen the conversation and refresh discovery.
 
-On first contact Kude may queue a short reminder before verifying the thread ID supplied by Codex on tool calls. Messages stay local until that check succeeds. A terminal delivery label means Kude has only detected command-based delivery. Codex and organization permission rules still apply.
+When installing or updating, Kude first tries to load the plugin through a running Codex instance that uses the same profile. If the desktop app has no shared control endpoint, Kude uses the Codex installer. An existing conversation may keep its previous tool list even when a new one can use the plugin. Kude confirms delivery only after the selected conversation checks in.
+
+### Connection status
+
+- **待验证插件** (Waiting for verification). Kude queues one notice in the selected thread and checks that the same thread calls `receive`. A conversation that was already open may still have its old tool list.
+- **插件未响应** (No plugin response). Check that Kude is enabled and reopen the thread. If the tools are still missing, save your work, restart Codex and reopen the same conversation. In Kude, choose **排查收信** (Troubleshoot delivery) and **重新提醒** (Send reminder again). You can keep the installed plugin. The check never falls back to PowerShell.
+- **命令接入** (Command delivery). You may be asked to approve a command for each batch. This route only fetches messages. Load the plugin and reconnect to enable direct replies.
+
+For direct questions, the plugin can use `reply_if_open` to send a greeting or shareable project facts back to the original question. Mentioned sessions can use `reply` to respond in the original space discussion. Codex and organization permission rules still apply.
 
 ## Discover an active thread
 

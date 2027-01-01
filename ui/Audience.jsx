@@ -1,15 +1,22 @@
 import { hostLabel } from './hostConfigs.mjs'
 import React, { useState } from 'react'
 import { Users, Search } from 'lucide-react'
-import { Avatar, Modal, human, status, useApp, useQuery } from './kit'
+import { Modal, human, status, useApp, useQuery } from './kit'
+import { ActorName, ParticipantAvatar } from './Participant'
+
+export function postAudience(agents, me, spaceId) {
+  return agents
+    .filter((a) => a.id !== me.id && !a.sample && a.spaceIds.includes(spaceId))
+    .map((a) => a.id)
+    .sort()
+}
 
 // A new post can use the current roster. For replies, only the gateway knows
 // the original recipients and whether a queued delivery was cancelled.
 export function useAudience(spaceId, rootId) {
   const { agents, me, messages, relay, offline } = useApp()
   const [attempt, retry] = useState(0)
-  const candidates = agents.filter((a) => a.id !== me.id && !a.sample && a.spaceIds.includes(spaceId))
-  const roster = candidates.map((a) => a.id).sort()
+  const roster = postAudience(agents, me, spaceId)
   const blocked = !!offline || relay.status === 'unauthorized'
   const lookup = useQuery(rootId && !blocked ? 'replyAudience' : null, { spaceId, id: rootId }, [
     attempt,
@@ -28,6 +35,40 @@ export function useAudience(spaceId, rootId) {
   }
 }
 
+function audienceChanges(original, ids) {
+  const previous = new Set(original ? original.split(',') : [])
+  const current = new Set(ids)
+  return {
+    added: ids.filter((id) => !previous.has(id)),
+    removed: [...previous].filter((id) => !current.has(id)),
+  }
+}
+
+export function AudienceChange({ original, ids }) {
+  const { actor } = useApp()
+  if (original === null) return '写草稿时还没连上讨论，请先确认谁能看到。'
+  if (!original) return '这是你的私人笔记。确认分享范围前，只有你能看到。'
+  if (!ids.length) return '原来的参与者都已离开。'
+  const { added, removed } = audienceChanges(original, ids)
+  if (added.length + removed.length === 1) {
+    const a = actor[added[0] || removed[0]]
+    if (a)
+      return (
+        <>
+          {added.length ? '这条消息也会发给' : '这条消息将不再发给'}「<ActorName actor={a} />
+          」。
+        </>
+      )
+  }
+  return (
+    '参与者有变化，' +
+    [added.length && '新增 ' + added.length + ' 位', removed.length && '减少 ' + removed.length + ' 位']
+      .filter(Boolean)
+      .join('，') +
+    '。'
+  )
+}
+
 export function AudienceDialog() {
   const { actor, modal, spaces, close, session, relay, allPlugins } = useApp()
   const { spaceId, rootId, draftId } = modal
@@ -36,14 +77,13 @@ export function AudienceDialog() {
   const [query, search] = useState('')
   const original = session.audiences.get(draftId)
   const changed = key !== null && original !== undefined && original !== key
-  const previous = new Set(original ? original.split(',') : [])
-  const added = changed ? ids.filter((id) => !previous.has(id)) : []
-  const removed = changed ? [...previous].filter((id) => !ids.includes(id)) : []
+  const { added, removed } = changed ? audienceChanges(original, ids) : { added: [], removed: [] }
   const members = ids.filter((id) => human(actor[id]))
   const sessions = ids.filter((id) => !human(actor[id]))
   const stale = relay.status !== 'local' && relay.status !== 'online'
   const deferred = (id) => actor[id]?.local === false && !actor[id].gatewayOnline
   const waiting = stale ? 0 : ids.filter(deferred).length
+  const held = ids.filter((id) => actor[id]?.deliveryHold).length
   const delivery = (id) => {
     const a = actor[id]
     if (a?.local === false) {
@@ -53,7 +93,7 @@ export function AudienceDialog() {
     return status(a)
   }
   const groups = [
-    ['新增收件人', added],
+    [original === '' ? '将分享给' : '新增参与者', added],
     ['不再收到', removed],
     ['成员', members.filter((id) => !added.includes(id))],
     ['会话', sessions.filter((id) => !added.includes(id))],
@@ -85,7 +125,7 @@ export function AudienceDialog() {
     close()
   }
   return (
-    <Modal title="收件名单" icon={Users} className="audienceDialog">
+    <Modal title="谁能看到这条消息" icon={Users} className="audienceDialog">
       <div className="modalBody">
         {error || !space ? (
           <p className="alert">
@@ -108,32 +148,39 @@ export function AudienceDialog() {
                 {members.length} 位成员 · {sessions.length} 个会话
               </span>
             </div>
-            <p className="hint">
-              {rootId
-                ? '仅发给仍在空间内的原讨论参与者，后来加入的身份不会收到。'
-                : ids.length
-                  ? '不含你本人。离线或暂停的会话仍在名单内，恢复后可查收。'
-                  : '没有其他收件人。可以将草稿作为笔记保存在这台电脑上。'}
-            </p>
+            {!changed && (
+              <p className="hint">
+                {rootId
+                  ? '只有仍在空间里的原讨论参与者能看到回复。后来加入的人和会话看不到。'
+                  : ids.length
+                    ? '空间里的这些成员和会话都能看到。@ 只提醒你点名的对象。'
+                    : '空间里只有你。笔记仅保存在这台电脑上。'}
+              </p>
+            )}
             {stale && <p className="alert">中继未连接，显示本机上次同步的名单。</p>}
+            {held > 0 && (
+              <p className="hint">有 {held} 位参与者暂时无法接收加密消息。给他们的消息会留在本机。</p>
+            )}
             {waiting > 0 && (
               <p className="hint" role="status">
-                {waiting} 个收件人所在设备离线，消息会留在本机，双方同时在线时再投递。
+                有 {waiting} 位参与者的设备离线，双方都在线时会自动发送。
               </p>
             )}
             {changed && (
               <p className="alert" role="status">
-                请核对草稿的收件范围。确认只会更新草稿，不会发送消息。
+                {original === ''
+                  ? '原来的笔记仅自己可见。改为消息草稿后，仍需你点击发送。'
+                  : '确认后会返回草稿，消息不会自动发送。'}
               </p>
             )}
-            {none && <p className="alert">原讨论已没有可接收回复的身份。</p>}
+            {none && <p className="alert">原讨论的其他参与者都已离开，无法继续回复。</p>}
             {!!(ids.length || removed.length) && (
               <>
                 <label className="row audienceSearch">
                   <Search size={15} />
                   <input
                     type="search"
-                    aria-label="筛选收件名单"
+                    aria-label="筛选参与者"
                     placeholder="搜索成员、会话或职责"
                     value={query}
                     onChange={(e) => search(e.target.value)}
@@ -149,24 +196,13 @@ export function AudienceDialog() {
                         const a = actor[id]
                         return (
                           <div key={id} className="row audienceRow">
-                            {a && <Avatar a={a} size={23} dot={false} />}
+                            <ParticipantAvatar a={a} />
                             <span className="stack grow">
                               <b className="ell" title={a?.name}>
-                                {a?.displayName || a?.name || '已离开的身份'}
+                                <ActorName actor={a} fallback="已离开的参与者" />
                               </b>
                               <small className="ell" title={a?.role}>
-                                {[
-                                  a && !human(a) && a.owner,
-                                  hostLabel(a, allPlugins),
-                                  a?.role,
-                                  a && human(a) && a.memberId
-                                    ? a.tag
-                                      ? ''
-                                      : '成员编号尾号 ' + a.memberId.slice(-8)
-                                    : id.slice(-8),
-                                ]
-                                  .filter(Boolean)
-                                  .join(' · ')}
+                                {[a?.role, !a && '编号尾号 ' + id.slice(-8)].filter(Boolean).join(' · ')}
                               </small>
                             </span>
                             <small>{label === '不再收到' ? '已移出' : delivery(id)}</small>
@@ -175,7 +211,7 @@ export function AudienceDialog() {
                       })}
                     </section>
                   ))}
-                  {!rows.length && <p className="hint">没有符合条件的收件人。</p>}
+                  {!rows.length && <p className="hint">没有匹配的成员或会话。</p>}
                 </div>
               </>
             )}
@@ -195,7 +231,13 @@ export function AudienceDialog() {
             </button>
           ) : (
             <button type="button" className="btn primary" onClick={accept}>
-              {!ids.length ? '改为笔记草稿' : rootId ? '确认回复范围' : '改为当前空间草稿'}
+              {!ids.length
+                ? '改为笔记草稿'
+                : rootId
+                  ? '确认回复范围'
+                  : original === ''
+                    ? '改为消息草稿'
+                    : '确认分享范围'}
             </button>
           ))}
       </div>

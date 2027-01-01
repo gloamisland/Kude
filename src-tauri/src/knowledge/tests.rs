@@ -114,6 +114,21 @@ fn paths_and_remotes_are_literal() {
 }
 
 #[test]
+fn library_context_uses_only_shared_titles() {
+    let mut f = Fixture::new();
+    let d = json!({"spaceId":"space","actor":"a","roster":f.p["agents"],"query":"退款"});
+    f.p["spaces"][0]["localRefs"] = json!(true);
+    f.p["spaces"][0]["teamRefs"] = json!(["政策/退款流程", "../退款"]);
+    let r = library_context(&f.home, &f.p, &d).unwrap();
+    assert_eq!(r["knowledge"]["total"], 1);
+    assert_eq!(r["knowledge"]["files"][0]["path"], "政策/退款流程");
+    assert_eq!(r["knowledge"]["source"], "library");
+    assert!(!r.to_string().contains("退款.md"));
+    f.p["agents"][0]["spaceIds"] = json!([]);
+    assert!(library_context(&f.home, &f.p, &d).is_err());
+}
+
+#[test]
 fn discovery_enforces_grants_before_paging() {
     let f = Fixture::new();
     f.message("ask", "ask", "a", "b", "billing", None, "b");

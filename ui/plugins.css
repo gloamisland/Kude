@@ -2,6 +2,9 @@ dialog.pluginDirectory,
 dialog.projectConnections {
   width: min(558px, 94vw);
 }
+.pluginDirectory .modalBody {
+  padding-top: 6px;
+}
 .pluginIntro {
   margin: 0;
   color: var(--secondary);

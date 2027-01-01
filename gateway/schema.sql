@@ -3,11 +3,41 @@ PRAGMA synchronous=FULL;
 PRAGMA busy_timeout=3000;
 -- Commit the schema as a unit, with one durable sync on a new profile.
 BEGIN;
+-- Device secrets stay local, never in the renderer's project/roster JSON.
+CREATE TABLE IF NOT EXISTS relay_box_keys (
+  project TEXT NOT NULL, device TEXT NOT NULL, secret TEXT NOT NULL,
+  strict_mode INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(project,device)
+);
+CREATE TABLE IF NOT EXISTS relay_box_pins (
+  project TEXT NOT NULL, device TEXT NOT NULL, peer TEXT NOT NULL,
+  public_key TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(project,device,peer)
+);
 CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pending_hosts (project TEXT NOT NULL, url TEXT NOT NULL, credential TEXT NOT NULL, PRIMARY KEY(project,url));
 CREATE TABLE IF NOT EXISTS pending_enrollments (fingerprint TEXT PRIMARY KEY, project TEXT NOT NULL, credential TEXT NOT NULL, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS ui_preferences (scope TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS messages (project TEXT, id TEXT, data TEXT NOT NULL, PRIMARY KEY(project,id));
+CREATE TABLE IF NOT EXISTS discussion_handoffs (
+  project TEXT NOT NULL, id TEXT NOT NULL, previous TEXT NOT NULL,
+  target TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(project,id)
+);
+-- A local choice for future replies is independent from the frozen owner of each message.
+CREATE TABLE IF NOT EXISTS discussion_routes (
+  project TEXT NOT NULL, root TEXT NOT NULL, previous TEXT NOT NULL,
+  target TEXT NOT NULL, seed TEXT NOT NULL, space TEXT NOT NULL,
+  PRIMARY KEY(project,root,previous), UNIQUE(project,seed)
+);
+CREATE INDEX IF NOT EXISTS discussion_route_target ON discussion_routes(project,target);
+-- Only a local link. A private consultation does not add a delivery to the public thread.
+CREATE TABLE IF NOT EXISTS discussion_briefs (
+  project TEXT NOT NULL, id TEXT NOT NULL, question TEXT NOT NULL,
+  PRIMARY KEY(project,id), UNIQUE(project,question)
+);
+CREATE TABLE IF NOT EXISTS discussion_claims (
+  project TEXT NOT NULL, slot TEXT NOT NULL, holder TEXT NOT NULL,
+  PRIMARY KEY(project,slot)
+);
 CREATE TABLE IF NOT EXISTS deliveries (
   project TEXT, id TEXT, target TEXT, state TEXT, PRIMARY KEY(project,id,target)
 );
@@ -27,6 +57,15 @@ CREATE TABLE IF NOT EXISTS send_requests (
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS tool_reads(project TEXT,actor TEXT,at INTEGER,source TEXT,path TEXT,version TEXT,message TEXT,space TEXT);
 CREATE INDEX IF NOT EXISTS actor_reads ON tool_reads(project,actor,at);
+-- Optional local context. Keep legacy reads and attachment permissions intact.
+CREATE TABLE IF NOT EXISTS read_questions(
+  read_id INTEGER PRIMARY KEY, project TEXT NOT NULL, actor TEXT NOT NULL,
+  at INTEGER NOT NULL, question TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS forget_read_question AFTER DELETE ON tool_reads
+BEGIN
+  DELETE FROM read_questions WHERE read_id=old.rowid;
+END;
 CREATE TABLE IF NOT EXISTS message_files(project TEXT,id TEXT,content TEXT NOT NULL,PRIMARY KEY(project,id));
 CREATE TABLE IF NOT EXISTS delivery_meta (
   project TEXT, id TEXT, target TEXT, binding TEXT,

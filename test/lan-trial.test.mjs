@@ -125,7 +125,7 @@ test(
       assert.doesNotMatch(file, /(^|\/)\.\.?(\/|$)|\\|:|\.key|\.sqlite|endpoint\.json|\.env|relay\/server/)
       assert.match(
         file,
-        /^(?:scripts\/lan-guest\.mjs|sdk\/(?:index|process|template\/driver)\.mjs|plugins\/(?:catalog\.mjs|kude\/(?:codex|claude)\/(?:driver\.mjs|(?:desktop|plugin)\.json)|kude\/deepseek-harness\/(?:desktop|plugin)\.json)|gateway\/(?:schema|message-rows|operator|pending|receipts)\.sql|(?:gateway|knowledge)\/[\w-]+\.mjs|relay\/(?:client|resources)\.mjs|dist\/(?:index\.html|assets\/(?:(?:index|runtime|rolldown-runtime)-[\w-]+\.js|index-[\w-]+\.css))|node_modules\/(?:ws\/(?:lib\/[\w-]+\.js|index\.js|wrapper\.mjs|package\.json|LICENSE)|(?:react|react-dom|scheduler|lucide-react)\/LICENSE)|Start-Kude\.cmd|package\.json|node\.exe|NODE-LICENSE\.txt|UI-LICENSES\.txt|invitation\.json|trial-ca\.pem)$/,
+        /^(?:scripts\/lan-guest\.mjs|sdk\/(?:index|process|host|client|template\/driver)\.mjs|plugins\/(?:catalog\.mjs|kude\/(?:codex|claude)\/(?:driver\.mjs|(?:desktop|plugin)\.json)|kude\/deepseek-harness\/(?:desktop|plugin)\.json)|gateway\/(?:schema|message-rows|operator|pending|receipts)\.sql|(?:gateway|knowledge)\/[\w-]+\.mjs|relay\/(?:client|resources|box|library)\.mjs|dist\/(?:index\.html|assets\/(?:(?:index|runtime|rolldown-runtime)-[\w-]+\.js|index-[\w-]+\.css))|node_modules\/(?:tweetnacl\/(?:LICENSE|package\.json|nacl-fast\.js)|ws\/(?:lib\/[\w-]+\.js|index\.js|wrapper\.mjs|package\.json|LICENSE)|(?:react|react-dom|scheduler|lucide-react)\/LICENSE)|Start-Kude\.cmd|package\.json|node\.exe|NODE-LICENSE\.txt|UI-LICENSES\.txt|invitation\.json|trial-ca\.pem)$/,
       )
     }
     const ui = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')
@@ -138,7 +138,10 @@ test(
     assert.ok(files.includes('gateway/pending.sql'))
     assert.ok(files.includes('gateway/receipts.sql'))
     assert.ok(files.includes('gateway/plugins.mjs'))
+    assert.ok(files.includes('relay/library.mjs'))
     assert.ok(files.includes('sdk/index.mjs'))
+    assert.ok(files.includes('sdk/host.mjs'))
+    assert.ok(files.includes('sdk/client.mjs'))
     assert.ok(files.includes('sdk/process.mjs'))
     assert.ok(files.includes('plugins/kude/deepseek-harness/desktop.json'))
     assert.ok(files.includes('gateway/citation.mjs'))

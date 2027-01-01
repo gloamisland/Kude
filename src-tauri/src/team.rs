@@ -3,7 +3,9 @@
 //! project when each operation finishes.
 pub mod delivery;
 mod http;
+mod materials;
 mod resources;
+mod secure;
 mod socket;
 mod transport;
 
@@ -39,6 +41,7 @@ fn ok() -> Reply {
 
 #[derive(Default)]
 pub struct Team {
+    materials: materials::Queue,
     next_socket: u64,
     links: HashMap<String, Link>,
     requests: HashMap<u64, Request>,
@@ -48,6 +51,8 @@ pub struct Team {
 // are ignored even when the user explicitly takes the same identity back.
 #[derive(Default)]
 struct Link {
+    channel: Option<secure::Channel>,
+    last_directory: Value,
     socket: Option<u64>,
     opened: bool,
     online: bool,
@@ -64,6 +69,7 @@ struct Link {
     creates: VecDeque<Create>,
     members: Vec<Value>,
     invite: Option<Value>,
+    transfer: Value,
     error: String,
     inbound_error: bool,
     outbox_error: bool,
@@ -80,6 +86,12 @@ struct Request {
     rx: mpsc::Receiver<Reply>,
 }
 enum Job {
+    Library,
+    Discussion {
+        slot: String,
+        lease: String,
+        input: Value,
+    },
     Join {
         key: String,
         registration: Option<Value>,
@@ -92,6 +104,14 @@ enum Job {
         initial: bool,
     },
     Revoke,
+    Device,
+    Identity,
+    Transfer,
+    LinkDevice {
+        creating: bool,
+    },
+    ListInvites,
+    CancelInvite,
     Git,
     Refs {
         id: Value,
@@ -205,6 +225,9 @@ pub fn status(c: &Core, pid: &str) -> Value {
     }
     if let Some(x) = link {
         info["members"] = json!(x.members);
+        if state == "online" && !x.transfer.is_null() {
+            info["adminTransfer"] = x.transfer.clone();
+        }
         if let Some(invite) = &x.invite {
             info["invite"] = invite.clone();
         }
@@ -225,6 +248,7 @@ pub fn status(c: &Core, pid: &str) -> Value {
 }
 
 pub fn tick(c: &mut Core) {
+    materials::tick(c);
     let ids: Vec<String> = c
         .projects
         .iter()
@@ -247,14 +271,28 @@ pub fn action(c: &mut Core, op: &str, d: &Value) -> Option<Reply> {
     if c.team.requests.contains_key(&ticket) {
         return Some(poll(c, ticket));
     }
+    if op == "localOffers" {
+        return Some(materials::desktop(c, d));
+    }
     if op == "joinProject" {
         return Some(http::join(c, ticket, d));
     }
     if !matches!(
         op,
         "hostProject"
+            | "library"
+            | "libraryDraft"
+            | "libraryCache"
             | "reclaimConnection"
             | "invite"
+            | "listInvites"
+            | "cancelInvite"
+            | "replaceInvite"
+            | "labelDevice"
+            | "identity"
+            | "deviceTrust"
+            | "linkDevice"
+            | "transferAdmin"
             | "revoke"
             | "createSpace"
             | "setRefs"
@@ -268,7 +306,7 @@ pub fn action(c: &mut Core, op: &str, d: &Value) -> Option<Reply> {
     };
     if op != "reclaimConnection" && p["accessBlocked"] == true {
         return Some(Err(if p["connectionReplaced"] == true {
-            "此身份已在其他客户端连接，请在项目设置中切回"
+            "其他客户端正在使用本机的连接凭据，请在项目设置中切回"
         } else {
             "该项目的团队访问权限已撤销"
         }
@@ -280,16 +318,118 @@ pub fn action(c: &mut Core, op: &str, d: &Value) -> Option<Reply> {
         return Some(Err("项目共享范围已变化，请刷新后重新核对".into()));
     }
     Some(match op {
+        "libraryCache" => crate::documents::offline(&c.db, p, d),
+        "libraryDraft" if d["expectedTeam"].is_boolean() => {
+            crate::documents::suggestions(&c.db, p, None, name(&d["op"]), d)
+        }
+        "library" => {
+            if d["op"] == "save" && d["expectedTeam"].as_bool() != Some(!p["credentials"].is_null())
+            {
+                return Some(Err("请重新确认共享范围".into()));
+            }
+            if d["personal"] == true && d["op"] == "save" {
+                return Some(Err("本机存档仅供查阅".into()));
+            }
+            if p["credentials"].is_null() || d["personal"] == true {
+                crate::documents::local(&c.db, p, d)
+            } else {
+                http::authorized(
+                    c,
+                    ticket,
+                    pid,
+                    Job::Library,
+                    "library",
+                    crate::tools::pick(
+                        d,
+                        &[
+                            "op",
+                            "path",
+                            "base",
+                            "content",
+                            "version",
+                            "query",
+                            "excerpts",
+                            "asset",
+                            "metadataOnly",
+                        ],
+                    ),
+                )
+            }
+        }
+        "deviceTrust" => secure::control(c, pid, d),
         "hostProject" => http::host(c, ticket, pid, d),
         "reclaimConnection" => socket::reclaim(c, pid, d),
         "createSpace" => create_space(c, ticket, pid, d),
         "setRefs" => set_refs(c, pid, d),
+        "labelDevice" | "linkDevice" | "transferAdmin" | "identity" => {
+            if !d["memberId"].is_string() || p["credentials"]["memberId"] != d["memberId"] {
+                Err("请重新确认当前成员身份".into())
+            } else if op == "identity" {
+                http::authorized(
+                    c,
+                    ticket,
+                    pid,
+                    Job::Identity,
+                    "identity",
+                    json!({"memberId":d["memberId"],"mode":d["mode"],"targetId":d["targetId"],
+                   "identityId":d["identityId"],"confirmAdmin":d["confirmAdmin"]}),
+                )
+            } else if op == "transferAdmin" {
+                http::authorized(
+                    c,
+                    ticket,
+                    pid,
+                    Job::Transfer,
+                    "admin/transfer",
+                    json!({"memberId":d["memberId"],"mode":d["mode"],"targetId":d["targetId"],"id":d["id"]}),
+                )
+            } else if op == "linkDevice" {
+                http::authorized(
+                    c,
+                    ticket,
+                    pid,
+                    Job::LinkDevice {
+                        creating: d["mode"] == "create",
+                    },
+                    "device/link",
+                    json!({"memberId":d["memberId"],"mode":d["mode"],"targetId":d["targetId"],"code":d["code"]}),
+                )
+            } else {
+                http::authorized(
+                    c,
+                    ticket,
+                    pid,
+                    Job::Device,
+                    "device/label",
+                    json!({"memberId":d["memberId"],"label":d["label"]}),
+                )
+            }
+        }
         _ if p["credentials"]["isAdmin"] != true => Err(if op == "invite" {
             "请项目管理员生成邀请"
         } else {
             "需要项目管理员权限"
         }
         .into()),
+        "listInvites" => {
+            http::authorized(c, ticket, pid, Job::ListInvites, "invites/list", json!({}))
+        }
+        "cancelInvite" => http::authorized(
+            c,
+            ticket,
+            pid,
+            Job::CancelInvite,
+            "invites/revoke",
+            json!({"id":d["id"]}),
+        ),
+        "replaceInvite" => http::authorized(
+            c,
+            ticket,
+            pid,
+            Job::Invite { initial: false },
+            "invites/replace",
+            json!({"id":d["id"]}),
+        ),
         "invite" => http::invite(c, ticket, pid, false),
         "revoke" => http::authorized(
             c,
@@ -304,6 +444,56 @@ pub fn action(c: &mut Core, op: &str, d: &Value) -> Option<Reply> {
     })
 }
 
+// Arbitrate only the device that may handle an @. The selected session,
+// excerpts, account names and the local reply path stay on the device.
+pub(crate) fn discussion_lease<'a>(c: &'a Core, pid: &str) -> Result<&'a str, String> {
+    c.team
+        .links
+        .get(pid)
+        .filter(|l| l.online)
+        .ok_or("团队服务已断开，恢复连接后再交接。")?
+        .last_directory["handoffLease"]
+        .as_str()
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| "请联系管理员更新团队服务后再交接。".into())
+}
+
+pub(crate) fn claim_discussion(c: &mut Core, pid: &str, d: &Value) -> Reply {
+    let lease = discussion_lease(c, pid)?.to_owned();
+    let slot = crate::engine::hash(
+        json!(["discussion", pid, d["id"], d["messageId"]])
+            .to_string()
+            .as_bytes(),
+    );
+    let err = "无法保存本机交接记录";
+    c.db.execute(
+        "INSERT OR IGNORE INTO discussion_claims VALUES(?,?,?)",
+        rusqlite::params![pid, slot, crate::engine::hash(guid().as_bytes())],
+    )
+    .map_err(|_| err)?;
+    let holder: String =
+        c.db.query_row(
+            "SELECT holder FROM discussion_claims WHERE project=? AND slot=?",
+            rusqlite::params![pid, slot],
+            |r| r.get(0),
+        )
+        .map_err(|_| err)?;
+    let body = json!({"endpoint":d["id"],"slot":slot,"holder":holder,"lease":lease});
+    let job = Job::Discussion {
+        slot,
+        lease,
+        input: d.clone(),
+    };
+    http::authorized(
+        c,
+        d["_request"].as_u64().unwrap_or_default(),
+        pid,
+        job,
+        "discussions/claim",
+        body,
+    )
+}
+
 fn poll(c: &mut Core, ticket: u64) -> Reply {
     let result = match c.team.requests[&ticket].rx.try_recv() {
         Ok(result) => result,
@@ -316,6 +506,31 @@ fn poll(c: &mut Core, ticket: u64) -> Reply {
 
 fn finish(c: &mut Core, ticket: u64, pid: &str, job: Job, result: Reply) -> Reply {
     match job {
+        Job::Discussion { slot, lease, input } => {
+            let r = result?;
+            if r["ok"] != true
+                || r["slot"] != slot
+                || !c
+                    .team
+                    .links
+                    .get(pid)
+                    .is_some_and(|l| l.online && l.last_directory["handoffLease"] == lease)
+            {
+                return Err("连接已变化，请重新核对交接。".into());
+            }
+            let previous = c
+                .local(pid)
+                .into_iter()
+                .find(|a| a["id"] == input["id"] && a["sample"] != true)
+                .ok_or("原会话已断开")?;
+            crate::sessions::discussion::assign(c, pid, &previous, &input)
+        }
+        Job::Library => {
+            if c.revoked(pid) {
+                return Err("当前项目不可访问".into());
+            }
+            result
+        }
         Job::Join { key, registration } => http::install(c, result?, &key, registration),
         Job::Host { version, url } => {
             c.notify();
@@ -330,9 +545,66 @@ fn finish(c: &mut Core, ticket: u64, pid: &str, job: Job, result: Reply) -> Repl
             if c.projects[pid]["accessBlocked"] == true {
                 return Err("该项目的团队访问权限已撤销".into());
             }
+            if c.projects[pid]["credentials"]["isAdmin"] != true {
+                return Err("项目管理员已变更，请重新核对权限".into());
+            }
             c.team.links.entry(pid.into()).or_default().invite = Some(invite.clone());
             c.notify();
             Ok(json!({"invite":invite}))
+        }
+        Job::ListInvites
+        | Job::CancelInvite
+        | Job::Identity
+        | Job::Transfer
+        | Job::Device
+        | Job::LinkDevice { .. } => {
+            let v = result?;
+            if c.projects[pid]["accessBlocked"] == true {
+                return Err("该项目的团队访问权限已撤销".into());
+            }
+            match job {
+                Job::Identity if v["ok"] == true => {
+                    if let Some(code) = v.get("code") {
+                        if !crate::inbound::id(code) || !v["expires"].is_u64() {
+                            return Err(RESPONSE.into());
+                        }
+                        return Ok(json!({"code":code,"expires":v["expires"]}));
+                    }
+                    Ok(json!({"ok":true,"pair":v["pair"].as_u64(),"recover":v["recover"].as_u64()}))
+                }
+                Job::Transfer if v["ok"] == true => ok(),
+                Job::ListInvites => {
+                    let list = v["invites"].as_array().ok_or(RESPONSE)?;
+                    if list.len() > 148
+                        || !list.iter().all(|r| {
+                            crate::inbound::id(&r["id"])
+                                && r["expires"].is_u64()
+                                && r["status"].is_string()
+                        })
+                    {
+                        return Err(RESPONSE.into());
+                    }
+                    Ok(json!({"invites":list}))
+                }
+                Job::CancelInvite if v["ok"] == true => {
+                    c.team.links.entry(pid.into()).or_default().invite = None;
+                    c.notify();
+                    ok()
+                }
+                Job::LinkDevice { creating: false } if v["ok"] == true => ok(),
+                Job::LinkDevice { creating: true }
+                    if v["ok"] == true
+                        && v["expires"].is_u64()
+                        && crate::inbound::id(&v["code"])
+                        && v["code"].as_str().is_some_and(|s| s.len() == 16) =>
+                {
+                    Ok(json!({"code":v["code"],"expires":v["expires"]}))
+                }
+                Job::Device if v["deviceLabel"].is_string() => {
+                    Ok(json!({"deviceLabel":v["deviceLabel"]}))
+                }
+                _ => Err(RESPONSE.into()),
+            }
         }
         Job::Space => result,
         Job::Revoke => result.and_then(|_| ok()),

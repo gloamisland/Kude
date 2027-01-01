@@ -129,7 +129,7 @@ function ImportPlugin({ back, added }) {
         {manifest && (
           <div className="pluginPreview" role="status">
             <bdi>{manifest.label}</bdi> · {formats[manifest.format]}
-            <small>仅生成配置，不执行代码，不增加自动收信能力。</small>
+            <small>仅生成配置，不执行代码，不支持新消息提醒。</small>
           </div>
         )}
       </div>
@@ -355,8 +355,8 @@ function ProcessExtension({ plugin }) {
     missing: '未安装',
     absent: '未安装',
     repair: '需要修复',
-    manual: '请在编程工具中手动安装',
-    disabled: '请在编程工具中启用扩展',
+    manual: '请在 Agent 中手动安装',
+    disabled: '请在 Agent 中启用插件',
     init: '请先打开 ' + plugin.label,
     installed: '已安装',
     update: '有可用更新',
@@ -383,7 +383,7 @@ function ProcessExtension({ plugin }) {
         </div>
         {active && plugin.extension === 'manage' && (
           <button type="button" className="link" disabled={disabled} onClick={() => call('uninstall')}>
-            卸载扩展
+            卸载插件
           </button>
         )}
         {['missing', 'absent', 'update', 'repair'].includes(status) && (
@@ -430,7 +430,7 @@ function PackageManager({ removed }) {
         <ChevronRight size={15} />
         管理本机驱动<span>{choices.length} 个已安装</span>
       </summary>
-      <p>驱动让 Kude 连接编程工具。安装和卸载对本机所有项目生效，工具中的扩展和对话会保留。</p>
+      <p>驱动供本机所有项目使用。卸载驱动会保留 Agent 中的插件和对话。</p>
       {choices.map((p) => (
         <div className="packageLine" key={p.id}>
           <div>
@@ -515,7 +515,7 @@ export function PluginDirectory({ onClose }) {
       <div className="modalBody">
         <p className="pluginIntro">
           {version
-            ? '将 Kude 扩展安装到编程工具，再到项目中选择要接入的会话。'
+            ? '安装插件后，Agent 可以查阅项目资料、分享成果并参与讨论。'
             : '请打开 Kude 桌面端，在「Agent 插件」中安装或更新。'}
         </p>
         <div className="extensionList">
@@ -670,7 +670,7 @@ function PluginRow({ plugin, enabled, linked, expanded, expand, remove }) {
                   className="btn sm"
                   onClick={() => open('addAgent', { manual: true, pluginId: id })}
                 >
-                  {has('session') ? '配置会话扩展' : '配置 MCP'}
+                  {has('session') ? '配置会话插件' : '配置 MCP'}
                 </button>
               )}
               {!builtin && !installed && (

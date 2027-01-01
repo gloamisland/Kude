@@ -70,7 +70,7 @@ impl Client {
             let path = dest.to_str().ok_or(IO)?;
             self.add_source(path).await?;
         }
-        self.activate(&current).await?;
+        self.activate(&current, &dest).await?;
         let final_status = self.status(available).await?;
         if final_status["state"] != "installed" && final_status["state"] != "disabled" {
             return Err("安装后未检测到新版本。请重新加载插件，再检查版本。".into());

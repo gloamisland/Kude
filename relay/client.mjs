@@ -1,14 +1,35 @@
 import { createRequire } from 'node:module'
 import { createHash } from 'node:crypto'
 import { sharedGit, sharedRefs } from './resources.mjs'
+import { createBox } from './box.mjs'
 
 // Local projects do not use the relay. Resolve ws from this package only
 // when a team connection is opened, without changing the synchronous API.
 const require = createRequire(import.meta.url)
 
+export function teamLibrary({ url, token }, input) {
+  return post(baseUrl(url), 'library', input, token)
+}
 const errors = {
+  document_conflict: '资料已有新版本，请对照最新内容后再保存。',
+  invalid_document: '请检查标题和正文。正文上限为 48 KB。',
+  document_readonly: '这是外部只读资料，请在来源目录修改。',
+  library_unavailable: '资料文件不可用，请联系服务管理员。',
+  document_missing: '没有找到这份资料。',
+  library_full: '资料库已达容量上限。',
+  transfer_inactive: '移交请求已失效，请在项目设置中重新核对。',
+  transfer_pending: '已有待确认的移交，请先撤回或等待对方处理。',
+  invite_inactive: '邀请已失效或已使用，请刷新记录。如果对方已加入，请在成员列表中管理。',
+  not_found: '当前团队服务不支持这项操作，请联系部署者更新 Kude Relay。',
+  invalid_pairing: '配对码无效或已过期，请核对两台设备的编号后重试',
+  already_linked: '该设备已有归属，请先在那台设备上解除关联',
+  last_admin: '项目至少需要一位管理员。请先将另一名成员设为管理员。',
+  last_device: '这是该成员的最后一台设备，请先添加新设备。',
+  identity_changed: '成员权限已变化，请重新打开成员列表核对。',
+  invalid_device_code: '配对码或恢复密钥已失效，请核对项目地址和凭据。',
+  confirm_admin: '当前身份具有管理员权限，请重新确认。',
   invalid_invite: '邀请码无效、已使用或已过期',
-  forbidden: '仅项目创建者可以执行此操作',
+  forbidden: '当前设备没有执行此操作的权限',
   invalid_admin_key: '服务端创建项目密钥错误',
   unauthorized: '设备凭据无效或已撤销',
   bad_request: '请检查项目、成员、空间与 Agent 配置',
@@ -23,7 +44,7 @@ const errors = {
   offline: '对方设备离线',
   space_interrupted: '未收到团队空间的创建确认。请在重连后检查空间列表，再决定是否重试',
   rate_limit: '请求过于频繁，请稍后重试',
-  too_many_invites: '待使用的邀请码过多，请稍后再试',
+  too_many_invites: '待使用的邀请已达上限，请在邀请记录中撤销不再需要的邀请',
   unknown_member: '找不到该成员',
   invalid_git: '请检查共享仓库地址与分支',
   invalid_refs: '请检查共享文件路径',
@@ -167,25 +188,34 @@ export async function checkInvite({ url, invite, details = false }) {
   )
   if (typeof result?.projectId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(result.projectId))
     throw relayError()
-  return details ? { projectId: result.projectId, recovery } : result.projectId
+  return details
+    ? { projectId: result.projectId, recovery, ...(result.kind ? { kind: result.kind } : {}) }
+    : result.projectId
 }
-export async function joinProject({ url, invite, owner, projectId, memberToken }) {
+export async function joinProject({ url, invite, owner, projectId, memberToken, intent, deviceLabel }) {
   const base = baseUrl(url)
   const memberTokenHash = memberToken && createHash('sha256').update(memberToken).digest('hex')
-  const result = await post(base, 'join', { invite: invite?.trim(), owner, projectId, memberTokenHash })
+  const result = await post(base, 'join', {
+    invite: invite?.trim(),
+    owner,
+    projectId,
+    memberTokenHash,
+    intent,
+    deviceLabel,
+  })
   // Older relays issue their own token. Never replace it with the candidate.
   if (result && !result.token && memberToken) result.token = memberToken
   if (!result?.projectId || !result.token || !Array.isArray(result.spaces)) throw relayError()
   if (projectId !== undefined && projectId !== result.projectId) throw relayError('invalid_invite')
   return { ...result, ...directoryData(result), url: base }
 }
-export async function recoverMembership({ url, owner, projectId, memberToken }) {
+export async function recoverMembership({ url, owner, projectId, memberToken, device }) {
   const base = baseUrl(url)
   const result = await post(base, 'membership', {}, memberToken)
   if (
     result?.projectId !== projectId ||
-    result.owner !== owner ||
-    result.isAdmin !== false ||
+    (!device && (result.owner !== owner || result.isAdmin !== false)) ||
+    (device && !result.identityId) ||
     !result.memberId ||
     !Array.isArray(result.spaces)
   )
@@ -194,6 +224,23 @@ export async function recoverMembership({ url, owner, projectId, memberToken }) 
 }
 export async function createInvite({ url, token }) {
   return (await post(baseUrl(url), 'invites', {}, token)).invite
+}
+export async function manageInvites({ url, token }, action, id) {
+  const endpoint = { listInvites: 'list', cancelInvite: 'revoke', replaceInvite: 'replace' }[action]
+  if (!endpoint || typeof endpoint !== 'string') throw relayError('bad_request')
+  return post(baseUrl(url), 'invites/' + endpoint, { id }, token)
+}
+export async function transferAdmin({ url, token, memberId }, { mode, id, targetId }) {
+  return post(baseUrl(url), 'admin/transfer', { memberId, mode, id, targetId }, token)
+}
+export async function manageIdentity({ url, token, memberId }, { mode, targetId, identityId, confirmAdmin }) {
+  return post(baseUrl(url), 'identity', { memberId, mode, targetId, identityId, confirmAdmin }, token)
+}
+export async function linkDevice({ url, token, memberId }, { mode, targetId, code }) {
+  return post(baseUrl(url), 'device/link', { memberId, mode, targetId, code }, token)
+}
+export async function labelDevice({ url, token, memberId }, label) {
+  return post(baseUrl(url), 'device/label', { memberId, label }, token)
 }
 export async function revokeMember({ url, token }, memberId) {
   return post(baseUrl(url), 'revoke', { memberId }, token)
@@ -225,7 +272,7 @@ function publicAgents(agents) {
       ...(paused === true && host !== 'Human' ? { paused: true } : {}),
       spaceIds,
       role,
-      host,
+      host: host === 'Human' ? 'Human' : 'Other',
     }))
 }
 function publicSpace({ id, name, description, memberIds }) {
@@ -234,9 +281,11 @@ function publicSpace({ id, name, description, memberIds }) {
 
 export function connectRelay({
   credentials,
+  channel = createBox(credentials),
   agents = [],
   onRoster,
   onMembers,
+  onTransfer,
   onSpaces,
   onGit,
   onMessage,
@@ -247,6 +296,7 @@ export function connectRelay({
   const url = baseUrl(credentials.url).replace(/^http/, 'ws') + '/v1/connect'
   const WebSocket = desktopSocket ?? require('ws').WebSocket
   let local = publicAgents(agents)
+  let announced = []
   let peers = [],
     members = []
   let closed = false,
@@ -314,7 +364,7 @@ export function connectRelay({
       tokens--
     }
     const serialized = JSON.stringify(frame)
-    const limit = frame.op === 'route' ? 64 * 1024 : 128 * 1024
+    const limit = frame.op === 'route' ? 96 * 1024 : 128 * 1024
     if (Buffer.byteLength(serialized) > limit) {
       report(relayError('too_large'))
       return false
@@ -332,7 +382,7 @@ export function connectRelay({
       registration.unref()
       return
     }
-    if (write({ op: 'register', agents: local })) registeredAt.push(now)
+    if (write({ op: 'register', agents: local, boxKey: channel.key })) registeredAt.push(now)
     else if (ws.bufferedAmount > 1024 * 1024) {
       registration = setTimeout(register, 300)
       registration.unref()
@@ -363,6 +413,7 @@ export function connectRelay({
   }
 
   function open() {
+    let retryAfter = 0
     if (closed) return
     status('connecting')
     if (closed) return
@@ -394,7 +445,11 @@ export function connectRelay({
     })
     ws.on('unexpected-response', (_req, res) => {
       if (closed) return res.destroy()
-      if (res.statusCode === 401 || res.statusCode === 403) {
+      if (res.statusCode === 429) {
+        const seconds = Number(res.headers?.['retry-after'])
+        retryAfter = (Number.isSafeInteger(seconds) && seconds > 0 ? Math.min(seconds, 300) : 15) * 1000
+        report(new Error('团队服务暂时限制连接，Kude 将稍后自动重连。'))
+      } else if (res.statusCode === 401 || res.statusCode === 403) {
         unauthorized()
       } else {
         report(new Error('协作服务未建立实时连接，请检查服务地址和代理的 WebSocket 配置'))
@@ -424,10 +479,18 @@ export function connectRelay({
             return ws.terminate()
           peers = frame.agents.map((a) => ({
             ...a,
+            host: a.host === 'Human' ? 'Human' : 'Other',
             paused: a.paused === true,
             online: a.paused !== true && a.online === true,
           }))
-          members = frame.members
+          try {
+            announced = frame.members
+            members = channel.update(announced)
+          } catch (error) {
+            connected = false
+            report(error)
+            return ws.terminate()
+          }
           clearTimeout(directoryTimer)
           attempts = 0
           connected = true
@@ -440,13 +503,16 @@ export function connectRelay({
             ws.terminate()
             return
           }
+          emit(onTransfer, frame.adminTransfer || null)
           emit(onMembers, structuredClone(members))
           emit(onRoster, structuredClone(peers))
           status('online')
           break
         case 'route': {
-          const msg = frame.data
-          if (!connected || msg?.projectId !== projectId) return
+          if (!connected || frame.data?.projectId !== projectId) return
+          if (members.some((m) => m.id === frame.data.memberId && m.protection === 'unverified')) return
+          const msg = channel.open(frame.data)
+          if (!msg) return report(Error('未能验证消息，已拒收。请在项目设置中核对设备指纹。'))
           const target = local.find((a) => a.id === msg.to)
           const sender = peers.find((a) => a.id === msg.from && a.memberId === msg.memberId)
           if (target?.spaceIds.includes(msg.spaceId) && sender?.spaceIds.includes(msg.spaceId))
@@ -486,7 +552,8 @@ export function connectRelay({
       }
       offline()
       if (closed) return
-      const delay = Math.min(15_000, 400 * 2 ** Math.min(attempts++, 6)) + Math.random() * 200
+      const delay =
+        Math.max(retryAfter, Math.min(15_000, 400 * 2 ** Math.min(attempts++, 6))) + Math.random() * 200
       retry = setTimeout(open, delay)
       retry.unref()
     })
@@ -500,6 +567,16 @@ export function connectRelay({
     get directoryReady() {
       return connected && !closed
     },
+    allows: (id) => channel.allows(id),
+    protection: (id) => members.find((m) => m.id === id)?.protection,
+    deviceTrust(d) {
+      if (closed || !connected) throw Error('请先连接团队服务')
+      channel.control(d, members)
+      members = channel.update(announced)
+      emit(onMembers, structuredClone(members))
+      emit(onRoster, structuredClone(peers))
+      return { ok: true }
+    },
     send(data) {
       if (!connected) return false
       const source = local.find((a) => a.id === data.from)
@@ -510,7 +587,8 @@ export function connectRelay({
         !peer.spaceIds.includes(data.spaceId)
       )
         return false
-      return write({ op: 'route', data })
+      const encrypted = channel.seal(peer.memberId, data)
+      return !!encrypted && write({ op: 'route', data: encrypted })
     },
     updateAgents(next) {
       const fresh = publicAgents(next)

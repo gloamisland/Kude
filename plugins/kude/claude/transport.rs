@@ -72,7 +72,7 @@ fn claude(profile: &Path, ids: &Value) -> Vec<Value> {
             ""
         };
         let mut row = json!({"id":id,"title":title,"cwd":cwd,"updatedAt":r["updatedAt"].as_u64().filter(|n|*n>0).unwrap_or(mtime),
-            "busy":r["status"]=="busy","awaitingPermission":r["status"]=="waiting" && r["waitingFor"]=="permission prompt",
+            "busy":match r["status"].as_str(){Some("busy"|"running"|"waiting")=>Some(true),Some("idle")=>Some(false),_=>None::<bool>},"awaitingPermission":r["status"]=="waiting" && r["waitingFor"]=="permission prompt",
             "available":detail.is_empty(),"detail":detail,"pid":pid,"instance":instance(&r)});
         if let Some(prior) = found.get(&id) {
             if prior["duplicate"] == true || !detail.is_empty() {

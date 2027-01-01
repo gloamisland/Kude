@@ -55,6 +55,7 @@
     document.body.appendChild(controls)
     function update(s) {
       root.dataset.workspaceVersion = s.version
+      root.dataset.gatewayControls = 'true'
       root.dataset.islandEnabled = String(s.island)
       root.dataset.islandSaved = String(s.saved)
       root.dataset.desktopPlugins = s.desktopPlugins.join(',')
@@ -97,7 +98,6 @@
       if (status?.online !== undefined || !online) root.dataset.onlineUpdates = String(!!status?.online)
       if (status?.track) root.dataset.updateTrack = status.track
       if (typeof status?.installed === 'boolean') root.dataset.appInstalled = String(status.installed)
-      if (typeof status?.lite === 'boolean') root.dataset.liteEdition = String(status.lite)
       root.dataset.installedVersion = status?.version || ''
       if (online || status?.error || status?.version) {
         root.dataset.updateError = status?.error || ''
@@ -125,6 +125,12 @@
         } else if (desktopAction === 'open-guide' || desktopAction === 'open-data' || desktopAction === 'manage-installation') {
           const ok=await invoke(desktopAction).catch(()=>false)
           if (button.isConnected) dispatch('manage-result',ok?'':desktopAction==='open-guide'?'无法打开离线文档，请检查安装目录下的 help 文件夹。':desktopAction==='open-data'?'无法打开本机数据目录。':'请在 Windows 设置中打开「应用 → 已安装的应用」。')
+        } else if (desktopAction === 'restart-gateway' || desktopAction === 'stop-gateway') {
+          if (applying || checking || root.dataset.workspaceUpdateReady !== 'ready') {
+            dispatch('gateway-blocked', applying || checking ? 'busy' : root.dataset.workspaceUpdateReady)
+            return
+          }
+          await invoke(desktopAction).catch(() => dispatch('gateway-blocked', 'busy'))
         } else if (desktopAction === 'switch-track') {
           if (applying || checking || !root.dataset.updateTrack) return
           checking = true
@@ -241,21 +247,6 @@
         refresh()
         if (s.pending) dispatch('update-pending', s.pending)
         await installed()
-        if (root.dataset.appInstalled === 'true') {
-          // Only after the real renderer has loaded the workspace and remains idle.
-          let timer
-          const idle = new MutationObserver(schedule)
-          function schedule() {
-            clearTimeout(timer)
-            if (root.dataset.workspaceUpdateReady !== 'ready') return
-            timer = setTimeout(() => {
-              idle.disconnect()
-              if (!applying && !root.dataset.installedVersion) invoke('prune-versions').catch(() => {})
-            }, 15000)
-          }
-          idle.observe(root, { attributes: true, attributeFilter: ['data-workspace-update-ready'] })
-          schedule()
-        }
         // Local installs are inexpensive to discover on activation. Only signed
         // release builds contact their update channel, never a project relay.
         window.addEventListener('focus', () => installed())

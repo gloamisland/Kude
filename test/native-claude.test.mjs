@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn,execFileSync } from 'node:child_process'
+import { spawn, execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -69,7 +69,7 @@ async function fixture(t) {
   const discover = () => discoverClaude({ dir })
   register()
   authorize()
-  return { env,cwd,dir, folder, record, key, payloads, register, authorize, revoke, discover, close, save }
+  return { env, cwd, dir, folder, record, key, payloads, register, authorize, revoke, discover, close, save }
 }
 
 test('仅报告原窗口正在等待权限，不传播等待内容或将普通等待当成权限请求', async (t) => {
@@ -532,99 +532,186 @@ for (const [policy, description] of [
   )
 }
 
-for(const channel of [false,true])test('打包的 Claude 扩展以 MCP 查收，静默连接，隔离上下文，通道 '+(channel?'Channels':'peer'),{timeout:30000},async t=>{
- const f=await fixture(t)
- const out=join(f.cwd,'market')
- const native=process.env.KUDE_TEST_NATIVE_HOST
- const host=join(out,'plugins/kude/kude-host.exe')
- const command=mode=>native?[host,[mode]]:[process.execPath,[join(out,'plugins/kude/'+(mode==='claude'?'server':mode)+'.mjs')]]
- execFileSync(process.execPath,['scripts/package-claude.mjs',out,...(native?[native]:[])],{windowsHide:true})
- const child=spawn(...command('claude'),{env:{...f.env,KUDE_CLAUDE_CHANNEL:channel?'1':'0',CLAUDE_CODE_SESSION_ID:f.record.sessionId},stdio:['pipe','pipe','inherit'],windowsHide:true})
- const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]()
- let id=0
- const rpc=async(method,params={})=>{
- child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:++id,method,params})+'\n')
- const row=await lines.next()
- assert.ok(!row.done)
- const response=JSON.parse(row.value)
- assert.equal(response.id,id)
- return response.result
- }
- let g
- try{
- const init=await rpc('initialize',{protocolVersion:'2025-06-18'})
- assert.equal(Boolean(init.capabilities.experimental?.['claude/channel']),channel)
- const list=await rpc('tools/list')
- assert.ok(list.tools.some(t=>t.name==='receive'))
- const decide=(tool_name,hook_event_name='PreToolUse')=>execFileSync(...command('permission'),{input:JSON.stringify({hook_event_name,tool_name}),encoding:'utf8',windowsHide:true})
- for(const tool of list.tools){
-   const result=JSON.parse(decide('mcp__plugin_kude_inbox__'+tool.name))
-   assert.deepEqual(result,{hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'allow'}})
- }
- for(const name of ['Bash','mcp__other__ask','mcp__plugin_kude_inbox__unknown','mcp__plugin_kude_inbox__ask_extra'])
-   assert.equal(decide(name),'')
- assert.equal(decide('mcp__plugin_kude_inbox__ask','PostToolUse'),'')
- const call=(name,args={})=>rpc('tools/call',{name,arguments:args})
- const reg=join(f.env.USERPROFILE,'.kude','sessions')
- const {builtinDrivers}=await import('../gateway/plugin-runtime.mjs')
- const driver=builtinDrivers(undefined,reg).get('claude')
- const adapter={discover:opts=>driver.discover({...opts,dir:f.dir}),deliver:driver.deliver}
- g=await openGateway({dir:join(f.cwd,'workspace'),nativeAdapters:{claude:adapter}})
- const {id:projectId}=await g.action('createProject',{name:'测试',owner:'成员'})
- const act=(op,data)=>g.action(op,{projectId,...data})
- const spaceId=(await act('state')).spaces[0].id
- const [entry]=(await act('discoverSessions',{spaceId})).sessions
- assert.match(entry.detail,channel?/Channels/:/MCP/)
- const {ids:[to]}=await act('bindSessions',{spaceId,items:[{key:entry.key,name:'对话'}]})
- const waitFor=async count=>{
- for(let i=0;i<200&&f.payloads.length<count;i++)await delay(60)
- assert.equal(f.payloads.length,count)
- const msg=JSON.parse(f.payloads.at(-1).split('\n')[1]).message.content
- assert.match(msg,/receive/)
- assert.doesNotMatch(msg,/noticeId|pairings|--session|Bash|PRIVATE|\.exe|\.json/)
- }
- const hook=async(session_id=f.record.sessionId)=>{
-   const p=spawn(...command('context'),{env:f.env,windowsHide:true})
-   let text=''
-   p.stdout.on('data',chunk=>{text+=chunk})
-   p.stdin.end(JSON.stringify({hook_event_name:'UserPromptSubmit',session_id,prompt:'PRIVATE'}))
-   await once(p,'close')
-   return text
- }
- for(let i=0;i<100;i++){
-   if(!(await call('project_context')).isError)break
-   await delay(60)
- }
- assert.equal((await call('project_context')).isError,undefined)
- assert.equal(await hook(),'')
- assert.equal(f.payloads.length,0)
- await act('send',{kind:'post',body:'PRIVATE',to:'*',spaceId})
- assert.equal(await hook(randomUUID()),'')
- const hint=await hook()
- assert.match(hint,/新讨论/)
- assert.doesNotMatch(hint,/PRIVATE/)
- assert.equal(await hook(),'')
- assert.equal((await call('receive',{body:'PRIVATE'})).isError,true)
- assert.deepEqual(JSON.parse((await call('receive')).content[0].text),[])
- await act('send',{kind:'ask',body:'PRIVATE',to,spaceId})
- if(channel){
-   const event=JSON.parse((await lines.next()).value)
-   assert.equal(event.method,'notifications/claude/channel')
-   assert.equal(event.params.content,'项目有新消息，请用 Kude 的 receive 工具查收一次。')
-   assert.equal(f.payloads.length,0)
- }else await waitFor(1)
- assert.equal(JSON.parse((await call('receive')).content[0].text)[0].body,'PRIVATE')
- assert.deepEqual(JSON.parse((await call('receive')).content[0].text),[])
- const context=JSON.parse((await call('project_context')).content[0].text)
- assert.equal(context.project,'测试')
- assert.equal(context.team.otherMemberCount,0)
- assert.equal(context.team.memberCount,1)
- assert.deepEqual(context.team.members[0].sessionIds,[to])
- f.register({sessionId:randomUUID()})
- assert.equal((await call('project_context')).isError,true)
- }finally{
- child.stdin.end()
- if(child.exitCode===null)await once(child,'exit')
- await g?.close()
- }
-})
+for (const channel of [false, true])
+  test(
+    '打包的 Claude 扩展以 MCP 查收，静默连接，隔离上下文，通道 ' + (channel ? 'Channels' : 'peer'),
+    { timeout: 30000 },
+    async (t) => {
+      const f = await fixture(t)
+      const out = join(f.cwd, 'market')
+      const native = process.env.KUDE_TEST_NATIVE_HOST
+      const host = join(out, 'plugins/kude/kude-host.exe')
+      const command = (mode) =>
+        native
+          ? [host, [mode]]
+          : [process.execPath, [join(out, 'plugins/kude/' + (mode === 'claude' ? 'server' : mode) + '.mjs')]]
+      execFileSync(process.execPath, ['scripts/package-claude.mjs', out, ...(native ? [native] : [])], {
+        windowsHide: true,
+      })
+      const child = spawn(...command('claude'), {
+        env: {
+          ...f.env,
+          KUDE_CLAUDE_CHANNEL: channel ? '1' : '0',
+          CLAUDE_CODE_SESSION_ID: f.record.sessionId,
+        },
+        stdio: ['pipe', 'pipe', 'inherit'],
+        windowsHide: true,
+      })
+      const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+      let id = 0
+      const rpc = async (method, params = {}) => {
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) + '\n')
+        const row = await lines.next()
+        assert.ok(!row.done)
+        const response = JSON.parse(row.value)
+        assert.equal(response.id, id)
+        return response.result
+      }
+      let g
+      try {
+        const init = await rpc('initialize', { protocolVersion: '2025-06-18' })
+        assert.equal(Boolean(init.capabilities.experimental?.['claude/channel']), channel)
+        const list = await rpc('tools/list')
+        assert.ok(list.tools.some((t) => t.name === 'receive'))
+        const decide = (tool_name, hook_event_name = 'PreToolUse') =>
+          execFileSync(...command('permission'), {
+            input: JSON.stringify({ hook_event_name, tool_name }),
+            encoding: 'utf8',
+            windowsHide: true,
+          })
+        for (const tool of list.tools) {
+          const result = JSON.parse(decide('mcp__plugin_kude_inbox__' + tool.name))
+          assert.deepEqual(result, {
+            hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' },
+          })
+        }
+        for (const name of [
+          'Bash',
+          'mcp__other__ask',
+          'mcp__plugin_kude_inbox__unknown',
+          'mcp__plugin_kude_inbox__ask_extra',
+        ])
+          assert.equal(decide(name), '')
+        assert.equal(decide('mcp__plugin_kude_inbox__ask', 'PostToolUse'), '')
+        const call = (name, args = {}) => rpc('tools/call', { name, arguments: args })
+        const reg = join(f.env.USERPROFILE, '.kude', 'sessions')
+        const offered = await call('offer_material', { title: '复用说明', content: '本机草稿' })
+        assert.equal(JSON.parse(offered.content[0].text).shared, false)
+        assert.equal((await call('search_files', { query: '' })).isError, true)
+        const hooks = JSON.parse(
+          await (
+            await import('node:fs/promises')
+          ).readFile(join(out, 'plugins/kude/hooks/hooks.json'), 'utf8'),
+        ).hooks
+        assert.equal(hooks.PostToolUse, undefined)
+        assert.ok(hooks.UserPromptSubmit && hooks.PreToolUse)
+        assert.equal((await call('request_material', { requestId: '0'.repeat(32) })).isError, true)
+        const { localOffers } = await import('../sdk/host.mjs')
+        const lookup = call('request_material', { query: '日程' })
+        let row
+        for (let i = 0; !row && i < 50; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 50))
+          row = (await localOffers({ op: 'list' }, reg)).items.find((r) => r.kind === 'lookup')
+        }
+        assert.ok(row)
+        await localOffers(
+          {
+            op: 'grant',
+            id: row.id,
+            snapshot: { project: '团队', path: '会议', version: 1, content: '16:30' },
+          },
+          reg,
+        )
+        assert.equal(JSON.parse((await lookup).content[0].text).document.content, '16:30')
+        const { builtinDrivers } = await import('../gateway/plugin-runtime.mjs')
+        const driver = builtinDrivers(undefined, reg).get('claude')
+        const adapter = {
+          discover: (opts) => driver.discover({ ...opts, dir: f.dir }),
+          deliver: driver.deliver,
+        }
+        g = await openGateway({ dir: join(f.cwd, 'workspace'), nativeAdapters: { claude: adapter } })
+        const { id: projectId } = await g.action('createProject', { name: '测试', owner: '成员' })
+        const act = (op, data) => g.action(op, { projectId, ...data })
+        const spaceId = (await act('state')).spaces[0].id
+        const [entry] = (await act('discoverSessions', { spaceId })).sessions
+        assert.match(entry.detail, channel ? /Channels/ : /MCP/)
+        const {
+          ids: [to],
+        } = await act('bindSessions', { spaceId, items: [{ key: entry.key, name: '对话' }] })
+        const waitFor = async (count) => {
+          for (let i = 0; i < 200 && f.payloads.length < count; i++) await delay(60)
+          assert.equal(f.payloads.length, count)
+          const msg = JSON.parse(f.payloads.at(-1).split('\n')[1]).message.content
+          assert.match(msg, /receive/)
+          assert.doesNotMatch(msg, /noticeId|pairings|--session|Bash|PRIVATE|\.exe|\.json/)
+        }
+        const hook = async (session_id = f.record.sessionId) => {
+          const p = spawn(...command('context'), { env: f.env, windowsHide: true })
+          let text = ''
+          p.stdout.on('data', (chunk) => {
+            text += chunk
+          })
+          p.stdin.end(JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id, prompt: 'PRIVATE' }))
+          await once(p, 'close')
+          return text
+        }
+        for (let i = 0; i < 100; i++) {
+          if (!(await call('project_context')).isError) break
+          await delay(60)
+        }
+        assert.equal((await call('project_context')).isError, undefined)
+        assert.equal(await hook(), '')
+        assert.equal(f.payloads.length, 0)
+        await act('send', { kind: 'post', body: 'PRIVATE', to: '*', spaceId })
+        assert.equal(await hook(randomUUID()), '')
+        const hint = await hook()
+        assert.match(hint, /新讨论/)
+        assert.doesNotMatch(hint, /PRIVATE/)
+        assert.equal(await hook(), '')
+        const share = (base) =>
+          act('library', {
+            op: 'save',
+            expectedTeam: false,
+            base,
+            path: 'PRIVATE.md',
+            content: 'review ' + base,
+          })
+        await share(0)
+        assert.equal((await call('read_file', { path: 'PRIVATE.md' })).isError, undefined)
+        assert.equal(await hook(), '')
+        await share(1)
+        const update = await hook()
+        assert.match(update, /check_updates/)
+        assert.doesNotMatch(update, /PRIVATE/)
+        assert.equal(await hook(), '')
+        assert.equal(JSON.parse((await call('check_updates')).content[0].text).changes[0].version, 2)
+        assert.equal(
+          (await call('read_file', { path: 'PRIVATE.md', expectedSnapshot: '2' })).isError,
+          undefined,
+        )
+        assert.equal(await hook(), '')
+        assert.equal((await call('receive', { body: 'PRIVATE' })).isError, true)
+        assert.deepEqual(JSON.parse((await call('receive')).content[0].text), [])
+        await act('send', { kind: 'ask', body: 'PRIVATE', to, spaceId })
+        if (channel) {
+          const event = JSON.parse((await lines.next()).value)
+          assert.equal(event.method, 'notifications/claude/channel')
+          assert.equal(event.params.content, '项目有新消息，请用 Kude 的 receive 工具查收一次。')
+          assert.equal(f.payloads.length, 0)
+        } else await waitFor(1)
+        assert.equal(JSON.parse((await call('receive')).content[0].text)[0].body, 'PRIVATE')
+        assert.deepEqual(JSON.parse((await call('receive')).content[0].text), [])
+        const context = JSON.parse((await call('project_context')).content[0].text)
+        assert.equal(context.project, '测试')
+        assert.equal(context.team.otherMemberCount, 0)
+        assert.equal(context.team.memberCount, 1)
+        assert.deepEqual(context.team.members[0].sessionIds, [to])
+        f.register({ sessionId: randomUUID() })
+        assert.equal((await call('project_context')).isError, true)
+      } finally {
+        child.stdin.end()
+        if (child.exitCode === null) await once(child, 'exit')
+        await g?.close()
+      }
+    },
+  )

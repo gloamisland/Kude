@@ -13,10 +13,19 @@ fn target(base: &str, route: &str) -> Option<Url> {
             | "projects/resume"
             | "invites/check"
             | "invites"
+            | "invites/list"
+            | "invites/revoke"
+            | "invites/replace"
+            | "discussions/claim"
+            | "device/label"
+            | "device/link"
+            | "identity"
+            | "admin/transfer"
             | "join"
             | "membership"
             | "revoke"
             | "members"
+            | "library"
             | "git"
             | "refs"
             | "refs/compare"
@@ -124,6 +133,8 @@ mod tests {
             assert!(target(base, "projects").is_none());
         }
         assert!(target("http://[::1]:4860", "invites/check").is_some());
+        assert!(target("https://host", "discussions/claim").is_some());
+        assert!(target("https://host", "discussions/unknown").is_none());
         assert!(target("https://host", "../other").is_none());
     }
 }

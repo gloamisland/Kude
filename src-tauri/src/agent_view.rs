@@ -174,6 +174,18 @@ pub fn run(home: &Path, p: &Value) -> Result<Value, String> {
             }
             tx.execute("INSERT INTO tool_reads(project,actor,at,source,path,version,message,space) VALUES(?,?,?,?,?,?,?,?)",
                 params![project,actor,now(),p["source"].as_str(),key("path")?,key("version")?,p["message"].as_str(),space]).map_err(|_|ERR)?;
+            if let Some(id) = p["questionId"]
+                .as_str()
+                .filter(|id| !id.is_empty() && id.len() <= 100)
+            {
+                // An absent or unrelated question cannot prevent a legitimate
+                // read, grant access, or tell the requester whether an id exists.
+                tx.execute(
+                    crate::messages::sql("linkQuestionRead")?,
+                    params![tx.last_insert_rowid(), id],
+                )
+                .map_err(|_| ERR)?;
+            }
             tx.execute("DELETE FROM tool_reads WHERE rowid IN (SELECT rowid FROM tool_reads WHERE project=? AND actor=? ORDER BY at DESC,rowid DESC LIMIT -1 OFFSET 100)",params![project,actor]).map_err(|_|ERR)?;
             tx.commit().map_err(|_| ERR)?;
             Ok(json!(true))
@@ -190,7 +202,9 @@ pub fn run(home: &Path, p: &Value) -> Result<Value, String> {
             AND d.state IN ('read','delivered')
             AND json_extract(m.data,'$.spaceId') IN (SELECT value FROM json_each(?))
             AND ((json_extract(m.data,'$.kind') IN ('ask','reply') AND json_extract(m.data,'$.to')=d.target)
-            OR (json_extract(m.data,'$.kind')='post' AND EXISTS (SELECT 1 FROM json_each(m.data,'$.mentions') WHERE value=d.target)))",
+            OR (json_extract(m.data,'$.to')='*' AND json_extract(m.data,'$.kind') IN ('post','reply')
+              AND (EXISTS (SELECT 1 FROM json_each(m.data,'$.mentions') WHERE value=d.target)
+                OR EXISTS (SELECT 1 FROM discussion_handoffs h WHERE h.project=m.project AND h.id=m.id AND h.target=d.target))))",
             params![now(),project,actor,p["ids"].to_string(),spaces]).map_err(|_|ERR)?;
             tx.commit().map_err(|_| ERR)?;
             Ok(json!(count > 0))

@@ -1,4 +1,13 @@
+import {
+  ActivateDevice,
+  AssistRecovery,
+  IdentityConfirm,
+  VerifyRecipient,
+  principalOf,
+  uniqueMembers,
+} from './Identity'
 import { catalog } from '../gateway/plugins.mjs'
+import { activityDocumentVersion } from './documentChanges.mjs'
 import { PluginDirectory, ProjectConnections } from './PluginDirectory'
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -18,20 +27,35 @@ import './style.css'
 import { api, subscribe, showWelcome } from './api.js'
 import { Brand, Busy, Field, Footer, IconButton, Modal, Store, useApp, useActionHints } from './kit'
 import { replyDraftKey, indexActors } from './QuestionState'
-import { Overview, HandoffGuide, ProjectActivity } from './Overview'
+import { Overview, ProjectActivity } from './Overview'
 import { Agents, AgentDialogs, SettingsPage, TeamAddress, teamAddress } from './Agents'
-import { Room, DecisionDialog } from './Room'
+import { Room, DecisionDialog, HandoffMention, BriefAnswer } from './Room'
 import { AudienceDialog } from './Audience'
 import { DeliveryDialog, InboxPage, todoGroups } from './Inbox'
 import { compactHint } from '../src-tauri/island/status.js'
-import { Library, KnowledgeDialogs } from './Library'
+import {
+  Documents,
+  Readers,
+  LocalOffers,
+  useLocalOffers,
+  usePendingDrafts,
+  DocEditor,
+  DocPreview,
+  DiscussDocument,
+  SpaceDocuments,
+  HubBar,
+  MaterialHelp,
+} from './Documents'
+import { KnowledgeDialogs } from './Library'
 import { Sidebar, MemberProfile, Appearance, SearchDialog, WindowBar } from './Navigation'
-import { LinkAgent, PairCheck } from './FirstRun'
+import { PairCheck } from './FirstRun'
 import { Welcome, ProjectSteps } from './Welcome'
 import { RecoveryNotice } from './NativeSessions'
 import { MessageDrafts } from './MessageDrafts'
 import { UpdateNotice } from './UpdateNotice'
 import { updateWorkspace, beginUpdateTask } from './updateGuard.mjs'
+import './surfaces.css'
+import { TaskTransfer } from './TaskTransfer'
 
 function App() {
   useActionHints()
@@ -177,6 +201,7 @@ function App() {
       sendAttempts: new Map(),
       files: new Map(),
       mentions: new Map(),
+      replyOrigins: new Map(),
       audiences: new Map(),
       replyTips: new Map(),
       checks: new Map(),
@@ -212,10 +237,30 @@ function App() {
 }
 
 function Workspace({ session, data, refresh, offline, welcome, enter }) {
-  const { project, spaces, agents, messages, proposals } = data
+  const { project, spaces, messages, proposals } = data
+  // Device trust affects delivery to every address on that device, including
+  // the person's inbox. Keep it separate from session presence and identity.
+  const agents = useMemo(() => {
+    const holds = new Map()
+    if (!offline && data.relay.status === 'online') {
+      for (const m of data.relay.members || []) {
+        if (m.gatewayOnline && ['unverified', 'changed', 'unsupported'].includes(m.protection))
+          holds.set(m.id, m.protection)
+      }
+    }
+    if (!holds.size) return data.agents
+    return data.agents.map((a) =>
+      a.local === false && holds.has(a.memberId) ? { ...a, deliveryHold: holds.get(a.memberId) } : a,
+    )
+  }, [data.agents, data.relay, offline])
   const rotationDemo = project.demo && data.projects.some((p) => p.id === project.id && p.rotationDemo)
   const [page, change] = useState(
-    session.page || (rotationDemo ? 'overview' : spaces.length ? 'room' : 'agents'),
+    session.page ||
+      (rotationDemo || !session.firstStep || session.firstStep === 'later'
+        ? 'overview'
+        : spaces.length
+          ? 'room'
+          : 'agents'),
   )
   const [spaceId, selectSpace] = useState(session.space || spaces[0]?.id)
   const [agentView, setAgentView] = useState({ filter: 'all' })
@@ -225,19 +270,25 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
   const [activityTarget, setActivityTarget] = useState(null)
   const [jump, seek] = useState(null)
   const [modal, show] = useState(() =>
-      session.firstStep === 'invite' && data.relay.status === 'local'
-        ? { type: 'host' }
-        : session.firstStep === 'discover'
-          ? { type: 'addAgent', spaceId: spaces[0]?.id, onboarding: true }
-          : null,
+      session.firstStep?.offer
+        ? { type: 'offers', id: session.firstStep.offer, returning: true }
+        : session.firstStep === 'invite' && data.relay.status === 'local'
+          ? { type: 'host' }
+          : session.firstStep === 'discover'
+            ? { type: 'addAgent', spaceId: spaces[0]?.id, onboarding: true }
+            : null,
     ),
     [mobile, setMobile] = useState(false)
   const [flash, setToast] = useState(null),
     [busy, setBusy] = useState(false),
     [err, setError] = useState(null)
   useEffect(() => {
+    // The first room can be opened by onboarding without a navigation event.
+    // Remember it just as we do for a room selected in the sidebar.
+    session.page = page
+    if (page === 'room') session.space = spaceId
     session.firstStep = null
-  }, [session])
+  }, [session, page, spaceId])
   const timer = useRef(),
     lock = useRef(false)
   const [appearance, setAppearance] = useState(data.appearance || {})
@@ -312,33 +363,94 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
   const lastAnswers = useRef(null)
   const [burst, setBurst] = useState(null)
   useEffect(() => {
-    const ids = new Set(
-      messages
-        .filter(
-          (m) =>
-            m.kind === 'reply' &&
-            m.to !== '*' &&
-            m.from !== project.humanId &&
-            actor[m.to]?.local &&
-            m.status !== 'cancelled',
-        )
-        .map((m) => m.id),
-    )
+    const reads = data.knowledge?.libraryReads ?? data.knowledge?.readsVersion ?? 0
+    const since =
+      data.relay.status === 'local' ? 'local' : data.relay.status === 'unauthorized' ? 'blocked' : 'team'
+    const ids = new Set(),
+      asks = new Set()
+    for (const m of messages) {
+      if (m.status === 'cancelled') continue
+      if (
+        m.kind === 'reply' &&
+        m.from !== project.humanId &&
+        (actor[m.to]?.local || m.to === project.humanId || (m.to === '*' && actor[m.from]?.local))
+      )
+        ids.add(m.id)
+      if (
+        m.kind === 'ask' &&
+        actor[m.from]?.local &&
+        m.from !== project.humanId &&
+        !m.answerId &&
+        m.status !== 'queued'
+      )
+        asks.add(m.id)
+    }
     const last = lastAnswers.current
-    lastAnswers.current = { projectId: project.id, ids }
+    lastAnswers.current = offline ? null : { projectId: project.id, ids, asks, reads, since }
     if (!last || last.projectId !== project.id || offline || project.demo) {
       setBurst(null)
       return
     }
     const added = [...ids].filter((id) => !last.ids.has(id)).length
-    if (added)
-      setBurst((old) => ({ projectId: project.id, count: Math.min(1000, (old?.count || 0) + added) }))
-  }, [messages, project.id, offline, project.demo, actor, project.humanId])
+    const pulse = added
+      ? 'answered'
+      : since === last.since && reads > last.reads
+        ? 'read'
+        : [...asks].some((id) => !last.asks.has(id))
+          ? 'contact'
+          : null
+    if (pulse)
+      setBurst((old) => {
+        // A run of reads shouldn't obscure a result or keep restarting the timer.
+        const current = old?.projectId === project.id ? old : null
+        if (current && pulse !== 'answered' && (current.pulse !== 'read' || pulse === 'read')) return current
+        return {
+          projectId: project.id,
+          pulse,
+          count:
+            pulse === 'answered'
+              ? Math.min(1000, (current?.pulse === 'answered' ? current.count : 0) + added)
+              : 1,
+        }
+      })
+  }, [
+    messages,
+    project.id,
+    offline,
+    project.demo,
+    actor,
+    project.humanId,
+    data.relay.status,
+    data.knowledge?.libraryReads,
+    data.knowledge?.readsVersion,
+  ])
   useEffect(() => {
     if (!burst) return
     const timer = setTimeout(() => setBurst(null), 4500)
     return () => clearTimeout(timer)
   }, [burst])
+  const offers = useLocalOffers(request, project.demo)
+  const pendingDrafts = usePendingDrafts(request, project, data.relay, data.revision)
+  const transfers = [
+    ...new Map([...(data.handoffDrafts || []).map((d) => [d.source, d]), ...(session.transfers || [])]),
+  ].filter(
+    ([id, x]) =>
+      !x.sent &&
+      actor[id]?.local &&
+      actor[id]?.spaceIds?.length === 1 &&
+      (!x.spaceId || actor[id].spaceIds[0] === x.spaceId),
+  )
+  const handoffs = transfers.filter(([, x]) => x.id || x.handoffId)
+  function reviewDraft(d) {
+    const local = data.relay.status === 'local'
+    run(
+      'libraryDraft',
+      { op: 'draft', id: d.id, expectedTeam: !local },
+      (draft) =>
+        open('document', { local, draft, copyTitle: draft.path, note: draft.content, base: draft.base }),
+      true,
+    )
+  }
   const signal = project.demo
     ? ''
     : compactHint(
@@ -346,7 +458,15 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
         pending,
         queued,
         offline || data.relay.status === 'unauthorized',
-        burst?.projectId === project.id ? burst.count : 0,
+        burst?.projectId === project.id && burst.pulse === 'answered' ? burst.count : 0,
+        offers.length,
+        offers.filter((row) => row.kind === 'lookup').length,
+        offers.filter((row) => row.question).length,
+        {
+          handoffs: handoffs.length,
+          drafts: pendingDrafts.length,
+          pulse: burst?.projectId === project.id ? burst.pulse : null,
+        },
       )
   const counts = categories.map(([, items]) => items.length)
   const attention = counts.reduce((sum, n) => sum + n, 0)
@@ -354,7 +474,7 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
   // Initial size hint only. The panel reads actual records from the gateway.
   let activityRows = 0
   if (breakdown && data.relay.status !== 'unauthorized') {
-    activityRows = Math.min(4, data.knowledge?.readsVersion || 0)
+    activityRows = Math.min(4, data.knowledge?.libraryReads ?? data.knowledge?.readsVersion ?? 0)
     for (const m of messages) {
       if (activityRows >= 4) break
       if (m.kind === 'ask' && m.answerId) continue
@@ -387,10 +507,10 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     clearTimeout(timer.current)
     setToast(null)
   }
-  function toast(text, bad = false) {
+  function toast(text, bad = false, action) {
     clearTimeout(timer.current)
-    setToast({ text, bad })
-    timer.current = setTimeout(() => setToast(null), bad ? 7200 : 3200)
+    setToast({ text, bad, action })
+    timer.current = setTimeout(() => setToast(null), action ? 9500 : bad ? 7200 : 3200)
   }
   function close() {
     if (!lock.current) {
@@ -399,13 +519,58 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     }
   }
   function open(type, payload = {}) {
+    if (['configure', 'file', 'refs'].includes(type)) return go('library', undefined, { path: payload.path })
     dismissNotice()
     setMobile(false)
     setError(null)
-    show({ type, ...(type === 'addAgent' && space ? { spaceId: space.id } : {}), ...payload })
+    const resume = ['addAgent', 'binding'].includes(type) && modal?.returnTransfer
+    show({
+      type,
+      ...(type === 'taskTransfer' && payload.source
+        ? { spaceId: session.transfers?.get(payload.source)?.spaceId }
+        : {}),
+      ...(type === 'addAgent' && space ? { spaceId: space.id } : {}),
+      ...payload,
+      ...(resume ? { returnTransfer: resume, spaceId: resume.spaceId } : {}),
+    })
   }
-  const locations = useRef([{ page, id: page === 'room' ? space?.id : undefined }])
+  // Only the explicit continuation selects a new recipient. Closing the picker
+  // restores the old selection, and neither route sends the handoff.
+  const resumeTransfer =
+    modal?.returnTransfer &&
+    ((ids) => {
+      if (lock.current) return
+      const { source, spaceId } = modal.returnTransfer
+      const saved = session.transfers?.get(source)
+      if (ids && saved?.spaceId === spaceId && !saved.sent) {
+        const a = ids.length === 1 ? actor[ids[0]] : null
+        const target =
+          a?.local &&
+          !a.removed &&
+          !a.sample &&
+          !a.paused &&
+          a.id !== source &&
+          a.spaceIds.length === 1 &&
+          a.spaceIds[0] === spaceId
+            ? a
+            : null
+        session.transfers.set(source, {
+          ...saved,
+          target: target?.id,
+          targetVersion: target?.participationVersion,
+        })
+      }
+      open('taskTransfer', { source, spaceId })
+    })
+  const locations = useRef([
+    page === 'library' && session.readingRoom
+      ? session.readingRoom
+      : { page, id: page === 'room' ? space?.id : undefined },
+  ])
   const [cursor, move] = useState(0)
+  useEffect(() => {
+    if (page === 'library') session.readingRoom = locations.current[cursor]
+  }, [session, page, cursor])
   const [backStack, setBackStack] = useState(0)
   function go(next, id, msgId) {
     const dest = {
@@ -474,6 +639,7 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
           last.fileText !== payload.fileText ||
           last.body !== payload.body ||
           last.kind !== payload.kind ||
+          last.replyTo !== payload.replyTo ||
           last.mentions !== JSON.stringify(payload.mentions)
         )
           session.sendAttempts.set(draft, {
@@ -481,6 +647,7 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
             fileName: payload.fileName,
             fileText: payload.fileText,
             kind: payload.kind,
+            replyTo: payload.replyTo,
             mentions: JSON.stringify(payload.mentions),
             key: crypto.randomUUID(),
           })
@@ -528,7 +695,7 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
   }, [mobile])
   // Read-only navigation and auto-saved preferences can yield immediately.
   // An editor owns its request. Closing it alone must never schedule a visit.
-  const protectsInput = modal && !['appearance', 'search'].includes(modal.type)
+  const protectsInput = modal && !['appearance', 'search', 'commands'].includes(modal.type)
   useEffect(() => {
     if (!deferredInbox) return
     if (deferredInbox.editor && !deferredInbox.accepted) {
@@ -538,7 +705,39 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     if (protectsInput || busy || lock.current) return
     deferInbox(null)
     if (data.relay.status === 'unauthorized') return
+    // Resolve only live actions in this workspace after any editor yields.
+    if (deferredInbox.shortcut) {
+      const { shortcut, targetId } = deferredInbox
+      if (shortcut === 'handoff' && handoffs.some(([id]) => id === targetId))
+        return open('taskTransfer', { source: targetId, spaceId: actor[targetId].spaceIds[0] })
+      if (shortcut === 'draft' && pendingDrafts.some((d) => d.id === targetId))
+        return reviewDraft({ id: targetId })
+      if (shortcut === 'hold' && actor[targetId]?.automatic?.status === 'awaitingIdle')
+        return open('automatic', { id: targetId })
+      if (['review', 'lookup', 'offers'].includes(shortcut) && offers.some((row) => row.id === targetId))
+        return open('offers', { id: targetId })
+      return toast('这项提醒已处理或已过期')
+    }
     if (deferredInbox.activity) {
+      const link = deferredInbox.activity
+      if (link.origin && link.key) {
+        run(
+          'collaboration',
+          {},
+          ({ items }) => {
+            const row = items.find(
+              (item) =>
+                item.key === link.key &&
+                item.actorId === link.actorId &&
+                (item.messageId || undefined) === link.messageId,
+            )
+            if (row) visitCollaboration(row)
+            else go('activity', undefined, link)
+          },
+          true,
+        )
+        return
+      }
       go('activity', undefined, deferredInbox.activity)
       return
     }
@@ -557,6 +756,7 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
       if (detail?.projectId != null && detail.projectId !== project.id) return
       request({
         activity: {
+          origin: detail?.origin === true,
           key: typeof detail?.key === 'string' ? detail.key : undefined,
           actorId: typeof detail?.actorId === 'string' ? detail.actorId : undefined,
           messageId: typeof detail?.messageId === 'string' ? detail.messageId : undefined,
@@ -579,7 +779,10 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
       } else if (!modal && (e.ctrlKey || e.metaKey) && !e.altKey && e.key === ',') {
         e.preventDefault()
         open('appearance')
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault()
+        if (!modal) open('commands')
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         if (!modal) open('search')
       } else if (
@@ -607,6 +810,26 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     const tray = document.documentElement.dataset
     tray.trayWorkspace = 'true'
     tray.traySettings = String(!modal && !busy)
+    const reviewOffers = ({ detail }) => {
+      if ((detail?.projectId ?? detail) !== project.id || project.demo) return
+      const shortcut = detail?.action || signal.split(':')[0]
+      const targetId =
+        shortcut === 'handoff'
+          ? handoffs[0]?.[0]
+          : shortcut === 'draft'
+            ? (detail?.draftId ?? pendingDrafts[0]?.id)
+            : shortcut === 'hold'
+              ? agents.find(
+                  (a) =>
+                    a.local && !a.paused && a.automatic?.status === 'awaitingIdle' && a.automatic.pending > 0,
+                )?.id
+              : offers.find(
+                  (r) => shortcut === (r.question ? 'review' : r.kind === 'lookup' ? 'lookup' : 'offers'),
+                )?.id
+      if (!targetId) return toast('这项提醒已处理或已过期')
+      request({ shortcut, targetId })
+    }
+    window.addEventListener('workspace:offers', reviewOffers)
     window.addEventListener('workspace:connect-session', connect)
     window.addEventListener('workspace:settings', settings)
     window.addEventListener('workspace:inbox', inbox)
@@ -615,12 +838,28 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
       window.removeEventListener('keydown', key)
       delete tray.trayWorkspace
       delete tray.traySettings
+      window.removeEventListener('workspace:offers', reviewOffers)
       window.removeEventListener('workspace:connect-session', connect)
       window.removeEventListener('workspace:settings', settings)
       window.removeEventListener('workspace:inbox', inbox)
       window.removeEventListener('workspace:activity', activity)
     }
-  }, [modal, busy, appearance.compactNav, cursor, space?.id, spaces, attention, project.id, data.relay.status])
+  }, [
+    signal,
+    agents,
+    offers,
+    pendingDrafts,
+    data.handoffDrafts,
+    modal,
+    busy,
+    appearance.compactNav,
+    cursor,
+    space?.id,
+    spaces,
+    attention,
+    project.id,
+    data.relay.status,
+  ])
   const allPlugins = useMemo(
     () =>
       catalog(data.localPlugins, data.driverPlugins).filter(
@@ -634,9 +873,27 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     () => allPlugins.filter((p) => !data.disabledPlugins?.includes(p.id)),
     [allPlugins, data.disabledPlugins],
   )
+  const displayedAgents = useMemo(() => agents.map((a) => actor[a.id] || a), [agents, actor])
+  function visitCollaboration(row) {
+    if (row.kind === 'file' && row.path) {
+      const version = activityDocumentVersion(row)
+      if (version) return open('readDocument', { path: row.path, version, fromActivity: true })
+      return go('library', undefined, { path: row.path })
+    }
+    if (row.messageId && spaces.some((s) => s.id === row.spaceId))
+      return go('room', row.spaceId, row.messageId)
+    go('activity', undefined, { key: row.key, actorId: row.actorId, messageId: row.messageId })
+  }
   const ctx = {
+    visitCollaboration,
+    pendingDrafts,
+    reviewDraft,
+    transfers,
+    offers,
+    enter,
     clearError: () => setError(null),
     ...data,
+    agents: displayedAgents,
     plugins: activePlugins,
     allPlugins,
     rotationDemo,
@@ -649,7 +906,8 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     go,
     open,
     modal,
-    close,
+    resumeTransfer,
+    close: resumeTransfer ? () => resumeTransfer() : close,
     run,
     startProject: (kind, payload, firstStep) => run(kind, payload, undefined, false, firstStep),
     refresh,
@@ -663,7 +921,15 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
     pendingInboxLabel:
       protectsInput &&
       deferredInbox?.editor === modal &&
-      (deferredInbox.activity ? '协作动态' : categories[deferredInbox.category]?.[0] || '收件箱'),
+      ({
+        handoff: '交接任务',
+        draft: '资料草稿',
+        hold: '会话详情',
+        review: '确认提问',
+        lookup: '资料请求',
+        offers: '整理成果',
+      }[deferredInbox.shortcut] ||
+        (deferredInbox.activity ? '协作动态' : categories[deferredInbox.category]?.[0] || '待办与跟进')),
     inboxAccepted: !!deferredInbox?.accepted,
     acceptPendingInbox: () => deferInbox((target) => target && { ...target, accepted: true }),
     cancelPendingInbox: () => deferInbox(null),
@@ -690,7 +956,9 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
         {mobile && <button aria-label="关闭菜单" className="scrim" onClick={() => setMobile(false)} />}
         <Sidebar />
         <main inert={mobile || undefined}>
-          {!offline && <ProjectSteps />}
+          {!offline &&
+            (page === 'overview' ||
+              (page === 'room' && !data.messages?.some((m) => m.spaceId === space?.id))) && <ProjectSteps />}
           {!offline && (page === 'room' || page === 'overview') && <RecoveryNotice />}
           {offline && (
             <div role="alert" className="alert error row">
@@ -700,10 +968,11 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
               </button>
             </div>
           )}
+          {['overview', 'activity', 'inbox'].includes(page) && <HubBar />}
           {page === 'room' && space ? (
             <Room key={space.id} />
           ) : page === 'overview' ? (
-            <Overview />
+            <Overview directory={locations.current[cursor]?.msgId?.directory} />
           ) : page === 'activity' ? (
             <ProjectActivity
               key={JSON.stringify([activityTarget?.at, data.knowledge?.sourceId])}
@@ -711,7 +980,17 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
               entry={locations.current[cursor]}
             />
           ) : page === 'library' ? (
-            <Library />
+            <Documents
+              key={JSON.stringify([
+                project.id,
+                cursor,
+                locations.current[cursor]?.msgId,
+                data.relay.status === 'local',
+              ])}
+              entry={locations.current[cursor]}
+              initial={locations.current[cursor]?.msgId?.path}
+              favorites={locations.current[cursor]?.msgId?.favorites}
+            />
           ) : page === 'inbox' ? (
             <InboxPage />
           ) : page === 'settings' ? (
@@ -728,6 +1007,18 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
           >
             {flash.bad ? <CircleAlert size={16} /> : <CheckCircle2 size={16} />}
             <span>{flash.text}</span>
+            {flash.action && (
+              <button
+                type="button"
+                className="toastAction"
+                onClick={() => {
+                  dismissNotice()
+                  flash.action.run()
+                }}
+              >
+                {flash.action.label}
+              </button>
+            )}
             <IconButton title="关闭" onClick={() => setToast(null)}>
               <X size={14} />
             </IconButton>
@@ -741,15 +1032,28 @@ function Workspace({ session, data, refresh, offline, welcome, enter }) {
 function Dialogs() {
   const { modal } = useApp()
   const type = modal.type
+  if (type === 'offers') return <LocalOffers />
+  if (type === 'materialHelp') return <MaterialHelp />
+  if (type === 'readers') return <Readers />
+  if (type === 'handoffMention') return <HandoffMention />
+  if (type === 'briefAnswer') return <BriefAnswer />
+  if (type === 'spaceDocuments') return <SpaceDocuments />
+  if (type === 'readDocument') return <DocPreview />
+  if (type === 'discussDocument') return <DiscussDocument />
+  if (['document', 'decisionNote'].includes(type)) return <DocEditor />
   if (type === 'messageDrafts') return <MessageDrafts />
-  if (type === 'handoffGuide') return <HandoffGuide />
+  if (type === 'taskTransfer') return <TaskTransfer key={modal.spaceId} />
   if (type === 'projectConnections') return <ProjectConnections />
   if (type === 'plugins') return <PluginDirectory />
+  if (type === 'activateDevice') return <ActivateDevice teamAddress={teamAddress} />
+  if (type === 'assistRecovery') return <AssistRecovery />
+  if (type === 'identityConfirm') return <IdentityConfirm />
+  if (type === 'verifyRecipient') return <VerifyRecipient />
   if (type === 'profile') return <MemberProfile />
   if (type === 'appearance') return <Appearance />
-  if (type === 'search') return <SearchDialog />
+  if (type === 'search' || type === 'commands')
+    return <SearchDialog key={type} commands={type === 'commands'} />
   if (type === 'pairCheck') return <PairCheck />
-  if (type === 'linkAgent') return <LinkAgent />
   if (['createSpace', 'createProject', 'joinProject'].includes(type)) return <Create kind={type} />
   if (type === 'decision') return <DecisionDialog />
   if (type === 'audience') return <AudienceDialog />
@@ -776,8 +1080,12 @@ function Dialogs() {
 }
 
 function Create({ kind }) {
-  const { run, startProject, go, project, relay, spaces, busy, err, clearError } = useApp()
-  const [firstStep, setFirstStep] = useState('discover')
+  if (kind === 'activateDevice') return <ActivateDevice teamAddress={teamAddress} />
+  return <ProjectForm key={kind} kind={kind} />
+}
+function ProjectForm({ kind }) {
+  const { open, run, startProject, go, project, relay, spaces, busy, err, clearError } = useApp()
+  const [firstStep, setFirstStep] = useState('later')
   const [name, N] = useState(''),
     [owner, O] = useState(project.demo ? '' : project.owner),
     [desc, D] = useState('')
@@ -825,17 +1133,20 @@ function Create({ kind }) {
   const [restricted, limit] = useState(false),
     [members, choose] = useState([])
   const hosted = relay.status !== 'local'
-  const others = (relay.members || []).filter((m) => m.id !== relay.memberId)
+  const mine = relay.members?.find((m) => m.id === relay.memberId)
+  const others = uniqueMembers(relay.members).filter((m) => !mine || principalOf(m) !== principalOf(mine))
   const memberIds = [relay.memberId, ...members.filter((id) => others.some((m) => m.id === id))]
   const [filter, search] = useState('')
   const removed = restricted && memberIds.length !== members.length + 1
   const restrictedList = others.filter((m) =>
-    [m.owner, m.id.slice(-8)].some((s) => s.toLowerCase().includes(filter.trim().toLowerCase())),
+    [m.owner, m.deviceLabel || '', m.id.slice(-8)].some((s) =>
+      s.toLowerCase().includes(filter.trim().toLowerCase()),
+    ),
   )
   const steps = [
+    ['later', ArrowRight, '打开工作台', '从项目资料开始。随时可以接入会话、邀请同事。'],
     ['discover', Laptop, '接入本机会话', '查找已有会话或新建会话，勾选确认后才会接入。'],
     ...(!join ? [['invite', UserPlus, '邀请同事', '先创建本机项目，再连接团队服务生成邀请码。']] : []),
-    ['later', ArrowRight, '直接进入项目', '暂不查找会话。稍后可以从侧栏接入。'],
   ]
   const nameTaken = room && spaces.some((s) => s.name === name.trim())
   return (
@@ -870,6 +1181,9 @@ function Create({ kind }) {
               把同事发来的整份邀请粘贴到服务地址或邀请码栏，也可以分别填写。
               {project.id && '加入后，当前本机项目仍会保留。'}
             </p>
+            <button className="link" type="button" disabled={busy} onClick={() => open('activateDevice')}>
+              已有项目身份？关联设备或恢复身份
+            </button>
             <TeamAddress value={url} address={address} change={U} paste={pasteInvitation} purpose="join" />
             <Field label="项目邀请码">
               <input
@@ -995,7 +1309,7 @@ function Create({ kind }) {
               <small>所有项目成员都能进入。新成员不会自动收到过去的消息。</small>
             ) : (
               <>
-                <small>已选 {memberIds.length} 人 · 只有所选成员可参加讨论。Git 文件仍按仓库权限访问。</small>
+                <small>已选 {memberIds.length} 人 · 只有所选成员可参加讨论。资料库仍对整个项目开放。</small>
                 {(others.length > 5 || filter) && (
                   <input
                     type="search"
@@ -1022,9 +1336,12 @@ function Create({ kind }) {
                           choose(e.target.checked ? [...members, m.id] : members.filter((id) => id !== m.id))
                         }
                       />
-                      <span>{m.owner}</span>
-                      {relay.members.filter((item) => item.owner === m.owner).length > 1 && (
-                        <code title={m.id}>成员编号尾号 {m.id.slice(-8)}</code>
+                      <span>
+                        {m.owner}
+                        {!m.identityId && m.deviceLabel ? ' · ' + m.deviceLabel : ''}
+                      </span>
+                      {uniqueMembers(relay.members).filter((item) => item.owner === m.owner).length > 1 && (
+                        <code title={principalOf(m)}>成员编号尾号 {principalOf(m).slice(-8)}</code>
                       )}
                     </label>
                   ))}

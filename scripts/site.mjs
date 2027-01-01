@@ -17,7 +17,7 @@ const chinese = [
   ['docs/inbox.md', 'inbox', '提问与跟进'],
   ['docs/live.md', 'live', '自动收信与答复'],
   ['docs/handoff.md', 'handoff', '接手与转交'],
-  ['docs/desktop.md', 'desktop', '桌面与顶部提醒'],
+  ['docs/desktop.md', 'desktop', '桌面与悬浮窗'],
   ['docs/knowledge.md', 'knowledge', '共享项目资料'],
   ['docs/troubleshooting.md', 'troubleshooting', '收不到消息怎么办', '排查问题'],
   ['docs/reliability.md', 'reliability', '离线与重连'],
@@ -160,7 +160,6 @@ const plain = (s) =>
 
 const downloads = {
   download: 'win-x64-setup.exe',
-  lite: 'win-x64-lite-setup.exe',
   relay: 'relay.zip',
   source: 'source.zip',
   checksums: 'SHA256SUMS.txt',
