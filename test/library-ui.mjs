@@ -43,6 +43,25 @@ test('团队资料库 · 创建、编辑冲突、历史恢复与窄窗口阅读'
     reducedMotion: 'reduce',
   })
   page.on('pageerror', (e) => console.log('pageerror', e.message))
+  // Exercise the offer poll landing immediately after a user-triggered refresh.
+  await page.addInitScript(() => {
+    const interval = window.setInterval.bind(window)
+    const clear = window.clearInterval.bind(window)
+    const polls = new Map()
+    window.setInterval = (callback, delay, ...args) => {
+      const id = interval(callback, delay, ...args)
+      if (delay === 3000) polls.set(id, () => callback(...args))
+      return id
+    }
+    window.clearInterval = (id) => {
+      polls.delete(id)
+      clear(id)
+    }
+    window.tickOfferPoll = () => {
+      if (!polls.size) throw new Error('Missing offer poll')
+      for (const poll of polls.values()) poll()
+    }
+  })
   page.setDefaultTimeout(4500)
   const shot = (name) => page.screenshot({ path: 'artifacts/atlas-' + name + '.png', animations: 'disabled' })
   try {
@@ -341,6 +360,7 @@ test('团队资料库 · 创建、编辑冲突、历史恢复与窄窗口阅读'
     await click('合并双方改动并预览')
     assert.equal((await act(b, 'read')).content, fresh)
     await shot('merge')
+    await page.evaluate(() => window.addEventListener('kude-offers', window.tickOfferPoll, { once: true }))
     await click('更新共享文档')
     await page.locator('.reviewOffers').waitFor({ state: 'hidden' })
     assert.equal((await act(b, 'read')).content, fresh + '\n保留焦点。')
