@@ -1,4 +1,4 @@
-//! Local collaboration and desktop island projections. Keep raw bodies,
+//! Local collaboration and desktop notch projections. Keep raw bodies,
 //! credentials, absolute paths and attachment contents out of the activity log.
 use crate::{
     engine::{guid, hash, list, merge, name, now, Core},
@@ -209,7 +209,7 @@ impl<'a> Directory<'a> {
 pub fn collaboration(c: &Core, pid: &str, _d: &Value) -> Reply {
     activity_log(c, pid, false)
 }
-fn activity_log(c: &Core, pid: &str, island: bool) -> Reply {
+fn activity_log(c: &Core, pid: &str, notch: bool) -> Reply {
     let project = c.projects.get(pid).ok_or(STALE)?;
     if c.revoked(pid) {
         return Err(STALE.into());
@@ -235,6 +235,13 @@ fn activity_log(c: &Core, pid: &str, island: bool) -> Reply {
     };
     let tx = c.db.unchecked_transaction().map_err(|_| ERROR)?;
     let mut items = Vec::new();
+    // Direct plugin reads have no paired actor. Keep the most recent local
+    // reference actionable without inventing a session or storing a transcript.
+    if let Some(r) = c.library_reads.get(pid).filter(|r| r.direct && r.team == (source == "library-team")) {
+        items.push(json!({"key":format!("material:{}",r.at),"kind":"file","at":r.at,
+            "path":r.path,"version":r.version.to_string(),"actorName":"本机 Agent",
+            "status":"read","reason":"已查阅项目资料","needsMe":false}));
+    }
     if !scope.is_empty() {
         let mut stmt = tx.prepare(READS).map_err(|_| ERROR)?;
         let mut rows = stmt
@@ -264,7 +271,7 @@ fn activity_log(c: &Core, pid: &str, island: bool) -> Reply {
                 dir.describe(&mut item, &actor, &room, &sender);
             } else {
                 dir.describe(&mut item, &actor, "", "");
-                if island {
+                if notch {
                     item["relatedAsk"] = json!(get(9)?);
                 }
             }
@@ -300,7 +307,7 @@ fn snippet(c: &Core, pid: &str, id: &Value) -> Option<String> {
     Some(short)
 }
 
-// Collapse only a confirmed answer pair in the island. The full local activity
+// Collapse only a confirmed answer pair in the notch. The full local activity
 // log retains both records. Priority slots keep pending decisions visible.
 fn recent(items: &[Value]) -> Vec<&Value> {
     let replies = list_replies(items);
@@ -337,7 +344,7 @@ fn list_replies(items: &[Value]) -> HashSet<&str> {
         .filter_map(|r| r["messageId"].as_str())
         .collect()
 }
-fn island_owner(actor: &Value) -> &str {
+fn notch_owner(actor: &Value) -> &str {
     if actor["host"] == "Human" {
         ""
     } else if actor["local"] == true {
@@ -346,8 +353,8 @@ fn island_owner(actor: &Value) -> &str {
         name(&actor["owner"])
     }
 }
-fn island_name(actor: &Value, title: &Value) -> Value {
-    let owner = island_owner(actor);
+fn notch_name(actor: &Value, title: &Value) -> Value {
+    let owner = notch_owner(actor);
     if owner.is_empty() {
         title.clone()
     } else {
@@ -393,7 +400,7 @@ fn fold_decisions(items: &mut Vec<Value>) {
 }
 
 #[test]
-fn island_groups_only_the_matching_decision_receipt() {
+fn notch_groups_only_the_matching_decision_receipt() {
     let request = json!({"kind":"decision","status":"approved","messageId":"d","actorId":"agent","peerId":"me","spaceId":"s","at":42});
     let receipt = json!({"kind":"reply","parentId":"d","actorId":"me","peerId":"agent","spaceId":"s","at":42});
     let other = json!({"kind":"reply","parentId":"d","actorId":"me","peerId":"agent","spaceId":"other","at":43});
@@ -458,8 +465,8 @@ fn preview(c: &Core, pid: &str, d: &Value) -> Reply {
     let label = |card: &mut Value, role: &str, id: &Value, title: &Value| {
         let field = format!("{role}Name");
         if let Some(actor) = roster.iter().find(|a| a["id"] == *id) {
-            card[&field] = island_name(actor, title);
-            let owner = island_owner(actor);
+            card[&field] = notch_name(actor, title);
+            let owner = notch_owner(actor);
             if !owner.is_empty() {
                 card[format!("{role}Owner")] = json!(owner);
             }
@@ -535,7 +542,7 @@ fn preview(c: &Core, pid: &str, d: &Value) -> Reply {
         cards.push(card);
     }
     let mut result = json!({"projectId":pid,"projectName":c.projects.get(pid).map(|p| &p["name"]),"items":cards});
-    // The expanded Island gets a live draft reference, never the contents,
+    // The expanded Notch gets a live draft reference, never the contents,
     // change explanation or full path. The library rechecks it when opened.
     if d["draftHint"] == true {
         let team = !c.projects[pid]["credentials"].is_null();
@@ -594,7 +601,7 @@ fn describe_message(project: &Value, m: &Value) -> Option<Value> {
     let sender = if source["local"].is_null() && name(&source["owner"]).is_empty() {
         json!(format!("我的{}", name(&source["name"])))
     } else {
-        island_name(source, &source["name"])
+        notch_name(source, &source["name"])
     };
     Some(
         json!({"project":project["name"],"space":room["name"],"sender":sender,"host":source["host"],"body":body,"createdAt":m["createdAt"]}),
@@ -654,21 +661,56 @@ fn quick_reply(c: &mut Core, pid: &str, d: &Value) -> Reply {
     Ok(json!({"recorded":true}))
 }
 
+// Resolve the displayed record again on every poll, including after a remote read.
+// The panel supplies no path. A different revision must never replace the one seen.
+fn read_material(c: &mut Core, pid: &str, request: &Value) -> Reply {
+    let p = c.projects.get(pid).ok_or(STALE)?;
+    if c.current != pid || c.revoked(pid) || p["demo"] == true || request["scope"] != pid {
+        return Err(STALE.into());
+    }
+    let mut log = activity_log(c, pid, true)?;
+    let items = log["items"].as_array_mut().ok_or(ERROR)?;
+    fold_decisions(items);
+    group_reads(items);
+    let row = recent(items)
+        .into_iter()
+        .find(|r| r["kind"] == "file" && r["key"] == request["key"] && r["version"] == request["version"])
+        .ok_or(STALE)?;
+    let version = name(&row["version"]).parse::<u64>().ok().filter(|v| *v > 0).ok_or(STALE)?;
+    let query = json!({"projectId":pid,"op":"read","path":row["path"],"version":version,
+        "metadataOnly":true,"_request":c.request_id,"expectedTeam":!p["credentials"].is_null()});
+    let doc = crate::team::action(c, "library", &query).ok_or(ERROR)??;
+    if doc["version"] != version || doc["path"] != row["path"] || !doc["content"].is_string() {
+        return Err(STALE.into());
+    }
+    let mut chars = name(&doc["content"]).chars();
+    let text = chars.by_ref().take(1400).collect::<String>();
+    Ok(json!({"project":c.projects[pid]["name"],"path":row["path"],"version":version,
+        "excerpt":text,"truncated":chars.next().is_some()}))
+}
+
 // Only the private desktop channel reaches this endpoint. Consume the ticket
 // before re-reading the card so stale confirmations can never be replayed.
-pub fn island(c: &mut Core, method: &str, d: &Value) -> Reply {
+pub fn notch(c: &mut Core, method: &str, d: &Value) -> Reply {
     let pid = name(&d["projectId"]);
+    if method == "notchActivity" && !d["reading"].is_null() {
+        let result = read_material(c, pid, &d["reading"]);
+        if result.as_ref().is_err_and(|e| e != "@wait") {
+            crate::team::cancel_notch_read(c);
+        }
+        return result;
+    }
     let p = c.projects.get(pid).ok_or(STALE)?;
     if c.current != pid || p["demo"] == true || c.revoked(pid) {
         return Err(STALE.into());
     }
-    if method == "islandActivity" {
+    if method == "notchActivity" {
         return preview(c, pid, d);
     }
-    if method == "islandReply" {
+    if method == "notchReply" {
         return quick_reply(c, pid, d);
     }
-    if method != "islandDecision" {
+    if method != "notchDecision" {
         return Err(STALE.into());
     }
     if !d["ticket"].is_null() || !d["approved"].is_null() {
@@ -749,7 +791,7 @@ fn desktop_filters_pairs_and_decisions() {
     let timeline = json!([{"key":"new","kind":"reply","messageId":"r"},{"key":"old","kind":"ask","waitingForId":"a"},{"key":"file","path":"notes.md"}]);
     assert_eq!(recent(list(&timeline))[0]["key"], "new");
     assert_eq!(
-        island_name(&json!({"local":true,"host":"Other"}), &json!("排版")),
+        notch_name(&json!({"local":true,"host":"Other"}), &json!("排版")),
         "我的排版"
     );
 }

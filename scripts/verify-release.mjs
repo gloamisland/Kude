@@ -9,6 +9,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { testStandalone } from './build-installer.mjs'
 import { sources } from './source.mjs'
+import { websiteFiles } from './site.mjs'
 import { tools, instructions } from '../gateway/tools.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -104,11 +105,7 @@ const required = {
     'CONTRIBUTING.md',
     'SECURITY.md',
     'scripts/prepare-repo.mjs',
-    'website/assets/flow.png',
-    'website/assets/flow-en.png',
-    'website/assets/social.png',
-    'website/assets/island.png',
-    'website/assets/activity-steps.png',
+    ...websiteFiles.map((file) => 'website/' + file),
     'skills/project-collaboration/SKILL.md',
     'package.json',
     'package-lock.json',
@@ -184,23 +181,11 @@ const required = {
   ],
   site: [
     'LICENSE',
-    'LICENSE.txt',
-    'en.html',
-    'theme.js',
-    'theme.css',
+    ...websiteFiles,
     'guide/en-index.html',
     'guide/search-en.js',
-    'index.html',
-    'config.js',
-    'main.js',
-    'site.css',
-    'assets/flow.png',
-    'assets/flow-en.png',
-    'assets/mark.svg',
-    'assets/workspace.png',
-    'assets/overview.png',
-    'assets/recent-answers.png',
-    'assets/activity-steps.png',
+    'guide/reuse.html',
+    'guide/en-reuse.html',
     'guide/desktop.html',
     'guide/how-it-works.html',
     'guide/tools.html',
@@ -210,16 +195,8 @@ const required = {
     'guide/lan.html',
     'guide/codex-live.html',
     'guide/claude-live.html',
-    'assets/current-session.png',
-    'assets/native-ready.png',
     'guide/driver-sdk.html',
-    'assets/decision-recover.png',
-    'assets/pair-confirm.png',
-    'assets/owner-review.png',
-    'assets/answer-once.png',
     'guide/live.html',
-    'assets/one-reply.png',
-    'assets/notice-window.png',
   ],
 }
 const installers = ['win-x64-setup.exe']

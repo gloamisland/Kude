@@ -1,12 +1,12 @@
 {
   "productName": "Kude",
-  "version": "0.80.0",
+  "version": "0.81.0",
   "identifier": "app.kude.desktop",
   "plugins": {
     "updater": { "pubkey": "", "requireSignedVersion": true, "windows": { "installMode": "passive" } }
   },
   "build": {
-    "frontendDist": "island"
+    "frontendDist": "notch"
   },
   "app": {
     "windows": [],
@@ -30,7 +30,7 @@
         {
           "identifier": "workspace-reminder",
           "windows": [
-            "island"
+            "notch"
           ],
           "permissions": [
             "reminder-ui"

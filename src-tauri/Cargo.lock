@@ -1981,7 +1981,7 @@ dependencies = [
 
 [[package]]
 name = "kude"
-version = "0.80.0"
+version = "0.81.0"
 dependencies = [
  "base64 0.22.1",
  "crypto_box",

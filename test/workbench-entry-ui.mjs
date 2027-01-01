@@ -37,7 +37,7 @@ test('工作区入口 · 搜索和命令隔离、项目权限、空间成员、�
     await g.close()
     cleanup()
   })
-  const { id: projectId } = await g.action('createProject', { name: '影像工作室', owner: '苏禾' })
+  const { id: projectId } = await g.action('createProject', { name: '影像工作室', owner: 'Sam' })
   const room = (await g.action('state', { projectId })).spaces[0]
   await g.action('addAgent', {
     projectId,
@@ -63,7 +63,7 @@ test('工作区入口 · 搜索和命令隔离、项目权限、空间成员、�
     window.__TAURI_INTERNALS__ = {
       invoke: async (_, { action, data }) => {
         calls.push([action, data])
-        if (action === 'state') return { version: '0.79.0', desktopPlugins: [], island: false }
+        if (action === 'state') return { version: '0.79.0', desktopPlugins: [], notch: false }
         if (action === 'installed-update') return { installed: true }
         if (action === 'extension-check') return { state: 'absent' }
         return true
@@ -80,6 +80,41 @@ test('工作区入口 · 搜索和命令隔离、项目权限、空间成员、�
   }
   try {
     await page.goto(g.url)
+    await page.locator('.nav .spaceEntry').first().waitFor()
+    for (const width of [375, 500, 626, 790, 880, 1270]) {
+      await page.setViewportSize({ width, height: 700 })
+      const search = await btn('搜索项目').boundingBox()
+      const notch = await btn('悬浮窗').boundingBox()
+      assert.ok(search.x + search.width <= notch.x, '搜索和悬浮窗不能重叠 · ' + width)
+    }
+    await page.setViewportSize({ width: 375, height: 630 })
+    await btn('搜索项目').click()
+    await page.getByRole('combobox', { name: '搜索项目' }).waitFor()
+    await esc()
+    await page.setViewportSize({ width: 1270, height: 800 })
+    if (!native) {
+      let scans = 0
+      const fixture = (route) =>
+        route.request().postDataJSON()?.action === 'discoverSessions'
+          ? route.fulfill({ json: scans++ ? { sessions: [], warnings: [] } : {} })
+          : route.continue()
+      await page.route('**/api', fixture)
+      await page.locator('.nav').getByTitle('项目 Agent', { exact: true }).click()
+      await btn('接入 Agent').click()
+      const picker = page.locator('dialog.sessionPicker')
+      await picker.getByText(/会话列表不完整/).waitFor()
+      await page.setViewportSize({ width: 375, height: 630 })
+      const insets = await picker.evaluate((d) =>
+        ['.modalHead', '.modalBody', '.footer'].map((s) => getComputedStyle(d.querySelector(s)).paddingLeft),
+      )
+      assert.equal(new Set(insets).size, 1)
+      await picker.getByText('刷新', { exact: true }).click()
+      await picker.getByText(/会话列表不完整/).waitFor({ state: 'hidden' })
+      assert.ok(scans >= 2)
+      await esc()
+      await page.unroute('**/api', fixture)
+      await page.setViewportSize({ width: 1270, height: 800 })
+    }
     await page.locator('.nav .spaceEntry').first().click()
     await btn('查看成员与会话').click()
     await page.locator('.peopleList').waitFor()

@@ -807,13 +807,20 @@
   background: #fff;
   border-radius: 50%;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .reminderSwitch {
+    transition: background-color 140ms ease;
+  }
+  .reminderSwitch::after {
+    transition: transform 160ms ease-out, background-color 140ms ease;
+  }
+}
 [aria-pressed='true'] .reminderSwitch {
   background: var(--action);
 }
 [aria-pressed='true'] .reminderSwitch::after {
   background: var(--onSolid);
   transform: translateX(9px);
-  background: var(--onSolid);
 }
 .topReminder small {
   color: var(--amber);
@@ -825,7 +832,13 @@
 [data-window-controls-overlay] .searchLauncher {
   width: min(27vw, max(100px, calc(100% - 642px)));
 }
-@media (max-width: 1080px) {
+.dismissSearch {
+  min-height: 28px;
+  min-width: 32px;
+  border-radius: 6px;
+}
+.dismissSearch:hover {
+  background: var(--hover);
 }
 @media (max-width: 900px) {
   .topReminder small {
@@ -860,7 +873,10 @@
     display: none;
   }
   [data-window-controls-overlay] .searchLauncher {
+    position: static;
+    transform: none;
     width: 30px;
+    margin-left: 6px;
   }
   [data-window-controls-overlay] .searchLauncher span {
     display: none;
@@ -1145,7 +1161,7 @@ dialog.memberCard.centeredProfile {
 }
 .memberCard .modalBody {
   gap: 14px;
-  padding: 18px 17px 13px;
+  padding-top: 18px;
 }
 .memberCard .modalHead {
   border: none;
@@ -1218,6 +1234,17 @@ dialog.memberCard.centeredProfile {
   flex-wrap: wrap;
   color: var(--muted);
   font-size: 12px;
+}
+.settingsLayout .reminderPlacement label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--secondary);
+}
+.settingsLayout .reminderPlacement input {
+  accent-color: var(--ink);
+  margin: 0;
 }
 .settingsLayout .desktopPreferences .reminderPlacement button {
   height: 28px;

@@ -1,7 +1,7 @@
 {
   "name": "kude",
   "license": "MIT",
-  "version": "0.80.0",
+  "version": "0.81.0",
   "private": true,
   "type": "module",
   "description": "让你和同事的本地编程会话在同一个项目里协作，查阅团队资料、核对改动，把确认的结论写回项目仓库。",
@@ -51,7 +51,7 @@
     "package:online": "npm run build && npm run build:native -- --features online-updates && node scripts/package.mjs --online",
     "build:native": "cargo +1.90.0-x86_64-pc-windows-msvc build --locked --release --manifest-path src-tauri/Cargo.toml",
     "package:folder": "npm run build && npm run build:native && node scripts/package.mjs --folder",
-    "smoke:island": "node scripts/tauri-island-smoke.mjs",
+    "smoke:notch": "node scripts/tauri-notch-smoke.mjs",
     "benchmark": "node scripts/benchmark-desktop.mjs"
   },
   "dependencies": {

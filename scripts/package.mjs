@@ -112,7 +112,7 @@ try {
       join(out, 'README.md'),
       '# Kude ' +
         version +
-        '\n\n各自的 Agent，团队级协作\n\n[English](README.en.md) · [文档](help/guide/index.html)\n\n解压后运行 Kude.exe。电脑需要 WebView2，无需安装 Node.js。要选择安装目录并使用在线更新，请下载 Windows 安装包。\n',
+        '\n\n从「我和 AI」，到「我们和 AI」\n\n[English](README.en.md) · [文档](help/guide/index.html)\n\n解压后运行 Kude.exe。电脑需要 WebView2，无需安装 Node.js。要选择安装目录并使用在线更新，请下载 Windows 安装包。\n',
     )
     await stageSource(join(work, label))
     let licenses = await readFile('plugins/kude/ICON-LICENSE.txt', 'utf8')
@@ -128,10 +128,10 @@ try {
       [
         '# Kude ' + version,
         '[简体中文](README.md) · [User guide](help/guide/en-index.html?lang=en)',
-        'Your agents and theirs, working as a team.',
+        'From “me and AI” to “us and AI”',
         'Verify the source of this Windows x64 build (no Authenticode signature) and extract the entire ZIP. Open Kude.exe for portable use. For automatic updates, download the Windows installer. The app uses WebView2. No Node.js installation is needed for Kude. Download [Kude Relay](help/guide/en-relay.html?lang=en) separately for self-hosting. Keep your old installation until [migration](help/guide/en-upgrade.html?lang=en) is complete.',
-        'Create or join a project, select the conversations you want to connect and check their roles in a shared space. The desktop UI uses Chinese labels. The English guide includes the labels to look for.',
-        '[First collaboration](help/guide/en-quickstart.html?lang=en) · [Invite a teammate](help/guide/en-joining.html?lang=en) · [MCP tools](help/guide/en-tools.html?lang=en) · [Troubleshooting](help/guide/en-troubleshooting.html?lang=en) · [LAN trial](help/guide/en-lan.html?lang=en)',
+        'Start with a project document. You can choose which sessions join a discussion later. The desktop UI uses Chinese labels. The English guide includes the labels to look for.',
+        '[Your first project](help/guide/en-quickstart.html?lang=en) · [Invite a teammate](help/guide/en-joining.html?lang=en) · [MCP tools](help/guide/en-tools.html?lang=en) · [Troubleshooting](help/guide/en-troubleshooting.html?lang=en) · [LAN trial](help/guide/en-lan.html?lang=en)',
       ].join('\n\n') + '\n',
     )
     if (existsSync('LICENSE')) {

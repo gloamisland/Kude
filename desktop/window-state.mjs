@@ -93,7 +93,12 @@ export function saveWindow(dir, win) {
   }
 }
 
-export function loadIsland(dir) {
+export function loadNotch(dir) {
+  try {
+    return JSON.parse(readFileSync(join(dir, 'notch.json'), 'utf8')).enabled === true
+  } catch (error) {
+    if (error.code !== 'ENOENT') return false
+  }
   try {
     return JSON.parse(readFileSync(join(dir, 'island.json'), 'utf8')).enabled === true
   } catch {
@@ -101,9 +106,9 @@ export function loadIsland(dir) {
   }
 }
 
-export function saveIsland(dir, enabled) {
+export function saveNotch(dir, enabled) {
   try {
-    const path = join(dir, 'island.json')
+    const path = join(dir, 'notch.json')
     writeFileSync(path + '.tmp', JSON.stringify({ enabled: enabled === true }), { mode: 0o600 })
     renameSync(path + '.tmp', path)
     return true

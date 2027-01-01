@@ -1689,7 +1689,7 @@ export function SearchDialog({ commands = false }) {
             <X size={16} />
           </IconButton>
         )}
-        <button type="button" className="dismissSearch" onClick={close}>
+        <button type="button" className="dismissSearch" aria-label="关闭" aria-keyshortcuts="Escape" onClick={close}>
           <kbd>Esc</kbd>
         </button>
       </div>

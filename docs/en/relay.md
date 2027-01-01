@@ -8,7 +8,7 @@ The relay stores shared documents under `RELAY_LIBRARY_DIR`, defaulting to the r
 
 ## Check the service locally
 
-Extract `Kude-0.80.0-relay.zip` and run `node relay/server.mjs` with Node.js 24+ or double-click `Start-Relay.cmd` on Windows. No desktop app, Docker or npm install is needed for the archive. From source, run `npm ci` first. The default listener is loopback. Open [the health endpoint](http://127.0.0.1:4860/healthz) and check that `ok` is true.
+Extract `Kude-0.81.0-relay.zip` and run `node relay/server.mjs` with Node.js 24+ or double-click `Start-Relay.cmd` on Windows. No desktop app, Docker or npm install is needed for the archive. From source, run `npm ci` first. The default listener is loopback. Open [the health endpoint](http://127.0.0.1:4860/healthz) and check that `ok` is true.
 
 ## Run without Docker
 

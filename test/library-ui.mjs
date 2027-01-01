@@ -29,12 +29,12 @@ test('团队资料库 · 创建、编辑冲突、历史恢复与窄窗口阅读'
       }),
     )
   const [a, b] = users
-  const { id: projectId } = await a.action('createProject', { name: '创作空间', owner: '林溪' })
+  const { id: projectId } = await a.action('createProject', { name: '创作空间', owner: 'Alex' })
   const path = '设计规范/编辑器快捷键'
   const act = (g, op, data = {}) => g.action('library', { projectId, path, op, ...data })
   await act(a, 'save', { expectedTeam: false, base: 0, content: '本机笔记' })
   const { invite } = await a.action('hostProject', { projectId, url: relay.url })
-  await b.action('joinProject', { url: relay.url, owner: '苏禾', invite })
+  await b.action('joinProject', { url: relay.url, owner: 'Sam', invite })
   assert.equal((await act(b, 'list')).items.length, 0)
   browser = await chromium.launch({ channel: process.env.WORKSPACE_BROWSER || 'msedge', headless: true })
   const page = await browser.newPage({
@@ -43,6 +43,25 @@ test('团队资料库 · 创建、编辑冲突、历史恢复与窄窗口阅读'
     reducedMotion: 'reduce',
   })
   page.on('pageerror', (e) => console.log('pageerror', e.message))
+  // Exercise the offer poll landing immediately after a user-triggered refresh.
+  await page.addInitScript(() => {
+    const interval = window.setInterval.bind(window)
+    const clear = window.clearInterval.bind(window)
+    const polls = new Map()
+    window.setInterval = (callback, delay, ...args) => {
+      const id = interval(callback, delay, ...args)
+      if (delay === 3000) polls.set(id, () => callback(...args))
+      return id
+    }
+    window.clearInterval = (id) => {
+      polls.delete(id)
+      clear(id)
+    }
+    window.tickOfferPoll = () => {
+      if (!polls.size) throw new Error('Missing offer poll')
+      for (const poll of polls.values()) poll()
+    }
+  })
   page.setDefaultTimeout(4500)
   const shot = (name) => page.screenshot({ path: 'artifacts/atlas-' + name + '.png', animations: 'disabled' })
   try {
@@ -341,6 +360,7 @@ test('团队资料库 · 创建、编辑冲突、历史恢复与窄窗口阅读'
     await click('合并双方改动并预览')
     assert.equal((await act(b, 'read')).content, fresh)
     await shot('merge')
+    await page.evaluate(() => window.addEventListener('kude-offers', window.tickOfferPoll, { once: true }))
     await click('更新共享文档')
     await page.locator('.reviewOffers').waitFor({ state: 'hidden' })
     assert.equal((await act(b, 'read')).content, fresh + '\n保留焦点。')
@@ -366,7 +386,7 @@ test('团队资料库 · 创建、编辑冲突、历史恢复与窄窗口阅读'
     await page.getByLabel('文档正文').waitFor()
     await click('保存并共享')
     await page.getByRole('cell', { name: '平板, 电脑' }).waitFor()
-    const alt = await a.action('createProject', { name: '用户研究', owner: '林溪' })
+    const alt = await a.action('createProject', { name: '用户研究', owner: 'Alex' })
     await offerMaterial(
       'codex',
       {

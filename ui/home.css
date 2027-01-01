@@ -40,6 +40,10 @@
   row-gap: 5px;
 }
 .projectFacts button,
+button.homeTitle {
+  min-height: 26px;
+}
+.projectFacts button,
 .homeColumns time,
 .homeColumns small,
 .homeFollow span,
@@ -142,14 +146,12 @@
 .homeAsset,
 .homeRoom,
 .projectTools > button {
-  margin: 0 -9px;
-  border-radius: 8px;
-  padding: 0 9px;
+  border-radius: 7px;
+  padding: 0 6px;
   gap: 10px;
-  width: calc(100% + 18px);
+  width: 100%;
 }
 .homeAsset {
-  padding-right: 4px;
   gap: 2px;
 }
 .homeAsset > button:first-child {
@@ -251,6 +253,7 @@
 }
 .homeEmpty button + button {
   margin-left: 14px;
+  min-height: 28px;
 }
 .homeMore {
   margin-top: 10px;

@@ -22,7 +22,7 @@ Use `npm run web` for the local development view. The printed session URL carrie
 
 ## Before submitting
 
-- For desktop changes, run `npm run package:folder`, then `npm run smoke`, `npm run smoke:handoff` and `npm run smoke:island`.
+- For desktop changes, run `npm run package:folder`, then `npm run smoke`, `npm run smoke:handoff` and `npm run smoke:notch`.
 - For Git changes, build and run `npm run smoke:knowledge`. For multi-member work, package the app and run `npm run smoke:team`.
 - For gateway or relay changes, check local delivery, offline recovery, TLS and host permissions.
 - For a new guide page, add its counterpart under `docs/en` and register its title in `scripts/site.mjs`. Run `npm run check:docs` and `npm run smoke:site`. Check navigation, search and theme in both languages.

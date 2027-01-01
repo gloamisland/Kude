@@ -59,8 +59,8 @@ async function verifyBubbles(page, all = false) {
     for (const side of ['incoming', 'outgoing']) {
       const pair = actual.filter((v) => v.side === side)
       for (const row of pair) {
-        if (row.kind === 'agent') assert.equal(row.owner, side === 'incoming' ? '林溪的' : '我的')
-        else assert.equal(row.initial, side === 'incoming' ? '林' : '苏')
+        if (row.kind === 'agent') assert.equal(row.owner, side === 'incoming' ? 'Alex的' : '我的')
+        else assert.equal(row.initial, side === 'incoming' ? 'A' : 'S')
       }
     }
   }
@@ -106,10 +106,10 @@ test('空间对话 · 跨成员 @、原讨论追问、私聊与普通消息隔�
   const a = await profile('sender')
   const b = await profile('receiver', { deepseek: adapter })
 
-  const { id: projectId } = await a.action('createProject', { name: '协作工作台', owner: '林溪' })
+  const { id: projectId } = await a.action('createProject', { name: '协作工作台', owner: 'Alex' })
   const host = (action, data = {}) => a.action(action, { projectId, ...data })
   const { invite } = await host('hostProject', { url: relay.url })
-  await b.action('joinProject', { url: relay.url, owner: '苏禾', invite })
+  await b.action('joinProject', { url: relay.url, owner: 'Sam', invite })
   const { spaces } = await host('state')
   const spaceId = spaces[0].id
   const act = (action, data = {}) => b.action(action, { projectId, ...data })
@@ -205,7 +205,7 @@ test('空间对话 · 跨成员 @、原讨论追问、私聊与普通消息隔�
   await input.waitFor()
   await send('这周的发布说明在这里一起过一下。')
   await input.press('Shift+Digit2')
-  await page.locator('.targets input').fill('@苏禾的发布助手')
+  await page.locator('.targets input').fill('@Sam的发布助手')
   await page.locator('.targets button[aria-pressed]').waitFor()
   await shot('picker')
   await page.locator('.targets input').press('Enter')
@@ -247,7 +247,7 @@ test('空间对话 · 跨成员 @、原讨论追问、私聊与普通消息隔�
   const unread = page.locator('.nav [aria-label*="条未读"]')
   await unread.waitFor({ state: 'hidden' })
   await shot('discussion')
-  assert.match(await answer.locator('.msgMeta strong').innerText(), /苏禾的发布助手/)
+  assert.match(await answer.locator('.msgMeta strong').innerText(), /Sam的发布助手/)
   const other = await browser.newPage({
     viewport: { width: 1260, height: 790 },
     colorScheme: 'dark',
@@ -386,7 +386,7 @@ test('空间对话 · 跨成员 @、原讨论追问、私聊与普通消息隔�
   assert.equal(draft.status, 'pending', JSON.stringify(draft))
   assert.equal((await host('library', { op: 'read', path })).version, 2)
   await verifyBubbles(other, true)
-  const peerAvatar = other.getByRole('button', { name: '查看会话 · 林溪的移动端', exact: true })
+  const peerAvatar = other.getByRole('button', { name: '查看会话 · Alex的移动端', exact: true })
   await peerAvatar.click()
   await other.locator('.agentIdentity b').getByText('移动端', { exact: true }).waitFor()
   await other.keyboard.press('Escape')

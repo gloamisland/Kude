@@ -1,0 +1,96 @@
+.scene {
+  position: relative;
+  min-width: 0;
+}
+.f1 .scene {
+  order: -1;
+}
+@media (max-width: 790px) {
+  .f1 .scene {
+    order: 0;
+  }
+}
+.scene .zoom {
+  display: block;
+  width: 100%;
+}
+.zoom video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  pointer-events: none;
+}
+.scene.ready video {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .f2 .scene:not(.ready, [data-state='error']) .zoom {
+    background: #485879 url('assets/island-compact.png') top center / cover;
+  }
+  .f2 .scene:not(.ready, [data-state='error']) img {
+    visibility: hidden;
+  }
+  .f2 .zoom video {
+    transition: none;
+  }
+}
+.scene .zoom > svg,
+.scene-control {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  padding: 7px;
+  border: 1px solid #ffffff24;
+  border-radius: 50%;
+  background: #232731dc;
+  color: #e5ebf4;
+  z-index: 1;
+}
+.scene-control {
+  right: 50px;
+}
+/* Switch to the static preview immediately, even before the browser
+   delivers the preference change event to a playing video. */
+@media (prefers-reduced-motion: reduce) {
+  .scene-control,
+  .scene .zoom video {
+    display: none;
+  }
+}
+.scene .zoom > svg {
+  pointer-events: none;
+}
+.scene .zoom:hover > svg,
+.scene-control:hover {
+  background: #424955;
+  color: white;
+}
+.scene-control svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 520px) {
+  .scene .zoom > svg,
+  .scene-control {
+    bottom: 6px;
+    right: 6px;
+    width: 28px;
+    height: 28px;
+    padding: 5px;
+  }
+  .scene-control {
+    right: 40px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .zoom video {
+    transition: opacity 0.2s ease;
+  }
+}

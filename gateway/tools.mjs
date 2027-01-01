@@ -990,6 +990,7 @@ export async function callTool(runtime, a, name, args = {}, signal) {
         questionId: args.questionId,
       })
       runtime.libraryReads++
+      runtime.lastDocument = { source, file: result.path.split(/[\\/]/).pop() }
       runtime.changes.notify()
       delete result.asset
       return result

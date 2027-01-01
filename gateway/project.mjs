@@ -489,7 +489,12 @@ export class Project {
       answeredItems: blocked
         ? []
         : this.#questions(snapshot?.answered ?? this.db.answeredItems(id, localIds), addresses),
-      knowledge: { ...this.kb.status(), libraryReads: blocked ? 0 : this.libraryReads },
+      knowledge: {
+        ...this.kb.status(),
+        libraryReads: blocked ? 0 : this.libraryReads,
+        ...(!blocked && this.lastDocument?.source === (this.project.credentials ? 'library-team' : 'library-local')
+          ? { lastDocument: this.lastDocument.file } : {}),
+      },
       proposals: this.kb.proposals(),
       relay: info,
     }

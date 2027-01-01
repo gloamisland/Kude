@@ -1,7 +1,7 @@
 import { LibraryRecents } from './Documents'
 import { activityDocumentVersion } from './documentChanges.mjs'
 import { ActorName, ParticipantAvatar } from './Participant'
-import { activitySymbol } from '../src-tauri/island/status.js'
+import { activitySymbol } from '../src-tauri/notch/status.js'
 import React, { useState, useEffect, useRef } from 'react'
 import {
   Activity,

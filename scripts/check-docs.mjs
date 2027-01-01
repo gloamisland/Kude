@@ -66,7 +66,7 @@ for (const [site, readme] of [[homepage, 'README.md'], [await read('website/en.h
     assert.ok((await read(file)).includes(headline), 'Headline drift: ' + file)
 }
 for (const file of sources) {
-  if (file.endsWith('.png')) continue
+  if (file.endsWith('.png') || file.endsWith('.mp4')) continue
   const body = await read(file)
   const markers = [
     /-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----/,

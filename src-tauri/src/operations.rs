@@ -112,8 +112,14 @@ fn state(c: &Core, pid: &str) -> Reply {
  "project":pick(p,&["id","name","owner","humanId","demo"]),"spaces":spaces,"agents":roster,
  "messages":snap["messages"],"openItems":snap["open"],"answeredItems":snap["answered"],"knowledge":kb("status")?,"proposals":kb("proposals")?,"relay":team::status(c,pid)});
     if !blocked {
-        out["knowledge"]["libraryReads"] =
-            json!(c.library_reads.get(pid).copied().unwrap_or_default());
+        let read = c.library_reads.get(pid).filter(|r| r.team == !p["credentials"].is_null());
+        out["knowledge"]["libraryReads"] = json!(read.map_or(0, |r| r.seq));
+        if let Some(progress) = team::library_progress(c, pid) {
+            out["knowledge"]["libraryProgress"] = json!(progress);
+        }
+        if let Some(r) = read {
+            out["knowledge"]["lastDocument"] = json!(r.path.rsplit(['/', '\\']).next());
+        }
         out["handoffDrafts"] = json!(c
             .handoffs
             .iter()

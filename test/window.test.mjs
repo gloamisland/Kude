@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
-  loadIsland,
-  saveIsland,
+  loadNotch,
+  saveNotch,
   loadWindow,
   placement,
   saveWindow,
@@ -72,13 +72,15 @@ test('fractional scale borders do not grow the saved layout on every launch', (t
 test('top reminder preference stays local and requires a real boolean', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'workspace-reminder-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  assert.equal(loadIsland(dir), false)
-  assert.ok(saveIsland(dir, true))
-  assert.equal(loadIsland(dir), true)
-  assert.ok(saveIsland(dir, false))
-  assert.equal(loadIsland(dir), false)
-  writeFileSync(join(dir, 'island.json'), '{"enabled":"false"}')
-  assert.equal(loadIsland(dir), false)
-  writeFileSync(join(dir, 'island.json'), '{')
-  assert.equal(loadIsland(dir), false)
+  assert.equal(loadNotch(dir), false)
+  writeFileSync(join(dir, 'island.json'), '{"enabled":true}')
+  assert.equal(loadNotch(dir), true)
+  assert.ok(saveNotch(dir, true))
+  assert.equal(loadNotch(dir), true)
+  assert.ok(saveNotch(dir, false))
+  assert.equal(loadNotch(dir), false)
+  writeFileSync(join(dir, 'notch.json'), '{"enabled":"false"}')
+  assert.equal(loadNotch(dir), false)
+  writeFileSync(join(dir, 'notch.json'), '{')
+  assert.equal(loadNotch(dir), false)
 })

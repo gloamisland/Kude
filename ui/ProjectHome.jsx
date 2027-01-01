@@ -142,6 +142,7 @@ export function ProjectHome() {
   const entries = favorites ? saved : items
   const draft = pendingDrafts[0]
   const pending = offers.length || attention || draft || transfers.length
+  const emptyLibrary = !loading && !error && !items.length
   return (
     <div className="projectScroll">
       <div className="projectHome">
@@ -225,9 +226,11 @@ export function ProjectHome() {
                 <ChevronRight size={15} />
               </button>
               <div className="grow" />
-              <IconButton title="导入本机文档" onClick={() => open('document', { local, importing: true })}>
-                <Upload size={15} />
-              </IconButton>
+              {!emptyLibrary && (
+                <IconButton title="导入本机文档" onClick={() => open('document', { local, importing: true })}>
+                  <Upload size={15} />
+                </IconButton>
+              )}
               <IconButton title="新建文档" onClick={() => open('document', { local })}>
                 <FilePlus2 size={15} />
               </IconButton>
@@ -252,7 +255,7 @@ export function ProjectHome() {
             ) : !items.length ? (
               <div className="homeEmpty">
                 <FolderOpen size={25} />
-                <strong>把已有的成果带进项目</strong>
+                <strong>添加项目资料</strong>
                 <p>
                   从本机导入文档，或让会话整理一份草稿。{local ? '资料保存在本机。' : '确认后再共享给团队。'}
                 </p>
@@ -373,11 +376,13 @@ export function ProjectHome() {
               <header>
                 <h2 className="homeTitle">常用操作</h2>
               </header>
-              <button onClick={() => open('materialHelp')}>
-                <FilePenLine size={15} />
-                从会话整理资料
-                <ChevronRight size={14} />
-              </button>
+              {!emptyLibrary && (
+                <button onClick={() => open('materialHelp')}>
+                  <FilePenLine size={15} />
+                  从会话整理资料
+                  <ChevronRight size={14} />
+                </button>
+              )}
               <button onClick={() => open('addAgent', { spaceId: rooms[0]?.id })} disabled={!rooms.length}>
                 <Plus size={15} />
                 接入本机会话

@@ -1,4 +1,4 @@
-@import '../src-tauri/island/theme.css';
+@import '../src-tauri/notch/theme.css';
 
 /* Shared window colors, typography and controls. */
 :root {
@@ -781,6 +781,7 @@ dialog {
   margin-bottom: 8px;
 }
 dialog {
+  --dialog-inset: clamp(14px, 4vw, 18px);
   width: min(474px, 94vw);
   border: 1px solid var(--line);
   color: var(--ink);
@@ -804,7 +805,7 @@ dialog form {
   max-height: min(89vh, 950px);
 }
 .modalHead {
-  padding: 13px 13px 13px 18px;
+  padding: 13px calc(var(--dialog-inset) - 5px) 13px var(--dialog-inset);
   justify-content: space-between;
   border-bottom: 1px solid var(--line);
 }
@@ -818,7 +819,7 @@ dialog form {
   flex-direction: column;
   align-items: stretch;
   gap: 15px;
-  padding: 16px 18px;
+  padding: 12px var(--dialog-inset) var(--dialog-inset);
   overflow: auto;
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -885,7 +886,7 @@ dialog form {
   height: 15px;
 }
 .footer {
-  padding: 12px 18px;
+  padding: 12px var(--dialog-inset) var(--dialog-inset);
   border-top: 1px solid var(--line);
   gap: 8px;
   background: var(--subtle);
@@ -980,7 +981,7 @@ details > p {
   text-decoration: underline;
 }
 .modalHead + .alert {
-  margin: 12px 22px 0;
+  margin: 12px var(--dialog-inset) 0;
   max-height: 100px;
 }
 .toast {

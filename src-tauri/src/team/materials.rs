@@ -267,7 +267,7 @@ impl Search {
             if !allowed(c, pid, name(&self.original["host"])) {
                 return Err(STALE.into());
             }
-            let reply = match super::action(c, "library", &d).ok_or(ERROR)? {
+            let reply = match super::agent_library(c, &d) {
                 Ok(result) => result,
                 Err(e) if e != WAIT && self.path.is_none() && self.ids.len() > 1 => {
                     self.unavailable.push(c.projects[pid]["name"].clone());
@@ -347,7 +347,7 @@ pub(super) fn tick(c: &mut Core) {
     }
     if let Some(mut search) = c.team.materials.active.take() {
         if !peek(&dir, &search.id).is_some_and(|v| v == search.original) {
-            c.team.requests.remove(&JOB);
+            super::cancel_agent_library(c, JOB);
             return;
         }
         let result = search.advance(c);
@@ -371,7 +371,13 @@ pub(super) fn tick(c: &mut Core) {
         if valid && r["result"]["scope"].is_string() {
             r["readerScopes"] = json!(search.scopes);
         }
-        let _ = store(&dir.join(format!("{}.request", search.id)), &r);
+        if store(&dir.join(format!("{}.request", search.id)), &r).is_ok()
+            && valid && r["result"]["scope"] == "project_read"
+        {
+            if let Some((pid, _)) = &search.path {
+                c.note_document(pid, &r["result"]["document"], true);
+            }
+        }
     }
 }
 pub(super) fn desktop(c: &mut Core, d: &Value) -> Reply {

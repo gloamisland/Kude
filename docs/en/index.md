@@ -1,35 +1,25 @@
 # Kude docs
 
-Start with one useful document. You can use the project library without connecting a session. Connect a session to a space when you want it to take part in the discussion.
+Kude is an open-source Windows app for sharing project knowledge with teammates and their AI agents. Keep your own tools and choose which conversations take part in discussions.
 
-## Choose a starting point
+## Get started
 
-- [On your PC](quickstart.md)　Install Kude, import one document and ask a session to use it.
-- [With an invitation](joining.md)　Join the project to read shared documents. Pick sessions separately.
-- [For a team](relay.md)　Set up the relay and persistent document storage. Skip this if your team already runs Kude.
+- [Try it on one PC](quickstart.md)　Save a project document and ask an agent to use it. No server needed.
+- [Join a team](joining.md)　Use a teammate’s invitation or pair another device you own.
+- [Host a team project](relay.md)　Set up a relay and shared storage for your team.
 
-## Use the library
+## Work with project knowledge
 
-- [Bring in an existing result](knowledge.md)　Review a draft from a conversation or import a local file.
-- [Read one document or grant direct access](knowledge.md)　Choose what an agent can read, in any directory.
-- [Install an agent plugin](hosts.md)　Find the setup steps for Codex, Claude Code and DeepSeek Harness.
+- [Capture and update a result](knowledge.md)　Import a file or review a draft from an existing conversation.
+- [Look up a document](reuse.md)　Give one session a single document or let a trusted plugin read across directories.
+- [Install a plugin](hosts.md)　Set up Codex, Claude Code or DeepSeek Harness.
 
-## Who gets the answer?
+## Work with teammates
 
-| Goal | Action | Where to look |
-| --- | --- | --- |
-| Discuss as a team | Post in a space and @mention a session to involve it. | Replies stay in the discussion. |
-| Talk directly | Choose a recipient in **私聊** (Direct messages). | The same direct conversation. |
-| Give a session the answer it needs | Ask it to contact a teammate, or choose **让会话提问**. | The original session. Track the exchange in **协作动态**. |
-| Make a decision | Read the request and its context in Island or the inbox. | The requesting session receives your decision. |
+- [Connect a session](current.md)　Choose a conversation and a space.
+- [Discuss a question](inbox.md)　Mention a teammate, send a private message or ask from your own agent.
+- [Respond from Island](desktop.md)　Reply without switching away from your editor.
 
-## After connecting
+## Help
 
-- [Find an existing session](current.md)　Check the extension, title and connection status.
-- [Track a missing reply](troubleshooting.md)　See whether the message reached the device or the session.
-- [Share project knowledge](knowledge.md)　Write documents, compare versions and review agent drafts.
-- [Follow activity in Island](desktop.md)　See who needs your input and respond to decisions.
-
-## Before inviting teammates
-
-Read [how Kude works](how-it-works.md) and [what leaves your device](privacy.md). Kude handles the collaboration you start through it. Your original conversations stay in each coding tool.
+[Install or upgrade](upgrade.md) · [Missing messages](troubleshooting.md) · [Privacy](privacy.md) · [How Kude works](how-it-works.md) · [Build a plugin](driver-sdk.md)

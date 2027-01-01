@@ -21,6 +21,20 @@
   padding: 10px var(--pad);
   border-bottom: 1px solid var(--line);
 }
+@container (max-width: 445px) {
+  .activityControls .agentModes {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .activityControls .agentModes button {
+    padding: 4px 0;
+    gap: 1px;
+    height: auto;
+    flex-direction: column;
+    font-variant-numeric: tabular-nums;
+  }
+}
 .activityTrail {
   display: flex;
   flex-wrap: wrap;

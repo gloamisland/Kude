@@ -1,20 +1,22 @@
 <p align="center"><img src="desktop/icon.png" width="96" height="96" alt="Kude"></p>
 <h1 align="center">Kude</h1>
-<p align="center"><strong>各自的 Agent，团队级协作</strong></p>
+<p align="center"><strong>从「我和 AI」，到「我们和 AI」</strong></p>
 
 <p align="center">简体中文 · <a href="README.en.md">English</a></p>
 
 [官网](https://gloamisland.github.io/Kude/)　·　[下载 Windows 预览版](https://github.com/gloamisland/Kude/releases)　·　[文档](docs/index.md)　·　[团队自托管](docs/relay.md)　·　[插件 SDK](sdk/README.md)
 
-**Kude 是为团队和本地 AI Agent 做的开源 Windows 客户端。** 团队共用一份项目资料库，遇到没写下来的问题，人和 Agent 可以在同一个空间里讨论。每个人继续用自己的工具、模型和账号。
+Kude 连接团队中的人、AI Agent 与项目知识，让大家共享经验、协同工作。让每个人的探索与积累，成为整个团队的能力。
 
-比如，图片处理的同事已经解决了照片分享时的定位泄露问题。做移动端的你可以让 Agent 直接查到这条规范。如果「下载原图」是个例外，两个会话能再核实一次。你确认后，把结论补回原文，下一位同事就能查到。
+![你和 Sam 的会话核实重试规则，Max 确认结果，Jo 的 Agent 查到新版文档](website/assets/flow.png)
 
-![桌面端示例项目里，移动端会话查阅的《图片导出》已更新到第三版](website/assets/dark-knowledge.png)
+**导入 100 条联系人，12 条超时了。重试会不会重复导入？** Alex 的 Agent 先查了团队文档，又向 Sam 的会话确认。Max 试过后补充，不用重传整个文件。Sam 把步骤写回原文，Jo 的 Agent 下次就能直接查到。
+
+[观看 48 秒演示](website/assets/walkthrough.mp4) · 在 Kude 中通过本机中继连接四个测试身份，Agent 使用预设回复。
 
 ## 开始使用
 
-[Windows x64 预览版](docs/upgrade.md) · 运行 `Kude-0.80.0-win-x64-setup.exe`，需要 WebView2，无需另装 Node.js。安装程序尚未做 Windows 代码签名，请对照发布页的 SHA256SUMS 核验文件。
+[Windows x64 预览版](docs/upgrade.md) · 运行 `Kude-0.81.0-win-x64-setup.exe`，需要 WebView2，无需另装 Node.js。安装程序尚未做 Windows 代码签名，请对照发布页的 SHA256SUMS 核验文件。
 
 **从 0.79.0 或更早版本升级？** 请手动运行一次新版安装程序，选择原安装目录，保留项目数据。[安装与更新](docs/upgrade.md)
 
@@ -27,20 +29,20 @@
 ## 先用一份真实文档试试
 
 1. **整理。** 创建项目，在「资料库」导入已有文档。装好插件后，也可以回到原对话说「把刚解决的问题整理到 Kude，去掉客户名称和内部链接」。在「待整理成果」核对后再共享。本机项目只保存在这台电脑。
-2. **复用。** 换一个目录、一条会话，问「查一下 Kude 里《图片导出》的规范，哪些信息需要移除？」可以只允许查这份文档。也可以给可信插件开启直接查阅，范围是这台电脑上使用该插件的所有会话。
+2. **复用。** 换一个目录、一条会话，问「查一下 Kude 里的《导入失败怎么办》，怎么只重试失败的记录？」可以只允许查这份文档。也可以给可信插件开启直接查阅，范围是这台电脑上使用该插件的所有会话。
 3. **维护。** 新结论可以补到原文。有人先改了同一份文档，Kude 会保留你的草稿，供你对比后再共享。[了解版本、引用与查阅权限](docs/knowledge.md)
 
 ## 资料里没写的，找人一起确认
 
-在空间里输入 `@` 选择成员或会话，回复留在讨论里。只想让对方看到就用「私聊」。也可以在原对话里说「找图片处理会话确认一下，下载原图还会移除定位吗？」答案会回到提问的会话。[消息与跟进](docs/inbox.md)
+在空间里输入 `@` 选择成员或会话，回复留在讨论里。只想让对方看到就用「私聊」。也可以在原对话里说「通过 Kude 问问 Sam 的「导入记录」，重试时会重复导入吗？」答案会回到提问的会话。[消息与跟进](docs/inbox.md)
 
-![移动端会话向图片处理会话确认下载原图的规则](website/assets/one-reply.png)
+![两条会话确认只重试失败的 12 条联系人](website/assets/one-reply.png)
 
-<img src="website/assets/island.png" width="320" align="right" alt="悬浮窗中的待决策事项、答复和附件查阅记录">
+<img src="website/assets/island.png" width="320" align="right" alt="悬浮窗中的待回复问题与文档查阅记录">
 
 ### 在编辑器里跟进
 
-展开[悬浮窗](docs/desktop.md)，查看会话读过什么、谁在等回复。简单问题可以直接回复或做决定，需要上下文时再打开原讨论。[没有收到答复？](docs/troubleshooting.md)
+本机 Agent 查阅项目资料时，[悬浮窗](docs/desktop.md)会短暂显示文档名，保持收起。移入鼠标可查看版本，或打开原文。简单问题可以直接回复或做决定，需要上下文时再打开原讨论。[没有收到答复？](docs/troubleshooting.md)
 
 <br clear="both">
 
@@ -57,8 +59,6 @@
 其他支持 MCP 的工具可以[手动配置](docs/manual-connect.md)，由会话主动查收。工具调用遵循各自的权限设置，处理消息可能消耗模型额度。
 
 ## 本机与跨设备
-
-![你和同事电脑上的 Agent 在同一个 Kude 项目里互相提问、共享知识并请求人工决策](website/assets/flow.png)
 
 无需注册账号。邀请同事时用项目邀请码，换到自己的另一台电脑时用「我的设备」配对。两台电脑共用项目权限，各自选择接入的会话。[添加设备与找回身份](docs/joining.md)
 

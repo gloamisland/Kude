@@ -52,7 +52,7 @@ test('决策经本人整理才会共享，编辑期间出现同名文档可另�
 })
 
 test('顶部决策只处理当前项目、完整展示的原请求，拒绝旧卡片和重复提交', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'workspace-island-'))
+  const dir = await mkdtemp(join(tmpdir(), 'workspace-notch-'))
   const cleanup = []
   const g = await openGateway({ dir, demo: false })
   t.after(async () => {
@@ -60,7 +60,7 @@ test('顶部决策只处理当前项目、完整展示的原请求，拒绝旧�
     await g.close()
     await rm(dir, { recursive: true, force: true, maxRetries: 4 })
   })
-  const { id: projectId } = await g.action('createProject', { name: '协作验收', owner: '周然' })
+  const { id: projectId } = await g.action('createProject', { name: '协作验收', owner: '产品' })
   const spaceId = (await g.action('state')).spaces[0].id
   const { id } = await g.action('addAgent', {
     projectId,
@@ -70,14 +70,14 @@ test('顶部决策只处理当前项目、完整展示的原请求，拒绝旧�
   })
   const { call } = await attach(g, projectId, id, cleanup)
   const ask = async (body) => call('request_decision', { spaceId, body })
-  const fetch = () => g.islandDecision({ projectId, index: 0 })
-  const approve = ({ ticket }) => g.islandDecision({ projectId, ticket, approved: true })
+  const fetch = () => g.notchDecision({ projectId, index: 0 })
+  const approve = ({ ticket }) => g.notchDecision({ projectId, ticket, approved: true })
   const original = await ask('允许保留邀请页面中的姓名吗？')
   const another = await ask('另一项决定')
-  assert.equal((await g.islandDecision({ projectId, messageId: original.id })).target, original.id)
-  assert.equal((await g.islandDecision({ projectId, messageId: another.id })).target, another.id)
+  assert.equal((await g.notchDecision({ projectId, messageId: original.id })).target, original.id)
+  assert.equal((await g.notchDecision({ projectId, messageId: another.id })).target, another.id)
   await g.action('decide', { projectId, id: another.id, approved: false })
-  await assert.rejects(g.islandDecision({ projectId, messageId: another.id }))
+  await assert.rejects(g.notchDecision({ projectId, messageId: another.id }))
   const a = await fetch()
   assert.equal(a.sender, '邀请页面')
   assert.equal(a.body, '允许保留邀请页面中的姓名吗？')
@@ -85,7 +85,7 @@ test('顶部决策只处理当前项目、完整展示的原请求，拒绝旧�
   assert.equal('id' in a, false)
   const b = await fetch()
   await assert.rejects(approve(a))
-  const other = await g.action('createProject', { name: '其他项目', owner: '周然' })
+  const other = await g.action('createProject', { name: '其他项目', owner: '产品' })
   await assert.rejects(approve(b))
   await g.action('selectProject', { projectId })
   await assert.rejects(approve(b))

@@ -1,4 +1,4 @@
-import { activitySymbol, activityTrail, reminderSymbol } from './status.js'
+import { activitySymbol, activityTrail, reminderSymbol, reuseRequest } from './status.js'
 window.addEventListener('DOMContentLoaded', () => {
   const root = document.querySelector('main')
   const collapsed = document.querySelector('.compact')
@@ -40,6 +40,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   function syncScope(detail) {
     if (typeof detail?.hasProject !== 'boolean') return
+    if (reading && (!detail.hasProject || (detail.scope && detail.scope !== reading.scope))) stopReview()
     hasProject = detail.hasProject
     if (previous && detail.scope !== undefined) previous.scope = detail.scope
     primaryAction()
@@ -59,7 +60,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const badge = panel.querySelector('output')
   const reader = root.querySelector('.reader')
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  const native = (event) => window.__TAURI_INTERNALS__.invoke('island_event', { event })
+  const native = (event) => window.__TAURI_INTERNALS__.invoke('notch_event', { event })
   const amount = (n) => (n >= 1000 ? '999+' : String(n))
   const available = () => rows.filter((row) => !row.hidden)
   const firstAction = () =>
@@ -86,6 +87,7 @@ window.addEventListener('DOMContentLoaded', () => {
     list = get('section'),
     footer = get('footer')
   const nav = get('.reviewNav'),
+    reuse = get('.reuse'),
     article = get('article'),
     choice = get('.choice')
   const next = get('.next'),
@@ -117,6 +119,7 @@ window.addEventListener('DOMContentLoaded', () => {
   let replying = null,
     composing = false
   let reviewing = false,
+    reading = null,
     card = null,
     chosen = null,
     saving = false,
@@ -191,7 +194,7 @@ window.addEventListener('DOMContentLoaded', () => {
     root.style.height = view.canvas.height + 'px'
     root.classList.toggle('floating', !!floating)
   }
-  window.addEventListener('island-position', (e) => {
+  window.addEventListener('notch-position', (e) => {
     position(e.detail)
     paint()
   })
@@ -291,7 +294,28 @@ window.addEventListener('DOMContentLoaded', () => {
   // The window animation owns the outer SVG. Rotate only its inner strokes.
   const rotor = mark.querySelector('g')
   let turn
+  function syncSpin() {
+    if (!root.classList.contains('busy') || reduced.matches) return
+    const phase = Date.now() % 1560
+    for (const node of [rotor, status]) {
+      for (const a of node.getAnimations()) {
+        if (a.animationName === 'brand-turn' || a.animationName === 'ink-sweep') a.currentTime = phase
+      }
+    }
+  }
+  function finishSpin() {
+    if (reviewing || reduced.matches) return
+    const animation = rotor.getAnimations().find(a => a.animationName === 'brand-turn')
+    const progress = animation?.effect.getComputedTiming().progress
+    if (!progress) return
+    turn?.cancel()
+    turn = rotor.animate(
+      { transform: ['rotate(' + progress * 120 + 'deg)', 'rotate(120deg)'] },
+      { duration: 245, easing: 'cubic-bezier(.33,.67,.67,1)' },
+    )
+  }
   function turnMark(loading) {
+    if (root.classList.contains('busy')) return
     if (reduced.matches || reviewing || !expanded || turn?.playState === 'running') return
     turn = rotor.animate(
       { transform: ['rotate(0deg)', 'rotate(120deg)'] },
@@ -542,7 +566,9 @@ window.addEventListener('DOMContentLoaded', () => {
           ? loadCard(0, item.messageId)
           : quick
             ? loadReply(item)
-            : visit(item)
+            : item.kind === 'file' && item.version
+              ? loadMaterial(item)
+              : visit(item)
       const draft = quick && replyDrafts.has(draftKey(projectId, item.messageId))
       const tone =
         item.status === 'rejected'
@@ -656,7 +682,7 @@ window.addEventListener('DOMContentLoaded', () => {
               ? '继续上次的草稿'
               : '在这里回复'
             : item.kind === 'file'
-              ? '打开资料'
+              ? item.version ? '在这里预览资料' : '打开资料'
               : decision && item.needsMe
                 ? '在这里查看决策请求'
                 : item.kind === 'attachment'
@@ -725,6 +751,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   function applyActivity(data) {
     if (!expanded) return
+    if (reading && reading.scope !== data?.projectId) stopReview()
     if (
       projectId &&
       projectId === data?.projectId &&
@@ -750,7 +777,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const token = ++loadId
     if (!projectId && activityHint) turnMark(true)
     try {
-      const data = await window.__TAURI_INTERNALS__.invoke('island_activity', { preview: previewOn })
+      const data = await window.__TAURI_INTERNALS__.invoke('notch_activity', { preview: previewOn })
       if (token !== loadId || !expanded) return
       if (!Array.isArray(data?.items)) return applyActivity(null)
       applyActivity(data)
@@ -760,7 +787,7 @@ window.addEventListener('DOMContentLoaded', () => {
       if (token === loadId) settleMark()
     }
   }
-  window.addEventListener('island-refresh', ({ detail }) => {
+  window.addEventListener('notch-refresh', ({ detail }) => {
     syncScope(detail)
     if (!expanded) {
       activityHint = detail.activityRows || 0
@@ -779,7 +806,7 @@ window.addEventListener('DOMContentLoaded', () => {
     root.classList.toggle('reviewing', visible)
     list.hidden = footer.hidden = visible
     sheet.hidden = back.hidden = choice.hidden = nav.hidden = !visible
-    mark.style.opacity = visible ? '0' : '1'
+    if (!visible) syncSpin()
     if (visible) heading.textContent = '项目决策'
     else mode()
     if (expanded && !motion) {
@@ -792,6 +819,11 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   }
   function wipe() {
+    reading = null
+    panel.classList.remove('reading')
+    reuse.hidden = true
+    reuse.disabled = false
+    reuse.querySelector('span').textContent = '复制查阅指令'
     clearTimeout(lifetime)
     sequence++
     replying = null
@@ -815,6 +847,9 @@ window.addEventListener('DOMContentLoaded', () => {
     sheet.classList.remove('above', 'below')
     read.hidden = yes.hidden = no.hidden = cancel.hidden = true
     prev.hidden = next.hidden = true
+    if (full.parentElement !== choice) choice.prepend(full)
+    full.textContent = '在 Kude 中查看'
+    full.title = '在 Kude 中查看决策'
     full.hidden = false
     full.disabled = false
     prev.disabled = next.disabled = true
@@ -829,6 +864,13 @@ window.addEventListener('DOMContentLoaded', () => {
       if (keyboard) firstAction().focus()
     }
   }
+  function progressLabel(node, label) {
+    const text = document.createElement('span')
+    text.className = 'operation'
+    text.textContent = label
+    node.replaceChildren(text)
+    return text
+  }
   function outcome(message) {
     wipe()
     heading.textContent = '项目决策'
@@ -839,6 +881,10 @@ window.addEventListener('DOMContentLoaded', () => {
     lifetime = setTimeout(() => stopReview(), 5000)
   }
   function controls() {
+    if (reading) {
+      scrollState()
+      return
+    }
     if (replying) {
       scrollState()
       sendReply.disabled = !replying.ticket || saving || !replyInput.value.trim()
@@ -872,12 +918,12 @@ window.addEventListener('DOMContentLoaded', () => {
   // Request native focus in response to the click, never after a slow gateway round trip.
   let focusRequest = 0
   async function compose() {
-    if (keyboard || !replying || !expanded || saving) return
+    if (keyboard || !(replying || reading) || !expanded || saving) return
     const token = sequence,
       request = ++focusRequest
     const ok = await native({ kind: 'compose' }).catch(() => false)
     if (token !== sequence || !expanded || request !== focusRequest) {
-      if (ok && !keyboard && !replying) await native({ kind: 'release', restore: false })
+      if (ok && !keyboard && !replying && !reading) await native({ kind: 'release', restore: false })
       return
     }
     composing = keyboard = !!ok
@@ -886,6 +932,81 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!replyBox.hidden) replyInput.focus({ preventScroll: true })
   }
   replyInput.addEventListener('pointerdown', compose)
+  async function loadMaterial(item) {
+    if (!expanded || !projectId || reviewing) return
+    wipe()
+    const token = sequence
+    const ref = { scope: projectId, key: item.key, version: item.version }
+    reading = { item, scope: projectId }
+    reviewVisible(true)
+    panel.classList.add('reading')
+    heading.textContent = scopeTitle || '项目资料'
+    article.setAttribute('aria-label', '资料预览')
+    paintSymbol(portrait, activitySymbol(item))
+    portrait.dataset.tone = 'read'
+    root.style.setProperty('--halo', '#a7c9fa')
+    sender.textContent = item.file.replace(/\.md$/i, '')
+    source.textContent = 'v' + item.version + ' · ' + item.actorName + ' 查阅'
+    full.textContent = full.title = '打开资料'
+    result.hidden = false
+    progressLabel(result, '正在读取此版本')
+    resize()
+    try {
+      const doc = await window.__TAURI_INTERNALS__.invoke('notch_activity', { reading: ref })
+      if (token !== sequence || !expanded || ref.scope !== projectId) return
+      if (!doc?.path || String(doc.version) !== ref.version || typeof doc.excerpt !== 'string') throw Error()
+      result.hidden = true
+      result.textContent = ''
+      body.textContent = doc.excerpt.trim() || '此版本没有文字内容。'
+      reading.notice = doc.truncated ? '仅显示开头部分，打开资料查看全文。' : ''
+      context.textContent = reading.notice
+      reading.prompt = reuseRequest(doc.project, doc)
+      reuse.hidden = false
+    } catch {
+      if (token !== sequence || !expanded) return
+      result.textContent = '暂时无法预览此版本，请在资料库中查看。'
+    }
+    await resize()
+    if (token === sequence && keyboard) article.focus({ preventScroll: true })
+  }
+  reuse.onclick = async () => {
+    if (!reading?.prompt || !expanded || reuse.disabled) return
+    const token = sequence
+    const label = reuse.querySelector('span')
+    reuse.disabled = true
+    try {
+      const copied = await native({ kind: 'copyInstruction', scope: reading.scope, text: reading.prompt })
+      if (token !== sequence || !expanded) return
+      if (!copied) throw Error()
+      label.textContent = '已复制'
+      if (context.textContent !== reading.notice) {
+        context.textContent = reading.notice
+        resize()
+      }
+      if (composing) {
+        composing = false
+        release(false)
+        autoFold()
+      }
+      clearTimeout(lifetime)
+      lifetime = setTimeout(() => {
+        if (token === sequence) label.textContent = '复制查阅指令'
+      }, 1800)
+    } catch {
+      if (token !== sequence || !expanded) return
+      await compose()
+      if (token !== sequence || !expanded) return
+      label.textContent = '重试复制'
+      const prompt = document.createElement('span')
+      prompt.textContent = reading.prompt
+      context.replaceChildren('无法写入剪贴板，请手动复制以下指令。\n', prompt)
+      await resize()
+      if (token !== sequence || !expanded) return
+      article.scrollTop = article.scrollHeight
+      window.getSelection()?.selectAllChildren(prompt)
+    }
+    reuse.disabled = false
+  }
   async function loadReply(item) {
     if (!expanded || !projectId || reviewing) return
     const scope = projectId
@@ -893,17 +1014,17 @@ window.addEventListener('DOMContentLoaded', () => {
     reviewVisible(true)
     heading.textContent = scopeTitle || '回复'
     focusIdentity(item)
-    full.hidden = false
+    full.hidden = true
     article.setAttribute('aria-label', '原问题')
     result.hidden = false
     body.textContent = previewOn ? item.questionPreview || '' : ''
     result.hidden = !!body.textContent
-    result.textContent = '正在打开问题…'
+    progressLabel(result, '正在打开问题')
     const token = sequence
     replying = { item, scope }
     try {
       const [question] = await Promise.all([
-        window.__TAURI_INTERNALS__.invoke('island_reply', {
+        window.__TAURI_INTERNALS__.invoke('notch_reply', {
           scope,
           messageId: item.messageId,
           ticket: null,
@@ -916,10 +1037,17 @@ window.addEventListener('DOMContentLoaded', () => {
       if (!question.ticket) throw Error()
       replying.ticket = question.ticket
       result.hidden = true
+      result.replaceChildren()
       identity(sender, question.sender, item.actorOwner)
       source.textContent = question.space || question.project
       body.textContent = question.body
       replyInput.value = replyDrafts.get(draftKey(scope, item.messageId)) || ''
+      // Keep navigation beside the sender and space. Only the send
+      // button belongs in the editor. No controls overlay the header.
+      get('.identity').append(full)
+      full.textContent = '查看原讨论'
+      full.title = '在 Kude 中打开这条消息'
+      full.hidden = false
       replyBox.hidden = sendReply.hidden = false
       resize()
       effect(body, { opacity: [0.55, 1], transform: ['translateY(3px)', 'none'] }, 190)
@@ -932,10 +1060,12 @@ window.addEventListener('DOMContentLoaded', () => {
       if (token !== sequence) return
       wipe()
       focusIdentity(item)
-      // Keep the original target for “在 Kude 查看” even when the ticket expired.
+      // A stale ticket still has an addressable original discussion.
+      full.textContent = '查看原讨论'
+      full.title = '在 Kude 中打开这条消息'
       replying = { item, scope }
       result.hidden = false
-      result.textContent = '请在 Kude 中查看完整问题及最新进展。'
+      result.textContent = '这里无法直接回复，请回到原讨论查看最新消息。'
       resize()
       autoFold()
     }
@@ -961,8 +1091,12 @@ window.addEventListener('DOMContentLoaded', () => {
     const messageId = item.messageId
     saving = replyInput.disabled = true
     controls()
+    const delayed = setTimeout(() => {
+      if (token !== sequence || !saving) return
+      progressLabel(replyHint, '正在发送回复')
+    }, 350)
     try {
-      const r = await window.__TAURI_INTERNALS__.invoke('island_reply', {
+      const r = await window.__TAURI_INTERNALS__.invoke('notch_reply', {
         scope,
         messageId,
         ticket,
@@ -979,6 +1113,8 @@ window.addEventListener('DOMContentLoaded', () => {
       replyHint.textContent = '未确认发送结果，请回到原讨论核对。'
       replying.ticket = null
       controls()
+    } finally {
+      clearTimeout(delayed)
     }
   }
   function confirmInline(message, owner) {
@@ -1013,16 +1149,12 @@ window.addEventListener('DOMContentLoaded', () => {
     reviewVisible(true)
     result.hidden = false
     focusIdentity(decisionOwners.get(messageId), true)
-    result.textContent = '正在加载决策…'
-    const progress = mark.cloneNode(true)
-    progress.removeAttribute('style')
-    progress.setAttribute('class', 'brand-motion')
-    result.prepend(progress)
+    const progress = progressLabel(result, '正在加载决策')
     const token = sequence
     lifetime = setTimeout(() => stopReview(), 90000)
     try {
       const [data] = await Promise.all([
-        window.__TAURI_INTERNALS__.invoke('island_review', {
+        window.__TAURI_INTERNALS__.invoke('notch_review', {
           index,
           messageId,
           ticket: null,
@@ -1091,8 +1223,11 @@ window.addEventListener('DOMContentLoaded', () => {
     saving = true
     controls()
     const token = sequence
+    const delayed = setTimeout(() => {
+      if (token === sequence && saving) progressLabel(context, '正在提交决定')
+    }, 350)
     try {
-      const reply = await window.__TAURI_INTERNALS__.invoke('island_review', {
+      const reply = await window.__TAURI_INTERNALS__.invoke('notch_review', {
         index: card.index,
         ticket: card.ticket,
         approved,
@@ -1102,12 +1237,14 @@ window.addEventListener('DOMContentLoaded', () => {
       confirmInline(approved ? '已通过' : '已驳回', card.senderOwner)
     } catch {
       if (token === sequence) outcome('未能确认结果。请在待办与跟进核对处理记录。')
+    } finally {
+      clearTimeout(delayed)
     }
   }
   back.onclick = () => stopReview()
   full.onclick = () => {
-    if (replying) {
-      const item = replying.item
+    if (replying || reading) {
+      const item = (replying || reading).item
       stopReview(false)
       visit(item)
       if (pinned) resize()
@@ -1127,7 +1264,7 @@ window.addEventListener('DOMContentLoaded', () => {
   next.onclick = () => loadCard(card.index + 1)
   yes.onclick = (e) => decide(e, true)
   no.onclick = (e) => decide(e, false)
-  window.addEventListener('island-clear', () => {
+  window.addEventListener('notch-clear', () => {
     replyDrafts.clear()
     if (previous) previous.action = null
     activityHint = 0
@@ -1183,7 +1320,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (opening && expanded && !reviewing && !motion) {
       // Only a visible, expanded native scene can request the activity.
       // Measure the live rows before the first keyframe. Never wait on a
-      // slow gateway or keep private text around while the Island is folded.
+      // slow gateway or keep private text around while the Notch is folded.
       preparing = token
       panel.style.width = model.target.width + 'px'
       let deadline
@@ -1231,6 +1368,13 @@ window.addEventListener('DOMContentLoaded', () => {
     if (next) {
       mode()
       hint.hidden = !showing() || !!projectId || hasTask()
+      if (!hint.hidden) {
+        hint.replaceChildren(...Array.from({ length: Math.min(4, activityHint) }, () => {
+          const row = document.createElement('span')
+          row.className = 'skeleton'
+          return row
+        }))
+      }
     } else {
       ++loadId
       settleMark()
@@ -1285,14 +1429,17 @@ window.addEventListener('DOMContentLoaded', () => {
     native({ kind: 'open', category, decision })
   }
   const shortcuts = {
+    relay: ['检查连接', '打开项目设置'],
+    backlog: ['查看队列', '消息已保存在本机'],
+    queued: ['查看队列', '查看未送达的消息'],
     review: ['查看提问', '发送前确认内容和接收人'],
-    lookup: ['选择资料', '为会话选择可用的资料版本'],
+    lookup: ['选择资料', '选择可查阅的版本'],
     hold: ['查看会话', '等会话空闲后再提醒'],
     offers: ['整理成果', '选择值得分享的内容'],
     draft: ['查看草稿', '确认后才会共享到项目'],
-    handoff: ['查看交接', '核对摘要，选择接手的会话'],
+    handoff: ['查看交接', '核对摘要并选择会话'],
   }
-  // The reason the user opened Island takes precedence over unrelated history.
+  // The reason the user opened Notch takes precedence over unrelated history.
   // Show scoped metadata only. Drafts and handoffs never send their bodies here.
   const task = document.getElementById('event').content.firstElementChild.cloneNode(true)
   task.className = 'task'
@@ -1314,7 +1461,9 @@ window.addEventListener('DOMContentLoaded', () => {
     const [verb, explanation] = shortcuts[action]
     task.dataset.action = action
     task.dataset.tone =
-      action === 'hold' ? 'waiting' : action === 'draft' || action === 'offers' ? 'read' : 'attention'
+      ['hold', 'queued', 'backlog', 'relay'].includes(action)
+        ? 'waiting'
+        : action === 'draft' || action === 'offers' ? 'read' : 'attention'
     const draft = action === 'draft' && draftHint?.id && draftHint.file ? draftHint : null
     const count = Number(label.match(/\d+$/)?.[0] || 0)
     const summary = count > 1 ? label.replace(/\s+\d+$/, '') + ' · ' + count : label.replace(/\s+1$/, '')
@@ -1448,7 +1597,7 @@ window.addEventListener('DOMContentLoaded', () => {
   function roll(node, change) {
     effect(node, {
       opacity: [0.32, 1],
-      transform: ['translateY(' + (change > 0 ? 5 : -5) + 'px)', 'translateY(0)'],
+      transform: ['translateY(' + (change >= 0 ? 3 : -3) + 'px)', 'translateY(0)'],
     })
   }
   function countChanged(summaryData) {
@@ -1458,6 +1607,7 @@ window.addEventListener('DOMContentLoaded', () => {
       compactWidth,
       compactLabel,
       compactTone,
+      compactGlyph,
       compactAction: action,
       scope,
     } = summaryData
@@ -1468,10 +1618,14 @@ window.addEventListener('DOMContentLoaded', () => {
     const oldFocus = document.activeElement
     const label = compactLabel || (count ? '待处理 ' + amount(count) : '协作')
     const tone = compactTone || (count ? 'attention' : 'quiet')
+    const symbol = compactGlyph || (tone === 'read' ? 'file' : ['waiting','online','reply'].includes(tone) ? tone : 'quiet')
+    const busy = tone === 'working'
+    const accessible = symbol === 'file' && !label.startsWith('查阅') && !busy ? '查阅资料，' + label : label
     if (
       first ||
       change ||
       previous.label !== label ||
+      signal.dataset.symbol !== symbol ||
       signal.dataset.tone !== tone ||
       previous.compactWidth !== compactWidth
     ) {
@@ -1479,23 +1633,36 @@ window.addEventListener('DOMContentLoaded', () => {
       status.textContent = count ? label.replace(/\s+\d+\+?$/, '') : label
       counter.textContent = count ? amount(count) : ''
       counter.hidden = !count
-      signal.toggleAttribute('hidden', !!count)
+      if (busy) turn?.cancel()
+      else if (root.classList.contains('busy')) finishSpin()
+      root.classList.toggle('busy', busy)
+      if (busy) heading.dataset.operation = label
+      else delete heading.dataset.operation
+      signal.hidden = !!count || (tone !== 'quiet' && tone !== 'online')
       signal.dataset.tone = tone
+      signal.dataset.symbol = symbol
+      status.classList.remove('sweep')
       // Native and WebView use one measured width. In a stand-alone preview
       // the intrinsic size provides the same padding without native metrics.
       collapsed.style.width = 'max-content'
       folded.width = Math.min(view.canvas.width, compactWidth || Math.ceil(collapsed.offsetWidth / 2) * 2)
       collapsed.style.width = folded.width + 'px'
-      collapsed.setAttribute('aria-label', '展开协作待办，' + label)
+      collapsed.setAttribute('aria-label', '展开悬浮窗，' + accessible)
       badge.hidden = !count
       badge.textContent = count ? amount(count) : ''
       if (!first) {
         if (!expanded) {
           roll(status, change)
+          if (!signal.hidden) effect(signal, {opacity:[0.45,1], transform:['translateY(1px) scale(.86)','none']},230)
           if (change > 0) effect(counter, { transform: ['scale(.94)', 'scale(1)'] }, 260)
         } else if (count && change) roll(badge, change)
       }
+      if (!first && !expanded && !busy && (symbol === 'file' || symbol === 'reply')) {
+        status.classList.add('sweep')
+        status.onanimationend = () => status.classList.remove('sweep')
+      }
       compactLeft = placeholder.offsetLeft - 2
+      syncSpin()
       paint()
     }
     const summary = []
@@ -1529,7 +1696,7 @@ window.addEventListener('DOMContentLoaded', () => {
               ? label + ' · 暂无待办'
               : inactive[label] || label)
     }
-    reader.textContent = summary.join('，') || label
+    reader.textContent = summary.join('，') || accessible
     if (expanded && !first) {
       rows.forEach((node, i) => {
         if (node.hidden) return
@@ -1628,14 +1795,17 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   const translate = (x, y) => 'translate(' + x.toFixed(3) + 'px,' + y.toFixed(3) + 'px)'
   function layers() {
-    const from = bounds(folded)
+    // Align the visible paths, including the mark's transparent viewBox rim.
+    const headerLeft = parseFloat(getComputedStyle(get('header')).paddingLeft) - 2
     return [
       [root, (f) => ({ clipPath: outline(f) })],
       [
         collapsed,
-        (_, p) => ({
+        (f, p) => ({
           opacity: 1 - smooth(p / 0.36),
-          transform: translate(from.x, from.y),
+          // Keep the label beside the moving mark while the strip grows.
+          transform: translate(bounds(f).x, bounds(f).y),
+          clipPath: 'inset(0 ' + (Math.max(0, folded.width - f.width) + 16) + 'px 0 0)',
         }),
       ],
       [
@@ -1643,9 +1813,8 @@ window.addEventListener('DOMContentLoaded', () => {
         (f, p) => {
           const { x, y } = bounds(f)
           return {
-            opacity: reviewing ? 1 - smooth(p / 0.41) : 1,
             transform:
-              translate(x + compactLeft + (28 - compactLeft) * p, y + 5 + 6 * p) +
+              translate(x + compactLeft + (headerLeft - compactLeft) * p, y + 5 + 6 * p) +
               ' scale(' +
               (0.8 + 0.1 * p) +
               ')',
@@ -1675,7 +1844,10 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   function progress(f) {
     if (f.height <= folded.height) return 0
-    return clamp((f.width - folded.width) / Math.max(1, expandedWidth - folded.width))
+    // Narrow monitors can clamp the strip and panel to the same width.
+    const span = expandedWidth - folded.width
+    if (span <= 1) return clamp((f.height - folded.height) / Math.max(1, expandedHeight - folded.height))
+    return clamp((f.width - folded.width) / span)
   }
   function paint() {
     if (!frame || motion) return
@@ -1724,6 +1896,7 @@ window.addEventListener('DOMContentLoaded', () => {
       paint()
       if (done) for (const a of done.animations) a.cancel()
       root.classList.remove('moving')
+      syncSpin()
       if (reviewing && card) controls()
       else if (!reviewing && opening) fadeOverflow()
       native({ kind: 'frame', generation, frame, done: true })
@@ -1739,14 +1912,16 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     const duration = remaining ? Math.max(130, remaining)
       : start.height === folded.height && !opening
-        ? 170
+        ? 245
         : (sameWidth ? 255 : opening ? 365 : 280) * (0.48 + 0.52 * Math.sqrt(clamp(distance)))
     // Top stays fixed. The sides lead, the lower curve follows. Use a
     // monotone settle for reversal and the native bounds (no overshoot).
     const ease = (t) => 1 - (1 + 3.2 * t) * (1 - t) ** 3.4
     const mix = (k, t) => start[k] + (target[k] - start[k]) * t
     function at(t) {
-      const x = remaining ? 1 - (1 - t) ** 2.4 : opening ? ease(t) : smooth(t * 1.025)
+      const x = remaining ? 1 - (1 - t) ** 2.4
+        : !opening && start.height === folded.height ? 1 - (1 - t) ** 3
+        : opening ? ease(t) : smooth(t * 1.025)
       const y = sameWidth ? ease(t) : x
       return { width: mix('width', x), height: mix('height', y), radius: mix('radius', x) }
     }
@@ -1772,7 +1947,7 @@ window.addEventListener('DOMContentLoaded', () => {
       () => {},
     )
   }
-  window.addEventListener('island-count', ({ detail }) => {
+  window.addEventListener('notch-count', ({ detail }) => {
     if (reviewing && !saving && card && previous?.values[0] !== detail.values[0])
       outcome('待办已更新，请重新查看。')
     const before = Math.max(1, available().length)
@@ -1787,11 +1962,12 @@ window.addEventListener('DOMContentLoaded', () => {
     if (expanded && !reviewing && !showing() && before !== Math.max(1, available().length)) resize()
     else fitActivity()
   })
-  window.addEventListener('island-reveal', ({ detail }) => {
+  window.addEventListener('notch-reveal', ({ detail }) => {
+    syncSpin()
     if (!presented) pendingReveal = !!pendingReveal || !!detail?.keyboard
     else reveal(detail?.keyboard)
   })
-  window.addEventListener('island-reflow', () => resize(false))
+  window.addEventListener('notch-reflow', () => resize(false))
   function watchScale() {
     matchMedia('(resolution: ' + window.devicePixelRatio + 'dppx)').addEventListener(
       'change',

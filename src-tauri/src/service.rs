@@ -644,6 +644,17 @@ mod tests {
                     .unwrap();
             let answer = collect(&profile, &lookup).await;
             assert_eq!(answer["document"]["content"], "范围已确认", "{answer}");
+            // A direct plugin lookup, without a joined session, also gets a
+            // versioned Notch entry. The ambient list carries no excerpt.
+            let notch = f.services[0]
+                .dispatch("notchActivity", json!({"projectId":id}))
+                .await.unwrap();
+            let event = notch["items"].as_array().unwrap().iter()
+                .find(|row| row["file"] == "shared.md").expect("direct lookup");
+            assert!(event.get("path").is_none() && event.get("excerpt").is_none());
+            let preview = json!({"projectId":id,"reading":{
+                "scope":id,"key":event["key"],"version":event["version"]
+            }});
             let mut revoke = grant.clone();
             revoke["allow"] = json!(false);
             api(&a, &ta, "localOffers", revoke).await;
@@ -742,6 +753,10 @@ mod tests {
             )
             .await;
             assert_eq!(history["content"], "范围已确认");
+            let original_doc = f.services[0].dispatch("notchActivity", preview).await.unwrap();
+            assert_eq!(original_doc["version"], 1);
+            assert_eq!(original_doc["excerpt"], history["content"]);
+            assert_eq!(original_doc["path"], "shared.md");
             let unread = |s: &Value| {
                 s["spaces"]
                     .as_array()

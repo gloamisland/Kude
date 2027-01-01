@@ -12,9 +12,11 @@ Open **工作台** to pick up a recent document or return to a discussion. Check
 
 ## Follow collaboration from Island
 
-![Island showing a decision, an attachment read and a question with its reply](../../website/assets/island.png)
+![Island showing a question awaiting your reply and a document read](../../website/assets/island.png)
 
-Turn on **悬浮窗** in the title bar. The compact strip summarizes activity in the current project. Hover to expand. To use the keyboard, focus the enabled switch and press ↓. Press Esc to return. Pin the panel to keep it open when you move the pointer away.
+Turn on **悬浮窗** in the title bar. The Kude mark stays on the left. It rotates while a search or read is waiting on the relay. Fast operations skip the loading state. When an agent on this PC reads a project document, the strip briefly shows the document title unless a task takes priority. It stays collapsed. Hover to see who read which version. In the expanded panel, icons distinguish document reads, questions, replies, and decisions. Select a versioned entry to preview what the Agent read. Select **打开资料** to see the full document. To reuse the same version, select **复制查阅指令** and paste the prompt into a different session. The prompt includes the project name, document path and version. It contains no document text and grants no additional access.
+
+To hide titles while collapsed, enable **收起时隐藏文档名** in **应用设置 → 通用**. To use the keyboard, focus the enabled switch and press ↓. Press Esc to return. Pin the panel to keep it open when you move the pointer away.
 
 New replies briefly appear as a count when no personal action takes priority. Question and answer text stays hidden by default. Select the eye to preview each question and its answer together. Select the eye again or collapse Island to hide the text. Project names, session names and filenames can still appear while you share your screen.
 

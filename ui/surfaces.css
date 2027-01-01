@@ -254,13 +254,8 @@ dialog .modalBody {
 .inspectScroll > .inspectorGroup {
   padding: 12px 14px;
 }
-.inspectScroll.peopleList > .row {
-  gap: 8px;
-  padding: 10px 6px;
-  flex-wrap: wrap;
-}
 .inspectScroll.peopleList .rosterScope {
-  margin: 6px;
+  margin: 6px var(--roster-inset);
   font-size: 12px;
   line-height: 1.6;
   color: var(--secondary);

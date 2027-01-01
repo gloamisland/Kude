@@ -199,6 +199,7 @@
 }
 .agentRooms button {
   min-width: 0;
+  min-height: 26px;
   flex-shrink: 1;
   font-size: 12px;
   gap: 3px;
@@ -938,7 +939,7 @@ button.prefLine:hover,
 @media (max-width: 465px), (max-height: 720px) {
   .teamInvite .modalBody {
     gap: 9px;
-    padding: 12px 14px;
+    padding-block: 12px;
   }
   .teamInvite .modalBody p {
     font-size: 12px;
@@ -1015,15 +1016,11 @@ button.prefLine:hover,
   .agentGroup:not(.mine) {
     --actions: 26px;
   }
-  .agentRow .agentDuty,
   .agentRow .agentRooms {
     display: flex;
     grid-column: 1/-1;
     padding-left: 29px;
     font-size: 12px;
-  }
-  .agentRow .agentDuty {
-    display: block;
   }
   .agentRow .agentState {
     grid-column: 2;
@@ -1144,7 +1141,7 @@ button.prefLine:hover,
   padding: 5px;
 }
 .exchangeHead {
-  padding: 14px 18px 10px;
+  padding: 12px var(--dialog-inset) 10px;
   border-bottom: 1px solid var(--line);
 }
 .exchangeHead .agentQuery {
@@ -1153,7 +1150,18 @@ button.prefLine:hover,
   height: 32px;
 }
 .exchangeHead .agentModes {
-  margin: 10px 0 0 -6px;
+  margin-top: 10px;
+}
+@media (max-width: 510px) {
+  .exchangeHead .agentModes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .exchangeHead .agentModes button {
+    padding-inline: 2px;
+    min-height: 30px;
+    height: auto;
+  }
 }
 .exchanges .modalBody {
   height: min(52vh, 530px);

@@ -1,4 +1,5 @@
 import { ParticipantAvatar, ActorName } from './Participant'
+import { reuseRequest } from '../src-tauri/notch/status.js'
 import { SourceAnswers, useSourceCheck } from './DecisionNote'
 import { useStars, StarButton } from './Stars'
 import {
@@ -76,9 +77,6 @@ export function MaterialHelp() {
   const ref = modal.reference
   const [mode, change] = useState(ref ? 'find' : 'collect')
   const cmd = { collect: 'dig', find: 'find', revise: 'update' }[mode]
-  const subject = ref
-    ? '项目「' + project.name + '」 · ' + ref.path + (mode === 'find' ? ' · v' + ref.version : '')
-    : ''
   const tasks = ref
     ? { find: '复用此版本', ...(!ref.readOnly ? { revise: '修订最新版' } : {}) }
     : { collect: '整理成果', find: '查找资料', revise: '更新资料' }
@@ -95,11 +93,13 @@ export function MaterialHelp() {
       '」的现有资料，整理本次工作中需要更新的部分。保留原文其余内容，准备修订草稿给我确认。',
   }
   const prompt = ref
-    ? (mode === 'find'
-        ? '请查阅 Kude 中这份资料的指定版本，结合当前任务说明哪些内容适用，注明出处。'
-        : '请先从 Kude 读取这份资料的最新版本，结合本次工作的结论准备修订草稿，保留其他内容，由我确认。') +
-      '\n' +
-      subject
+    ? mode === 'find'
+      ? reuseRequest(project.name, ref)
+      : '请先从 Kude 读取这份资料的最新版本，结合本次工作的结论准备修订草稿，保留其他内容，由我确认。\n' +
+        '项目「' +
+        project.name +
+        '」 · ' +
+        ref.path
     : examples[mode]
   return (
     <Modal title={ref ? '在会话中使用' : '从会话整理资料'} icon={FilePenLine}>
@@ -452,6 +452,7 @@ function ChangeSummary({ before, after, from, to }) {
 
 export function DocPreview() {
   const { modal, relay, close, go, project, page } = useApp()
+  const [manual, showManual] = useState(null)
   const [attempt, retry] = useState(0)
   const [view, switchView] = useState('quoted')
   const blocked = relay.status === 'unauthorized' || relay.replaced
@@ -472,6 +473,10 @@ export function DocPreview() {
   const quoted = changed && view !== 'latest'
   const { loading, error, data: doc } = quoted ? history : current
   const missing = quoted && (error || (doc && doc.version !== version))
+  const prompt =
+    !blocked && !loading && !missing && !error && doc && doc.version && view !== 'diff'
+      ? reuseRequest(project.name, doc)
+      : null
   return (
     <Modal title="文档预览" icon={FileText} wide blocksUpdate={false}>
       <div className="modalBody docPeek">
@@ -537,6 +542,12 @@ export function DocPreview() {
           )
         )}
       </div>
+      {prompt && manual === prompt && (
+        <label className="field docManualCopy">
+          请按 Ctrl + C 复制，再粘贴到 Agent 会话
+          <textarea value={prompt} readOnly autoFocus onFocus={(e) => e.target.select()} />
+        </label>
+      )}
       <div className="footer">
         <button
           type="button"
@@ -550,7 +561,16 @@ export function DocPreview() {
           {changed ? '在资料库查看最新版' : '在资料库打开'} <ArrowUpRight size={14} />
         </button>
         <div className="grow" />
-        <button type="button" className="btn primary" onClick={close}>
+        {prompt && (
+          <CopyButton
+            key={prompt}
+            labelled
+            title="复制查阅指令"
+            text={prompt}
+            onFail={() => showManual(prompt)}
+          />
+        )}
+        <button type="button" className="btn" onClick={close}>
           {page === 'room' ? '返回讨论' : '关闭预览'}
         </button>
       </div>
@@ -874,8 +894,10 @@ function DocumentFind({ sheet, value, change, close, doc, input, restore, positi
 }
 
 function DocBody({ item, local, personal, query, pinned, cache, concentrated, concentrate, entry }) {
-  const readingKey = JSON.stringify([local, personal, item.path, item.version, query])
-  const previous = entry.reading?.key === readingKey ? entry.reading : null
+  const { open, spaces, go, actor, revision, project, session } = useApp()
+  const readingKey = JSON.stringify([project.id, local, personal, item.path, item.version, query])
+  const previous =
+    entry.reading?.key === readingKey ? entry.reading : !query && session.readingPositions?.get(readingKey)
   const restore = useRef(previous)
   const position = useRef(previous?.position?.current || 0)
   const [find, changeFind] = useState(() =>
@@ -886,7 +908,6 @@ function DocBody({ item, local, personal, query, pinned, cache, concentrated, co
   const [headings, setHeadings] = useState([])
   const [section, setSection] = useState(-1)
   const sheet = useRef(null)
-  const { open, spaces, go, actor, revision, project } = useApp()
   const readers = useQuery(
     personal ? null : 'libraryDraft',
     { op: 'readers', path: item.path, expectedTeam: !local },
@@ -909,8 +930,17 @@ function DocBody({ item, local, personal, query, pinned, cache, concentrated, co
   ])
   const doc = data.data
   const remember = () => {
-    if (sheet.current && doc && !compare && !ver)
-      entry.reading = { key: readingKey, top: sheet.current.scrollTop, outline, find, position }
+    if (!sheet.current || compare || ver || !doc || doc.path !== item.path || doc.version !== item.version)
+      return
+    const { scrollTop: top, clientHeight, scrollHeight } = sheet.current
+    const end = top > 0 && top + clientHeight >= scrollHeight - 2
+    entry.reading = { key: readingKey, top, end, outline, find, position }
+    // Back/forward can restore a search. Reopening a document only resumes reading.
+    if (query || find != null) return
+    const positions = (session.readingPositions ??= new Map())
+    positions.delete(readingKey)
+    positions.set(readingKey, { top, end, outline, find: null })
+    if (positions.size > 20) positions.delete(positions.keys().next().value)
   }
   const revealFind = () => {
     changeFind((s) => s ?? '')
@@ -950,12 +980,26 @@ function DocBody({ item, local, personal, query, pinned, cache, concentrated, co
   React.useLayoutEffect(() => {
     const rows = sheet.current?.querySelectorAll('.kb-markdown :is(h1,h2,h3,h4,h5,h6)')
     setHeadings(Array.from(rows || []).map((el) => ({ title: el.textContent, el })))
-    if (doc && sheet.current && restore.current) {
-      sheet.current.scrollTop = restore.current.top
-      restore.current = null
-    } else if (sheet.current && (!find || compare)) sheet.current.scrollTop = 0
-  }, [doc, compare])
-  React.useLayoutEffect(remember, [doc, outline, find])
+    if ((compare || ver) && entry.reading?.key === readingKey) restore.current = entry.reading
+    if (sheet.current && (!find || compare)) sheet.current.scrollTop = 0
+  }, [doc, compare, ver])
+  React.useLayoutEffect(() => {
+    const page = sheet.current
+    if (!page || !doc || compare || ver || doc.version !== item.version) return
+    // The outline takes width only once its headings mount. Wait for that
+    // layout before restoring, otherwise the shorter first render clamps top.
+    if (
+      outline &&
+      !headings.length &&
+      page.querySelectorAll('.kb-markdown :is(h1,h2,h3,h4,h5,h6)').length > 1
+    )
+      return
+    const saved = restore.current || (entry.reading?.key === readingKey && entry.reading)
+    if (saved?.end && find == null) page.scrollTop = page.scrollHeight
+    else if (restore.current) page.scrollTop = restore.current.top
+    restore.current = null
+    remember()
+  }, [doc, outline, find, compare, ver, concentrated, headings])
   useEffect(() => {
     const page = sheet.current
     if (!outline || !page || !headings.length) return
@@ -2633,7 +2677,7 @@ export function DocEditor() {
   )
 }
 
-// One project-scoped list for the library, home and Island. Never fetch
+// One project-scoped list for the library, home and Notch. Never fetch
 // draft bodies until an explicit click. Retain the list across live revisions.
 export function usePendingDrafts(request, project, relay, revision) {
   const [items, set] = useState([])
@@ -2671,26 +2715,32 @@ export function useLocalOffers(request, demo) {
     let alive = true,
       seq = 0
     let lastFull = 0
+    let pending = false
     async function refresh(event) {
       if (document.hidden && !window.__TAURI_INTERNALS__) return
+      // A lookup poll cannot replace the full list requested after a publish or dismissal.
+      if (!event && pending) return
+      pending = true
       const key = ++seq
       try {
         const full = !!event || Date.now() - lastFull >= 12000
         const r = await request('localOffers', { op: full ? 'list' : 'lookups' })
+        if (!alive || key !== seq) return
         if (full) lastFull = Date.now()
-        if (alive && key === seq)
-          set((old) => {
-            const next = full ? [...r.items] : r.items.concat(old.filter((x) => x.kind !== 'lookup'))
-            next.sort(
-              (a, b) =>
-                Number(!!b.question) - Number(!!a.question) ||
-                Number(b.kind === 'lookup') - Number(a.kind === 'lookup') ||
-                b.at - a.at,
-            )
-            return old.length === next.length && old.every((x, i) => x.id === next[i].id) ? old : next
-          })
+        set((old) => {
+          const next = full ? [...r.items] : r.items.concat(old.filter((x) => x.kind !== 'lookup'))
+          next.sort(
+            (a, b) =>
+              Number(!!b.question) - Number(!!a.question) ||
+              Number(b.kind === 'lookup') - Number(a.kind === 'lookup') ||
+              b.at - a.at,
+          )
+          return old.length === next.length && old.every((x, i) => x.id === next[i].id) ? old : next
+        })
       } catch {
         /* The local inbox is optional on previous gateways. */
+      } finally {
+        if (key === seq) pending = false
       }
     }
     refresh()

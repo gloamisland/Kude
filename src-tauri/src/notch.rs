@@ -1,6 +1,6 @@
 //! The collapsed reminder is a native button. Only expand loads a second
 //! local document. Only an explicit decision request fetches one review card.
-#[path = "island_compact.rs"]
+#[path = "notch_compact.rs"]
 mod compact;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -27,7 +27,7 @@ use windows::Win32::{
     },
 };
 
-const LABEL: &str = "island";
+const LABEL: &str = "notch";
 const STRIP_HEIGHT: u32 = 30;
 const WIDE: u32 = 400;
 
@@ -234,7 +234,7 @@ fn shape(hwnd: HWND, area: Area, canvas: Frame, frame: Frame) -> bool {
 }
 
 #[derive(Default)]
-pub struct Island(Mutex<State>);
+pub struct Notch(Mutex<State>);
 #[derive(Default)]
 struct State {
     anchor: Option<Anchor>,
@@ -260,6 +260,19 @@ struct State {
     scene: Option<Scene>,
 }
 
+#[cfg(test)]
+pub(crate) fn recording_summary(hint: &str, count: u32, rows: u8) -> Value {
+    let values = [0, 0, count, 0];
+    State {
+        project: "p".into(),
+        activity_rows: rows,
+        count,
+        values,
+        indicator: compact::Indicator::new(count, values, hint),
+        ..Default::default()
+    }.summary()
+}
+
 impl State {
     fn expanded(&self) -> bool {
         self.active
@@ -271,7 +284,8 @@ impl State {
     fn summary(&self) -> Value {
         json!({"hasProject":!self.project.is_empty(),"count":self.count, "values":self.values, "activityRows":self.activity_rows,
             "scope":self.project, "compactAction":self.indicator.action,
-            "compactWidth": self.indicator.frame().width, "compactLabel":self.indicator.title(), "compactTone":self.indicator.tone})
+            "compactWidth": self.indicator.frame().width, "compactLabel":self.indicator.title(), "compactTone":self.indicator.tone,
+            "compactGlyph":self.indicator.glyph})
     }
 
     fn activity_change(&mut self, revision: u64, activity_rows: u8) -> Option<&'static str> {
@@ -317,15 +331,40 @@ struct Anchor {
     y: f64,
 }
 
+// Old shortcuts and user profiles keep working after the internal rename.
+pub fn launch_flags(args: impl Iterator<Item = String>) -> (bool, bool) {
+    let mut reveal = false;
+    for arg in args {
+        match arg.as_str() {
+            "--enable-notch" | "--enable-island" => return (true, true),
+            "--notch" | "--island" => reveal = true,
+            _ => {}
+        }
+    }
+    (reveal, false)
+}
+
+fn preference(path: &std::path::Path, legacy: &str) -> Value {
+    // A reset writes JSON null. Only a missing file warrants a fallback.
+    if matches!(path.try_exists(), Ok(false)) {
+        return crate::window::read(&path.with_file_name(legacy));
+    }
+    crate::window::read(path)
+}
+
+pub fn saved_enabled(home: &std::path::Path) -> bool {
+    preference(&home.join("notch.json"), "island.json")["enabled"] == true
+}
+
 fn position_path(app: &AppHandle) -> std::path::PathBuf {
     app.state::<crate::Desktop>()
         .gateway
         .paths
         .home
-        .join("island-position.json")
+        .join("notch-position.json")
 }
 fn restore_position(app: &AppHandle) -> Option<Anchor> {
-    serde_json::from_value::<Anchor>(crate::window::read(&position_path(app)))
+    serde_json::from_value::<Anchor>(preference(&position_path(app), "island-position.json"))
         .ok()
         .filter(|v| (0.0..=1.).contains(&v.x) && (0.0..=1.).contains(&v.y))
 }
@@ -426,17 +465,18 @@ pub fn refresh_activity(app: &AppHandle, revision: u64, activity_rows: u8) {
 }
 
 #[tauri::command]
-pub async fn island_activity(
+pub async fn notch_activity(
     window: WebviewWindow,
     preview: Option<bool>,
+    reading: Option<Value>,
 ) -> Result<Value, String> {
     let app = window.app_handle();
     let project = active_project(&window, false).ok_or("请展开悬浮窗")?;
     let gateway = app.state::<crate::Desktop>().gateway.clone();
     let draft_hint = with(window.app_handle(), |s| s.indicator.action == "draft");
-    let query =
-        json!({"projectId":project,"previewText":preview.unwrap_or(false),"draftHint":draft_hint});
-    let data = tauri::async_runtime::spawn_blocking(move || gateway.call("islandActivity", query))
+    let query = json!({"projectId":project,"previewText":preview.unwrap_or(false),
+        "draftHint":draft_hint, "reading":reading});
+    let data = tauri::async_runtime::spawn_blocking(move || gateway.call("notchActivity", query))
         .await
         .map_err(|_| "无法读取协作动态")??;
     if active_project(&window, false).as_deref() != Some(&project) {
@@ -456,7 +496,7 @@ fn active_project(window: &WebviewWindow, review: bool) -> Option<String> {
 }
 
 #[tauri::command]
-pub async fn island_reply(
+pub async fn notch_reply(
     window: WebviewWindow,
     scope: String,
     message_id: String,
@@ -479,7 +519,7 @@ pub async fn island_reply(
         .gateway
         .clone();
     let query = json!({"projectId":scope,"messageId":message_id,"ticket":ticket,"text":text});
-    let data = tauri::async_runtime::spawn_blocking(move || gateway.call("islandReply", query))
+    let data = tauri::async_runtime::spawn_blocking(move || gateway.call("notchReply", query))
         .await
         .map_err(|_| "无法核对原问题")??;
     if active_project(&window, false).as_deref() != Some(&scope) {
@@ -489,7 +529,7 @@ pub async fn island_reply(
 }
 
 #[tauri::command]
-pub async fn island_review(
+pub async fn notch_review(
     window: WebviewWindow,
     index: u32,
     message_id: Option<String>,
@@ -509,7 +549,7 @@ pub async fn island_review(
     }
     let gateway = app.state::<crate::Desktop>().gateway.clone();
     let query = json!({"projectId":project,"index":index,"messageId":message_id,"ticket":ticket,"approved":approved});
-    let data = tauri::async_runtime::spawn_blocking(move || gateway.call("islandDecision", query))
+    let data = tauri::async_runtime::spawn_blocking(move || gateway.call("notchDecision", query))
         .await
         .map_err(|_| "未能核对待办")??;
     if !with(app, |s| s.active && s.project == project) {
@@ -519,8 +559,8 @@ pub async fn island_review(
 }
 
 fn with<T>(app: &AppHandle, task: impl FnOnce(&mut State) -> T) -> T {
-    let island = app.state::<Island>();
-    let mut state = island.0.lock().unwrap_or_else(|e| e.into_inner());
+    let notch = app.state::<Notch>();
+    let mut state = notch.0.lock().unwrap_or_else(|e| e.into_inner());
     task(&mut state)
 }
 pub fn enabled(app: &AppHandle) -> bool {
@@ -528,7 +568,7 @@ pub fn enabled(app: &AppHandle) -> bool {
 }
 fn emit(win: &WebviewWindow, event: &str, data: Value) {
     let _ = win.eval(format!(
-        "window.dispatchEvent(new CustomEvent('island-{event}',{{detail:{data}}}))"
+        "window.dispatchEvent(new CustomEvent('notch-{event}',{{detail:{data}}}))"
     ));
 }
 pub fn update(app: &AppHandle, count: u32, values: &[u32], signal: &str) {
@@ -883,11 +923,15 @@ fn build_panel(app: &AppHandle) -> Result<(), String> {
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub enum IslandEvent {
+pub enum NotchEvent {
     Ready,
     Presented,
     Focus,
     Compose,
+    CopyInstruction {
+        scope: String,
+        text: String,
+    },
     Release {
         restore: bool,
     },
@@ -992,14 +1036,56 @@ fn idle(app: &AppHandle, generation: u32) {
     });
 }
 
+// WebView clipboard writes normally require foreground focus. Keep the
+// editor active on a pointer click. Never read or retain clipboard contents.
+fn copy_instruction(hwnd: HWND, text: &str) -> bool {
+    use windows::Win32::{
+        Foundation::{GlobalFree, HANDLE},
+        System::{
+            DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
+            Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE},
+        },
+    };
+    const CF_UNICODETEXT: u32 = 13;
+    if text.is_empty() || text.len() > 8192 || text.contains('\0') || crate::smoke() {
+        return false;
+    }
+    let wide: Vec<_> = text.replace('\n', "\r\n").encode_utf16().chain([0]).collect();
+    // SAFETY: the locked moveable block fits all UTF-16 units including NUL.
+    // Windows takes ownership only on successful SetClipboardData.
+    unsafe {
+        let Ok(mem) = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2) else { return false };
+        let dst = GlobalLock(mem).cast::<u16>();
+        if !dst.is_null() {
+            std::ptr::copy_nonoverlapping(wide.as_ptr(), dst, wide.len());
+            let _ = GlobalUnlock(mem);
+            if OpenClipboard(Some(hwnd)).is_ok() {
+                let copied = EmptyClipboard().is_ok()
+                    && SetClipboardData(CF_UNICODETEXT, Some(HANDLE(mem.0))).is_ok();
+                let _ = CloseClipboard();
+                if copied {
+                    return true;
+                }
+            }
+        }
+        let _ = GlobalFree(Some(mem));
+    }
+    false
+}
+
 #[tauri::command]
-pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
+pub fn notch_event(window: WebviewWindow, event: NotchEvent) -> Value {
     let app = window.app_handle();
     if window.label() != LABEL || !enabled(app) {
         return Value::Null;
     }
     match event {
-        IslandEvent::Compose => {
+        NotchEvent::CopyInstruction { scope, text } => {
+            let current = active_project(&window, false);
+            return Value::Bool(current.as_ref() == Some(&scope)
+                && window.hwnd().is_ok_and(|hwnd| copy_instruction(hwnd, &text)));
+        }
+        NotchEvent::Compose => {
             if !with(app, |s| s.expanded() && !s.project.is_empty()) {
                 return Value::Bool(false);
             }
@@ -1012,7 +1098,7 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
             }
             return Value::Bool(true);
         }
-        IslandEvent::Focus => {
+        NotchEvent::Focus => {
             if !with(app, |s| s.keyboard && s.ready && s.visible) {
                 return Value::Bool(false);
             }
@@ -1027,16 +1113,16 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
             }
             return Value::Bool(true);
         }
-        IslandEvent::Release { restore } => release_focus(&window, restore),
+        NotchEvent::Release { restore } => release_focus(&window, restore),
         // During preloading the WebView must not take the pointer from the
         // native button. Recheck the hover after the renderer is ready.
-        IslandEvent::Presented => {
+        NotchEvent::Presented => {
             return with(
                 app,
                 |s| json!({"preview":s.preview,"keyboard":s.keyboard,"hover":s.hover_only}),
             );
         }
-        IslandEvent::Ready => {
+        NotchEvent::Ready => {
             return with(app, |s| {
                 s.loading = false;
                 s.ready = true;
@@ -1046,10 +1132,10 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
                 summary
             })
         }
-        IslandEvent::Slide { dx, dy, finish } => {
+        NotchEvent::Slide { dx, dy, finish } => {
             return Value::Bool(slide(app, dx, dy, finish, false));
         }
-        IslandEvent::Layout {
+        NotchEvent::Layout {
             height,
             review,
             rows,
@@ -1157,7 +1243,7 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
             model["animate"] = json!(animated);
             return model;
         }
-        IslandEvent::Frame {
+        NotchEvent::Frame {
             generation,
             frame: next,
             done,
@@ -1169,7 +1255,7 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
                 frame(&window, generation, next, done)
             }
         }
-        IslandEvent::Activity {
+        NotchEvent::Activity {
             project_id,
             actor_id,
             message_id,
@@ -1192,13 +1278,13 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
                 );
             }
         }
-        IslandEvent::Connect => {
+        NotchEvent::Connect => {
             if let Some(project) = active_project(&window, false) {
                 crate::window::show(app);
                 crate::window::dispatch(app, "connect-session", json!(project));
             }
         }
-        IslandEvent::Offers {
+        NotchEvent::Offers {
             scope,
             action,
             draft_id,
@@ -1218,7 +1304,7 @@ pub fn island_event(window: WebviewWindow, event: IslandEvent) -> Value {
                 );
             }
         }
-        IslandEvent::Open { category, decision } => {
+        NotchEvent::Open { category, decision } => {
             if with(app, |s| {
                 s.ready && category.is_none_or(|i| s.values.get(i).is_some_and(|v| *v > 0))
             }) {
@@ -1245,6 +1331,9 @@ fn valid_id(id: &str) -> bool {
 }
 
 fn valid_activity_key(key: &str, message: Option<&str>) -> bool {
+    if let Some(seq) = key.strip_prefix("material:") {
+        return message.is_none() && seq.len() <= 20 && seq.bytes().all(|b| b.is_ascii_digit()) && seq.parse::<u64>().is_ok();
+    }
     if let Some(seq) = key.strip_prefix("read:") {
         return seq.len() <= 20
             && seq.bytes().all(|b| b.is_ascii_digit())
@@ -1264,6 +1353,38 @@ fn valid_activity_key(key: &str, message: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_shortcuts_keep_their_persistence_mode() {
+        for (flag, persist) in [
+            ("--notch", false),
+            ("--island", false),
+            ("--enable-notch", true),
+            ("--enable-island", true),
+        ] {
+            assert_eq!(launch_flags(std::iter::once(flag.to_owned())), (true, persist));
+        }
+        assert_eq!(launch_flags(std::iter::empty()), (false, false));
+    }
+
+    #[test]
+    fn legacy_preferences_never_override_disable_or_reset() {
+        let dir = std::env::temp_dir().join(format!("kude-notch-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let old = "island-position.json";
+        let pos = dir.join("notch-position.json");
+        let anchor = json!({"x":0.3, "y":0.1});
+        assert!(!saved_enabled(&dir));
+        assert!(crate::window::write(&dir.join("island.json"), json!({"enabled":true})));
+        assert!(crate::window::write(&dir.join(old), anchor.clone()));
+        assert!(saved_enabled(&dir));
+        assert_eq!(preference(&pos, old), anchor);
+        assert!(crate::window::write(&dir.join("notch.json"), json!({"enabled":false})));
+        assert!(crate::window::write(&pos, Value::Null));
+        assert!(!saved_enabled(&dir));
+        assert!(preference(&pos, old).is_null());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn screen() -> Area {
         Area {
@@ -1409,15 +1530,15 @@ mod tests {
 
     #[test]
     fn activity_navigation_uses_the_current_project_and_optional_ids() {
-        let event = serde_json::from_value::<IslandEvent>(json!({
+        let event = serde_json::from_value::<NotchEvent>(json!({
             "kind":"activity", "projectId":"project1", "actorId":"agent-1"
         }))
         .unwrap();
         assert!(
-            matches!(event, IslandEvent::Activity {project_id, actor_id:Some(actor), message_id:None, key:None}
+            matches!(event, NotchEvent::Activity {project_id, actor_id:Some(actor), message_id:None, key:None}
             if project_id=="project1" && actor=="agent-1" && valid_id(&actor))
         );
-        assert!(serde_json::from_value::<IslandEvent>(json!({"kind":"activity"})).is_err());
+        assert!(serde_json::from_value::<NotchEvent>(json!({"kind":"activity"})).is_err());
         assert!(!valid_id(""));
         assert!(!valid_id("../another"));
         assert!(!valid_id(&"a".repeat(101)));

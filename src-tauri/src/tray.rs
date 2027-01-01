@@ -1,4 +1,4 @@
-use crate::{island, native, open_inbox, window, Desktop};
+use crate::{notch, native, open_inbox, window, Desktop};
 use serde_json::json;
 use std::sync::{atomic::Ordering, Mutex};
 use tauri::{
@@ -49,7 +49,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             "reminder" => {
                 let a = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(error) = toggle(&a, !island::enabled(&a), true) {
+                    if let Err(error) = toggle(&a, !notch::enabled(&a), true) {
                         native::error(&error);
                     }
                 });
@@ -143,11 +143,11 @@ pub fn finish_exit(app: &AppHandle, id: &str, state: &str) {
 }
 
 pub fn toggle(app: &AppHandle, active: bool, persist: bool) -> Result<(), String> {
-    island::set_enabled(app, active)?;
+    notch::set_enabled(app, active)?;
     if persist {
         let state = app.state::<Desktop>();
         let saved = window::write(
-            &state.gateway.paths.home.join("island.json"),
+            &state.gateway.paths.home.join("notch.json"),
             json!({"enabled":active}),
         );
         state.saved.store(saved, Ordering::Relaxed);
@@ -156,7 +156,7 @@ pub fn toggle(app: &AppHandle, active: bool, persist: bool) -> Result<(), String
         let _ = items.reminder.set_text(reminder_label(active));
     }
     if persist && active {
-        island::reveal(app)
+        notch::reveal(app)
     }
     window::dispatch(app, "native", window::snapshot(app));
     Ok(())
@@ -170,7 +170,7 @@ pub fn attention(
     settings: bool,
 ) {
     let count = count.min(1000);
-    island::update(app, count, values, signal);
+    notch::update(app, count, values, signal);
     if let Some(tray) = app.tray_by_id("workspace") {
         let tooltip = match count {
             0 => "项目协作".into(),

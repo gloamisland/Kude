@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { openGateway } from '../gateway/index.mjs'
-import { activityTrail, compactHint } from '../src-tauri/island/status.js'
+import { activityTrail, compactHint, documentLabel } from '../src-tauri/notch/status.js'
 
 test('只有明确关联的资料才跟随原问题，答复后保留，其他活动不串到同一组', () => {
   const question = { kind: 'ask', key: 'q', at: 1 }
@@ -20,7 +20,7 @@ test('只有明确关联的资料才跟随原问题，答复后保留，其他�
   assert.equal(file.linked, undefined)
 })
 
-test('收起状态只传递可验证的计数，过滤已答复、暂停、演示和人类身份', () => {
+test('收起状态只显示实际查阅的文档名和有效计数，过滤路径与正文', () => {
   const roster = [
     { host: 'Human', online: true },
     { online: true, sample: true },
@@ -38,8 +38,24 @@ test('收起状态只传递可验证的计数，过滤已答复、暂停、演�
   assert.equal(compactHint(roster, [ask], [], false, 2), 'waiting:1')
   assert.equal(compactHint(roster, [ask], []), 'waiting:1')
   assert.equal(compactHint(roster, [ask], [], false, 0, 0, 0, 0, { pulse: 'read' }), 'read:1')
+  const file = {pulse:'read', document:'导入与导出/导入失败怎么办.md'}
+  assert.equal(compactHint(roster, [], [], false, 0,0,0,0,file),'read:1:导入失败怎么办')
+  assert.equal(compactHint(roster, [], [], false, 0,1,1,0,file),'lookup:1')
+  const busy = {progress:'reading'}
+  assert.equal(compactHint(roster, [], [], false, 0,0,0,0,busy),'reading')
+  assert.equal(compactHint(roster, [], [], false, 0,0,0,0,{progress:'searching'}),'searching')
+  assert.equal(compactHint(roster, [], [], false, 0,0,0,0,{progress:'guessed'}),'online:1')
+  assert.equal(compactHint(roster, [], [], false, 0,1,1,0,busy),'lookup:1')
+  assert.equal(compactHint(roster, [], [], false, 1,0,0,0,{...busy,pulse:'answered'}),'answered:1')
+  assert.equal(compactHint(roster, [], [], true, 0,0,0,0,file),'disconnected')
+  assert.equal(documentLabel('C:\\客户\\演示\u202e.md'),'演示')
+  assert.equal(documentLabel('通讯录批量导入失败时如何处理重复联系人（终稿）.md'),'通讯录批量导入失败…人（终稿）')
   assert.equal(compactHint(roster, [ask], [], false, 2, 0, 0, 0, { pulse: 'answered' }), 'answered:2')
   assert.equal(compactHint(roster, [ask], [ask]), 'queued:1')
+  const offline = { relayOffline: true }
+  assert.equal(compactHint(roster, [], [], false, 0, 0, 0, 0, offline), 'relay')
+  assert.equal(compactHint(roster, [ask], [ask], false, 0, 0, 0, 0, offline), 'backlog:1')
+  assert.equal(compactHint(roster, [ask], [ask], false, 0, 1, 1, 0, offline), 'lookup:1')
   assert.equal(compactHint(roster, [ask], [ask], true), 'disconnected')
   assert.equal(compactHint([], [], []), 'empty')
   assert.equal(compactHint([], [], [], false, 0, 3), 'offers:3')
@@ -120,19 +136,20 @@ test('品牌动效只跟随当前请求，减少动态效果时保留文字', as
   assert.equal(await page.locator('.brand-motion').count(), 0)
 })
 
-test('Island 只在加载及新增动态时转动，折叠或关闭动效后停止', async (t) => {
+test('Notch 只在加载及新增动态时转动，折叠或关闭动效后停止', async (t) => {
   const page = await surface(t)
-  await page.route('http://island.test/**', (route) => {
+  await page.route('http://notch.test/**', (route) => {
     const file = new URL(route.request().url()).pathname.slice(1)
-    if (!['index.html', 'theme.css', 'island.js', 'status.js'].includes(file)) return route.abort()
-    return route.fulfill({ path: join('src-tauri/island', file) })
+    if (!['index.html', 'theme.css', 'notch.js', 'status.js'].includes(file)) return route.abort()
+    return route.fulfill({ path: join('src-tauri/notch', file) })
   })
   await page.addInitScript(() => {
     const model = { width: 354, radius: 23 }
+    window.panelSize = model
     window.__TAURI_INTERNALS__ = {
       async invoke(cmd, { event, ticket, approved, messageId, text } = {}) {
         if (event?.kind === 'activity') window.lastVisit = event
-        if (cmd === 'island_reply') {
+        if (cmd === 'notch_reply') {
           if (window.wasAnswered) throw Error('已由工作台处理')
           if (ticket) {
             window.lastSent = { messageId, text }
@@ -142,7 +159,7 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
             ticket: 'private',
             project: '桌面编辑器',
             space: '交互设计',
-            sender: '林溪的移动端',
+            sender: 'Alex的移动端',
             body: '设计稿已更新，窄屏下也沿用相同的键盘快捷键吗？',
           }
         }
@@ -150,7 +167,7 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
           window.composeCount = (window.composeCount || 0) + 1
           return true
         }
-        if (cmd === 'island_review') {
+        if (cmd === 'notch_review') {
           if (ticket) {
             window.submitted = approved
             return { recorded: false }
@@ -160,7 +177,7 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
             total: 1,
             target: 'decision',
             ticket: 'local',
-            sender: '小林的审核会话',
+            sender: 'Jo的审核会话',
             host: 'Other',
             createdAt: Date.now(),
             space: '规划',
@@ -168,7 +185,7 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
             body: '确认安排？',
           }
         }
-        if (cmd === 'island_activity') return new Promise((resolve) => (window.activity = resolve))
+        if (cmd === 'notch_activity') return new Promise((resolve) => (window.activity = resolve))
         if (event.kind === 'ready') return { count: 0, values: [0, 0, 0, 0], activityRows: 1 }
         if (event.kind === 'layout') {
           const compact = { width: document.querySelector('.compact').offsetWidth, height: 30, radius: 15 }
@@ -189,7 +206,7 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
       },
     }
   })
-  await page.goto('http://island.test/index.html')
+  await page.goto('http://notch.test/index.html')
   await page.waitForFunction(() => window.presented)
   await page.locator('.compact').click()
   const active = () =>
@@ -212,10 +229,13 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
   }
   const refresh = () =>
     page.evaluate(() =>
-      window.dispatchEvent(new CustomEvent('island-refresh', { detail: { activityRows: 1 } })),
+      window.dispatchEvent(new CustomEvent('notch-refresh', { detail: { activityRows: 1 } })),
     )
   await active()
+  await page.locator('.placeholder .skeleton').first().waitFor()
+  assert.equal(await page.locator('.skeleton').first().evaluate(el=>el.offsetHeight), 70)
   await reply('a')
+  await page.locator('.placeholder').waitFor({ state: 'hidden' })
   await idle()
   await refresh()
   await reply('a')
@@ -271,7 +291,7 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
               key: 'result',
               messageId: 'z',
               questionKey: 'c',
-              actorName: '林溪的移动端',
+              actorName: 'Alex的移动端',
               peerName: '我的排版',
               spaceName: '交互设计',
               status: 'fetched',
@@ -302,7 +322,7 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
     assert.equal(await row.locator('.question').innerText(), '问 · 窄屏也支持键盘快捷键吗？')
     await page.waitForFunction(() => document.querySelector('.panel').offsetHeight === 224)
     await page.getByRole('button', { name: '查看回复' }).waitFor()
-    await page.locator('.panel').screenshot({ path: 'artifacts/preview-island.png', animations: 'disabled' })
+    await page.locator('.panel').screenshot({ path: 'artifacts/preview-notch.png', animations: 'disabled' })
     await row.hover()
     await row.locator('.answer').waitFor()
     assert.match(await row.locator('.answer').innerText(), /长按菜单/)
@@ -310,7 +330,7 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
     assert.doesNotMatch(await row.evaluate((el) => el.outerHTML), /窄屏|长按菜单/)
     await reply('c')
   })
-  await t.test('仅直接问本人时可在 Island 输入，收起保留，发送回到原问题', async () => {
+  await t.test('仅直接问本人时可在 Notch 输入，收起保留，发送回到原问题', async () => {
     const ask = async (quickReply = true) => {
       await refresh()
       await page.waitForFunction(() => !!window.activity)
@@ -325,7 +345,7 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
               messageId: 'x',
               kind: 'ask',
               needsMe: true,
-              actorName: '林溪的移动端',
+              actorName: 'Alex的移动端',
               peerName: '我',
               at: Date.now(),
               spaceName: '交互设计',
@@ -337,7 +357,7 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
               waiting: true,
               status: 'delivered',
               actorName: '我的排版',
-              peerName: '林溪的移动端',
+              peerName: 'Alex的移动端',
               at: Date.now(),
               spaceName: '交互设计',
             },
@@ -363,7 +383,7 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
     const replyCount = (count) =>
       page.evaluate((count) => {
         window.dispatchEvent(
-          new CustomEvent('island-count', { detail: { count, values: [0, 0, count, 0], activityRows: 3 } }),
+          new CustomEvent('notch-count', { detail: { count, values: [0, 0, count, 0], activityRows: 3 } }),
         )
       }, count)
     await replyCount(1)
@@ -376,7 +396,7 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
     await row.hover()
     await page.waitForFunction(() => document.querySelector('.panel').offsetHeight === 264)
     assert.ok(await page.locator('.flow').evaluate((n) => n.scrollHeight <= n.clientHeight + 1))
-    await page.locator('.panel').screenshot({ path: 'artifacts/island-flow.png', animations: 'disabled' })
+    await page.locator('.panel').screenshot({ path: 'artifacts/notch-flow.png', animations: 'disabled' })
     assert.equal(await page.evaluate(() => window.composeCount), undefined)
     await row.click()
     const box = page.locator('.replyBox textarea')
@@ -385,21 +405,46 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
       const rect = (sel) => node.querySelector(sel).getBoundingClientRect()
       const send = rect('.sendReply'),
         input = rect('.replyBox'),
-        full = rect('.full')
+        full = rect('.identity .full'),
+        owner = rect('.identity .who')
+      const mid = box => (box.top + box.bottom) / 2
       return (
         send.right < input.right &&
         send.bottom < input.bottom &&
         send.top > rect('textarea').bottom &&
-        full.right <= rect('.pin').left &&
-        full.bottom <= rect('header').bottom
+        full.top >= rect('header').bottom &&
+        full.left > owner.right &&
+        Math.abs(mid(owner) - mid(full)) < 1 &&
+        Math.abs(mid(rect('.pin')) - mid(rect('.fold'))) < 1 &&
+        Math.abs(mid(rect('.pin')) - mid(rect('header .all'))) < 1
       )
     })
     assert.ok(inside)
+    for (const floating of [true, false]) {
+      const edges = await page.locator('.panel').evaluate((panel, floating) => {
+        window.dispatchEvent(new CustomEvent('notch-position', { detail: { cx:177, cy:0, floating } }))
+        const rect = sel => panel.querySelector(sel).getBoundingClientRect()
+        const frame = panel.getBoundingClientRect()
+        const field = rect('.replyBox')
+        const wing = floating ? 0 : 11
+        const left = frame.left + wing
+        const right = frame.right - wing
+        const send = rect('.sendReply')
+        return {
+          outside: [field.left-left, right-field.right, frame.bottom-field.bottom,
+            rect('.body').left-left, rect('.identity .symbol').left-left, rect('header .brand').left-left,
+            right-rect('.body').right],
+          inside: [rect('textarea').left-field.left, field.right-send.right, field.bottom-send.bottom],
+        }
+      }, floating)
+      assert.ok(edges.outside.every(n => Math.abs(n-16) < 1), JSON.stringify(edges))
+      assert.ok(edges.inside.every(n => Math.abs(n-12) < 1), JSON.stringify(edges))
+    }
     await page.evaluate(() => window.dispatchEvent(new Event('blur')))
     await box.click()
     await page.waitForFunction(() => window.composeCount === 2)
     await box.fill('沿用同一套快捷键，触屏另保留长按菜单。')
-    await page.locator('.panel').screenshot({ path: 'artifacts/island-reply.png', animations: 'disabled' })
+    await page.locator('.panel').screenshot({ path: 'artifacts/notch-reply.png', animations: 'disabled' })
     await page.locator('.fold').click()
     await page.locator('.compact[aria-expanded=false]').click()
     await ask()
@@ -423,8 +468,8 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
     await page.locator('.pin').click()
     await ask()
     await row.click()
-    await page.getByText(/在 Kude 中查看完整问题/).waitFor()
-    await page.locator('.full').click()
+    await page.getByText(/回到原讨论查看最新消息/).waitFor()
+    await page.getByRole('button', { name: '查看原讨论', exact: true }).click()
     assert.equal((await page.evaluate(() => window.lastVisit)).messageId, 'x')
     await page.locator('.pin').click()
   })
@@ -439,7 +484,7 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
             key: 'decision',
             kind: 'decision',
             needsMe: true,
-            actorName: '小林的审核会话',
+            actorName: 'Jo的审核会话',
             messageId: 'decision',
             spaceName: '规划',
             at: Date.now(),
@@ -448,10 +493,10 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
       })
       window.activity = null
     })
-    await page.locator('.flow button').filter({ hasText: '小林的审核会话' }).click()
+    await page.locator('.flow button').filter({ hasText: 'Jo的审核会话' }).click()
     await page
       .locator('.sender')
-      .filter({ hasText: /^小林的审核会话$/ })
+      .filter({ hasText: /^Jo的审核会话$/ })
       .waitFor()
     await page.locator('.yes').click()
     assert.equal(await page.locator('h1').innerText(), '确认通过请求？')
@@ -537,7 +582,7 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
       const detail = { count: 1000, values: [1000, 1000, 1000, 1000], activityRows: 1 }
       return [354, 312, 280, 354].map((width) => {
         panel.style.width = width + 'px'
-        window.dispatchEvent(new CustomEvent('island-count', { detail }))
+        window.dispatchEvent(new CustomEvent('notch-count', { detail }))
         return {
           overflow: list.scrollWidth > list.clientWidth || list.scrollHeight > list.clientHeight,
           stacked: list.classList.contains('stacked'),
@@ -551,13 +596,45 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
   await page.locator('.fold').click()
   await page.locator('.compact[aria-expanded=false]').waitFor()
   await idle()
+  await t.test('减少动效时保留动作文字，关闭标志旋转和扫光', async () => {
+    await page.mouse.move(1, 480)
+    await page.evaluate(() => {
+      const detail = {count:0, values:[0,0,0,0], compactLabel:'正在查阅资料', compactTone:'working', compactGlyph:'file'}
+      window.dispatchEvent(new CustomEvent('notch-count',{detail}))
+    })
+    await page.locator('main.busy .compact b').filter({hasText:'正在查阅资料'}).waitFor()
+    assert.equal(await page.locator('.mark > g,.compact b').evaluateAll(nodes=>nodes.flatMap(n=>n.getAnimations()).length),0)
+  })
+  await t.test('查阅资料只更新收起提示，不自动展开或显示文档详情', async () => {
+    await page.mouse.move(1, 480)
+    const strip = page.locator('.compact')
+    for (const compactLabel of ['查阅《导入失败怎么办》', '查阅《通讯录批量导入失败…（终稿版）》', '在线 1']) {
+      await page.evaluate((label) => {
+        const detail = {
+          count: 0,
+          values: [0, 0, 0, 0],
+          activityRows: 1,
+          compactLabel: label,
+          compactTone: label === '在线 1' ? 'online' : 'read',
+        }
+        window.dispatchEvent(new CustomEvent('notch-count', { detail }))
+        window.dispatchEvent(new CustomEvent('notch-refresh', { detail }))
+      }, compactLabel)
+      await idle()
+      assert.equal(await strip.getAttribute('aria-expanded'), 'false')
+      assert.equal((await strip.innerText()).trim(), compactLabel)
+      assert.equal(await strip.locator('.signal').isVisible(), compactLabel === '在线 1')
+      assert.equal(await page.locator('.mark').evaluate(n=>getComputedStyle(n).opacity), '1')
+      assert.equal(await strip.locator('b').evaluate(n=>n.scrollWidth<=n.clientWidth+1),true)
+    }
+  })
   await t.test('数字变长时保持左右留白、屏幕锚点并优先采用原生宽度', async () => {
     const measure = (count, compactWidth) =>
       page.evaluate(
         async ({ count, compactWidth }) => {
           const label = '待决策 ' + (count > 999 ? '999+' : count)
           const detail = { count, values: [count, 0, 0, 0], compactLabel: label, compactWidth }
-          window.dispatchEvent(new CustomEvent('island-count', { detail }))
+          window.dispatchEvent(new CustomEvent('notch-count', { detail }))
           await new Promise(requestAnimationFrame)
           const strip = document.querySelector('.compact')
           const box = strip.getBoundingClientRect()
@@ -576,14 +653,14 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
       assert.equal(digits, n > 999 ? '999+' : String(n))
       assert.ok(fits)
       assert.ok(width > previous)
-      assert.ok(Math.min(left, right) >= 14 && Math.abs(left - right) < 1)
+      assert.ok(Math.min(left, right) >= 17 && Math.max(left, right) <= 18.5 && Math.abs(left - right) < 1)
       assert.equal(center, 177)
       previous = width
     }
     assert.equal((await measure(1000, previous + 8)).width, previous + 8)
     for (const cx of [0, 354]) {
       await page.evaluate(
-        (cx) => window.dispatchEvent(new CustomEvent('island-position', { detail: { cx, cy: 0 } })),
+        (cx) => window.dispatchEvent(new CustomEvent('notch-position', { detail: { cx, cy: 0 } })),
         cx,
       )
       for (const n of [1, 1000]) {
@@ -592,7 +669,33 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
       }
     }
   })
-  await t.test('已有协作动态时，仍能从 Island 打开本机待整理成果', async () => {
+  await t.test('长标题与面板同宽时仍能展开，连续变化后仍能收起', async () => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.evaluate(() => {
+      window.panelSize.width = 284
+      window.dispatchEvent(new CustomEvent('notch-position', { detail: { cx: 177, cy: 0 } }))
+      for (const [compactLabel, compactTone, compactWidth] of [
+        ['在线 2', 'online', 106],
+        ['正在查阅资料', 'working', 130],
+        ['查阅《通讯录批量导入失败…（终稿版）》', 'read', 284],
+      ]) {
+        const detail = { count: 0, values: [0,0,0,0], compactLabel, compactTone, compactWidth, activityRows: 1 }
+        window.dispatchEvent(new CustomEvent('notch-count', { detail }))
+      }
+    })
+    await page.locator('main:not(.moving) .compact').waitFor()
+    await page.locator('.compact').click()
+    await reply('equal-width')
+    await page.locator('main.expanded:not(.moving)').waitFor()
+    assert.equal(await page.locator('.panel').evaluate(el => getComputedStyle(el).opacity), '1')
+    assert.equal(await page.locator('.panel').evaluate(el => el.offsetWidth), 284)
+    await page.locator('button.fold').click()
+    await page.locator('main:not(.moving) .compact[aria-expanded=false]').waitFor()
+    assert.equal(await page.locator('.compact').evaluate(el => getComputedStyle(el).opacity), '1')
+    await page.evaluate(() => { window.panelSize.width = 354 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+  })
+  await t.test('已有协作动态时，仍能从 Notch 打开本机待整理成果', async () => {
     await page.evaluate(() => {
       const detail = {
         hasProject: true,
@@ -604,13 +707,13 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
         scope: 'local',
         compactTone: 'online',
       }
-      window.dispatchEvent(new CustomEvent('island-position', { detail: { cx: 177, cy: 0 } }))
-      window.dispatchEvent(new CustomEvent('island-count', { detail }))
+      window.dispatchEvent(new CustomEvent('notch-position', { detail: { cx: 177, cy: 0 } }))
+      window.dispatchEvent(new CustomEvent('notch-count', { detail }))
     })
     await page.locator('.compact').click()
     await page.evaluate(() => {
       window.dispatchEvent(
-        new CustomEvent('island-count', {
+        new CustomEvent('notch-count', {
           detail: {
             count: 0,
             scope: 'local',
@@ -625,10 +728,28 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
     await reply('trailing')
     await page.getByRole('button', { name: '查看交接' }).waitFor()
     assert.equal(await page.locator('.flow button').first().getAttribute('data-action'), 'handoff')
+    for (const [action, label, title] of [
+      ['relay', '团队服务离线', '检查连接'],
+      ['backlog', '离线待投递 12', '查看队列'],
+      ['queued', '待投递 2', '查看队列'],
+    ]) {
+      await page.evaluate(({ action, label }) => {
+        const detail = {
+          count: 0, scope: 'local', values: [0, 0, 0, 0],
+          compactAction: action, compactLabel: label, compactTone: 'waiting',
+        }
+        window.dispatchEvent(new CustomEvent('notch-count', { detail }))
+      }, { action, label })
+      const row = page.locator('.flow button[data-action="' + action + '"]')
+      await row.getByText(title, { exact: true }).waitFor()
+      assert.ok(await row.locator('.detail').evaluate((e) => e.scrollWidth <= e.clientWidth), action)
+      if (action === 'backlog')
+        await page.locator('.panel').screenshot({ path: 'artifacts/notch-backlog.png', animations: 'disabled' })
+    }
     await page.locator('[data-event-key="trailing"]').waitFor()
     await page.evaluate(() =>
       window.dispatchEvent(
-        new CustomEvent('island-count', {
+        new CustomEvent('notch-count', {
           detail: {
             count: 0,
             scope: 'local',
@@ -641,7 +762,7 @@ test('Island 只在加载及新增动态时转动，折叠或关闭动效后停�
       ),
     )
     await page.getByRole('button', { name: '整理成果' }).waitFor()
-    await page.locator('.panel').screenshot({ path: 'artifacts/island-assets.png', animations: 'disabled' })
+    await page.locator('.panel').screenshot({ path: 'artifacts/notch-assets.png', animations: 'disabled' })
     await page.getByRole('button', { name: '整理成果' }).click({ timeout: 3500 })
     assert.deepEqual(await page.evaluate(() => window.requestedOffers), {
       kind: 'offers',

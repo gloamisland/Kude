@@ -21,7 +21,7 @@ npm test
 
 | 改动 | 建议补跑 |
 | --- | --- |
-| 桌面交互或启动 | `npm run package:folder` 后运行 `npm run smoke`、`npm run smoke:handoff` 和 `npm run smoke:island` |
+| 桌面交互或启动 | `npm run package:folder` 后运行 `npm run smoke`、`npm run smoke:handoff` 和 `npm run smoke:notch` |
 | Git 版本、审核或冲突处理 | `npm run build` 后运行 `npm run smoke:knowledge` |
 | 邀请、跨成员问答与文档交接 | `npm run package:folder` 后运行 `npm run smoke:team`，在 Windows 中隔离启动两个客户端和中继，用临时 Git 仓库验证文档交接 |
 | 中继、MCP、权限或离线队列 | `npm run try`、`npm run smoke:tls`、[隔离的宿主验证](docs/hosts.md) |
