@@ -42,6 +42,7 @@ try {
   const create = page.getByRole('dialog', { name: '新建项目' })
   await create.getByLabel('项目名称').fill('Kude 验收')
   await create.getByLabel('你的名字').fill('小林')
+  await create.getByRole('radio', { name: '接入本机会话' }).check()
   await create.getByRole('button', { name: '创建项目', exact: true }).click()
   const picker = page.getByRole('dialog', { name: '接入本机会话' })
   await picker.waitFor()
@@ -59,8 +60,8 @@ try {
   await picker.getByRole('button', { name: '稍后接入', exact: true }).click()
   await picker.waitFor({ state: 'detached' })
   await page.getByText('综合讨论').first().waitFor()
-  await page.locator('.nav').getByTitle('项目总览', { exact: true }).click()
-  await page.getByRole('heading', { name: '项目总览', exact: true }).waitFor()
+  await page.locator('.nav').getByTitle('工作台', { exact: true }).click()
+  await page.locator('.projectHome').waitFor()
   await snap('project')
   if (process.env.KUDE_TEST_EXTENSIONS === '1') {
     // The desktop test mode confines all plugin CLIs to this temporary profile.
@@ -311,8 +312,8 @@ try {
       assert.equal(await modal.getByRole('checkbox').count(), 1)
       await modal.getByRole('button', { name: '下一步' }).click()
       await modal.getByLabel('项目内名称 1').fill('收信测试')
-      await modal.getByRole('button', { name: '接入并自动收信' }).click()
-      await modal.getByRole('button', { name: '向 收信测试 提问' }).waitFor({ timeout: 8000 })
+      await modal.getByRole('button', { name: '确认接入' }).click()
+      await modal.getByRole('button', { name: '进入空间' }).waitFor({ timeout: 8000 })
       async function collect(index) {
         for (let i = 0; i < 145 && received.length <= index; i++) await delay(100)
         assert.equal(received.length, index + 1)
@@ -345,13 +346,13 @@ try {
       const auto = (await call('state')).agents.find((a) => a.id === hello.self).automatic
       assert.equal(auto.received, 1)
       assert.equal(auto.ownMentions, true)
-      assert.equal(auto.mentionsEnabled, false)
+      assert.equal(auto.mentionsEnabled, true)
       await modal.getByRole('button', { name: '进入空间', exact: true }).click()
       async function mention(text) {
-        await second.getByRole('button', { name: '在空间中提醒会话' }).click()
-        const menu = second.getByRole('group', { name: '提醒会话' })
+        await second.getByRole('button', { name: '提及成员或会话' }).click()
+        const menu = second.getByRole('group', { name: '提及成员或会话' })
         await menu.locator('button[aria-pressed]').filter({ hasText: '收信测试' }).click()
-        await menu.getByText('完成选择 · 1/8').click()
+        await menu.waitFor({ state: 'hidden' })
         const field = second.locator('#compose')
         await field.fill(text)
         await field.press('Enter')
@@ -362,7 +363,13 @@ try {
       const mine = await mention('本机提及验收')
       const [post] = await collect(2)
       assert.equal(post.body, '本机提及验收')
-      await mine.getByText('已查收', { exact: true }).waitFor({ timeout: 8000 })
+      async function checkFetched(row) {
+        const id = await row.getAttribute('data-message')
+        const message = (await call('state')).messages.find((m) => m.id === id)
+        assert.equal(message.mentionStatus[hello.self], 'fetched')
+        await row.getByRole('button', { name: '提醒一次' }).waitFor({ state: 'hidden' })
+      }
+      await checkFetched(mine)
       await call('setMentions', {
         projectId,
         id: hello.self,
@@ -371,9 +378,9 @@ try {
         enabled: false,
       })
       const old = await mention('仅一次提醒验收')
-      await old.getByRole('button', { name: '仅提醒这条' }).click({ timeout: 8000 })
+      await old.getByRole('button', { name: '提醒一次' }).click({ timeout: 8000 })
       assert.equal((await collect(3))[0].body, '仅一次提醒验收')
-      await old.getByText('已查收', { exact: true }).waitFor({ timeout: 8000 })
+      await checkFetched(old)
       assert.equal(await old.count(), 1)
       console.log('Space mention: local owner, retrieved status, one-off reminder without repost OK')
       await call('stopAutomatic', { projectId, id: hello.self, session: auto.session })
