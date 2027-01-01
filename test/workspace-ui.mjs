@@ -343,7 +343,7 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
     return client.call
   }
   await page.goto(g.url)
-  await page.locator('.projectHome .homeRoom').filter({ hasText: '综合讨论' }).click()
+  await page.locator('.projectHome .homeRoom').filter({ has: page.locator('strong', { hasText: /^综合讨论$/ }) }).click()
   await page.locator('.firstRun').waitFor()
   await button('写笔记').waitFor()
   assert.equal(await composer.count(), 0)
@@ -439,7 +439,7 @@ test('从空空间接入两个身份并验证定向问答，切换空间后保�
   assert.ok(received.some((m) => m.id === ask.id))
   await page.keyboard.press('Escape')
   await page.reload()
-  await page.locator('.projectHome .homeRoom').filter({ hasText: '综合讨论' }).click()
+  await page.locator('.projectHome .homeRoom').filter({ has: page.locator('strong', { hasText: /^综合讨论$/ }) }).click()
   await composer.waitFor()
   if (!(await page.locator('.info').isVisible())) await page.getByTitle('展开空间详情').click()
   assert.equal(await page.locator('.contextHelp').count(), 0)
