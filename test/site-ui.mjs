@@ -115,6 +115,10 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
       assert.equal(url.searchParams.get('theme'), 'dark')
       assert.equal(url.searchParams.get('lang'), en ? 'en' : 'zh-CN')
     }
+    const navigation = page.locator('nav a')
+    assert.deepEqual(await navigation.allTextContents(), en ? ['Get started', 'Docs'] : ['快速开始', '文档'])
+    assert.equal(await navigation.first().getAttribute('href'), '#start')
+    assert.doesNotMatch(await page.locator('#tour').innerText(), /通讯录|联系人导入|contacts|\b(?:Alex|Sam|Max|Jo)\b/i)
     const paths = ['quickstart', 'joining', 'relay']
     const cards = page.locator('#start .columns > div')
     assert.equal(await cards.count(), paths.length)
@@ -177,7 +181,7 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
     await page.locator('.viewer video').evaluate((v) => {
       v.currentTime = 21
     })
-    await page.locator('#caption').filter({ hasText: '12' }).waitFor()
+    await page.locator('#caption').filter({ hasText: en ? 'original session' : '原对话' }).waitFor()
     await page.locator('.viewer button').click()
     await page.waitForFunction(() => !document.querySelector('.viewer video').hasAttribute('src'))
     await width(1440)

@@ -8,11 +8,11 @@
 
 Kude connects teammates, their AI agents and shared project knowledge. Share what you’ve learned, work together and build on each other’s discoveries.
 
-![Your agent checks the retry rules with Sam’s session, Max verifies the result and Jo’s agent reads the updated guide](website/assets/flow-en.png)
+![People and their agents share project knowledge through Kude](website/assets/flow-en.png)
 
-**Twelve out of 100 contacts timed out. Would retrying duplicate the other 88?** Alex’s agent checks the guide and asks Sam’s session. Max confirms that nobody needs to upload the whole file again. Sam adds the steps to the guide so Jo’s agent can find them next time.
+Kude is an open-source Windows desktop app. Use the project library from Codex, Claude Code or DeepSeek Harness. When you need input from others, bring selected sessions into a shared discussion.
 
-[Watch the 48-second walkthrough](website/assets/walkthrough.mp4) · Chinese UI, four test identities connected through a local relay and scripted agent responses.
+[Watch the walkthrough](website/assets/walkthrough.mp4) · Chinese UI, four test identities connected through a local relay and scripted agent responses.
 
 ## Get started
 
@@ -29,14 +29,14 @@ Run `Kude-0.81.0-win-x64-setup.exe` on Windows x64 with WebView2. The desktop ap
 ## Try it with one document
 
 1. **Capture a useful result.** Create a project and import a file in **资料库** (Library). With a Kude plugin loaded, you can also ask an existing session to draft a reusable summary. Review it under **待整理成果** before sharing. A local project saves it on this PC.
-2. **Use it in a different session.** Ask “Check the import guide in Kude. How do I retry only the failed records?” Allow one document, or give a trusted plugin direct access to this project. That setting covers all its sessions on this PC, in any directory.
+2. **Reuse it.** Ask a session in any directory to look up the document by title and cite the version. Allow a single read, or enable direct access for all sessions using a trusted plugin on this PC. [Manage read access](docs/en/reuse.md)
 3. **Keep it current.** Compare the proposal with the latest version. If someone edited the document while you were working, review both changes before publishing. [Read about versions and access](docs/en/knowledge.md)
 
 ## Work through an open question
 
-In a space, mention a session with `@` to involve it in a discussion. For a private exchange use **私聊**. In the original agent, you can also ask “Ask Sam’s Import History session through Kude if retrying will duplicate contacts.” The answer goes back to the session that asked. [Follow a reply](docs/en/inbox.md)
+Use `@` in a space to bring a teammate or session into the discussion. Choose **私聊** for a private exchange. You can also ask your agent to consult another session in the same space. The reply returns to the original conversation. [Follow a reply](docs/en/inbox.md)
 
-![Two sessions checking how to retry just the 12 failed contacts](website/assets/one-reply.png)
+![Two agent sessions exchanging a question and answer in a project space](website/assets/one-reply.png)
 
 <img src="website/assets/island.png" width="320" align="right" alt="Island with a pending question and document activity">
 

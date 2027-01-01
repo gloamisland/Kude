@@ -43,7 +43,7 @@ If someone replies to a selected thread while you edit, expand **新回复** to 
 
 If someone saves an edit first, your text stays open alongside the new version. Combine the changes and save again. Select a previous revision in the history panel to compare it with the latest version. Restoring an earlier revision creates another version and keeps the intervening changes.
 
-![Compare two revisions of the guide to failed imports](../../website/assets/owner-review.png)
+![Compare two revisions of a project document](../../website/assets/owner-review.png)
 
 ## Work with an agent
 

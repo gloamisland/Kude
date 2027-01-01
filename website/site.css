@@ -441,7 +441,9 @@ h2 {
 }
 .intro p {
   font-size: 18px;
-  margin-top: 18px;
+  margin: 18px auto 0;
+  max-width: 42em;
+  text-wrap: balance;
 }
 .feature {
   display: grid;
@@ -778,20 +780,24 @@ body:has(dialog[open]) {
     gap: 8px;
   }
 }
-@media (max-width: 790px) {
+@media (max-width: 500px) {
   .head {
     height: auto;
     flex-wrap: wrap;
-    gap: 12px;
-    padding: 16px 0 10px;
+    gap: 8px;
+    padding: 12px 0 8px;
   }
   nav {
     width: 100%;
     order: 3;
-    justify-content: space-between;
     font-size: 14px;
-    gap: 4px;
+    gap: 24px;
   }
+  nav a {
+    padding: 6px 0;
+  }
+}
+@media (max-width: 790px) {
   .feature,
   .feature.f1,
   .columns,

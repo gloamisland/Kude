@@ -2,7 +2,7 @@
 
 Install the [Kude plugin](hosts.md) and open a conversation in the tool you normally use. For team documents, join the project with your own identity first. Your session can stay out of the discussion.
 
-> Check Troubleshooting imports in Kude. How do I retry only failed records? Cite the version you used.
+> Use “Document title” from the Kude project “Project name” to answer my question. Cite the version you used.
 
 ## Let an unconnected session read one document
 
@@ -11,6 +11,7 @@ Ask a session with the Kude plugin to look up a specific document. Open **Materi
 **Allow once** shares the project name, path and text of that revision with the requesting session. The session cannot browse the project or access binary attachments. The host may retain text after it receives it.
 
 The plugin waits about 18 seconds. If you approve later, tell the same session to continue. Requests expire ten minutes after creation. Denied or expired requests cannot be collected.
+
 ## Look up a document from another directory
 
 In **资料库 → 查阅权限** (Library → Read access) or **项目设置 → Agent 查阅权限** (Project settings → Agent read access), enable a trusted Agent. Ask any session using its Kude plugin to find a document by project and title. The working directory does not matter. The session stays out of discussions and needs no local checkout.

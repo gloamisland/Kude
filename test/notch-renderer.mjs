@@ -302,7 +302,7 @@ try {
     const read = await push(compactHint([], [], [], false, 0, 0, 0, 0, { pulse: 'read', document: file }))
     await wait(850)
     await folded()
-    assert.equal(read.compactLabel, '查阅《导入失败怎么办》')
+    assert.equal(read.compactLabel, '查阅《发布检查清单》')
     assert.equal(await page.locator('.compact .signal').isVisible(), false)
     assert.equal(await page.locator('.compact .eventGlyph').count(), 0)
     assert.equal(await page.locator('.mark').evaluate(n => getComputedStyle(n).opacity), '1')
@@ -337,7 +337,7 @@ try {
     await page.locator('textarea').waitFor()
     await move(461, 189)
     await wait(950)
-    for (const ch of '可以，记得说明不用重新上传整个文件。') {
+    for (const ch of '可以，也请写上怎么核对历史版本。') {
       await page.keyboard.insertText(ch)
       await wait(87)
     }

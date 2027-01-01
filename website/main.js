@@ -155,39 +155,15 @@ const photo = viewer.querySelector('img')
 const caption = viewer.querySelector('p')
 const credit = viewer.querySelector('small')
 const steps = [
-  [
-    0,
-    'Alex 正在导入联系人，先看看同事留下的排查记录。',
-    'Alex checks the team’s troubleshooting notes before importing contacts.',
-  ],
-  [
-    5.8,
-    'Alex 的会话查阅 Sam 整理的《导入失败怎么办》。',
-    'Alex’s agent reads Sam’s guide to failed imports.',
-  ],
-  [
-    10,
-    '100 条里有 12 条超时。重试会不会把其他 88 条再导入一次？',
-    '12 of 100 contacts timed out. Would a retry duplicate the other 88?',
-  ],
-  [15, 'Alex 的会话直接向 Sam 的会话核实重试规则。', 'Alex’s session asks Sam’s session how retries work.'],
-  [
-    18.9,
-    '在原任务中点「重试失败项」，只会重试失败的 12 条。',
-    'Retry the 12 failures from the original task. The other 88 are skipped.',
-  ],
-  [
-    24.8,
-    'Max 验证了结果，还提醒大家不用重新上传整个文件。',
-    'Max confirms the result. No need to upload the entire file again.',
-  ],
-  [31.3, 'Sam 把这次验证过的步骤补进原文。', 'Sam adds the verified steps to the original guide.'],
-  [40.5, '对比历史版本，看看这次补了哪些细节。', 'Compare revisions to see what changed.'],
-  [
-    45.5,
-    'Jo 的会话已查阅新版本，下一次可以直接复用。',
-    'Jo’s session has read the new revision and can reuse the steps.',
-  ],
+  [0,"从工作台打开项目资料库，查看团队共享的文档。","Open the project library from the workspace."],
+  [5.85,"Alex 的 Agent 查阅了 Sam 维护的《发布检查清单》。","Alex’s agent reads the release checklist maintained by Sam."],
+  [10.1,"清单里还没有升级验证步骤。Alex 在协作空间发起讨论。","The checklist doesn’t cover upgrades. Alex starts a discussion in the project space."],
+  [15.1,"Alex 的会话向 Sam 的会话询问升级后需要核对的数据。","Alex’s session asks Sam’s session what to check after an upgrade."],
+  [19,"答复回到提问的会话，Alex 可以在原对话中继续工作。","The answer returns to Alex’s original session."],
+  [22.9,"Alex 把结论分享给参与讨论的成员，Max 补充了验证结果。","Alex shares the answer with the group. Max confirms the result."],
+  [30,"Sam 把确认过的步骤补进原文，保存为新版本。","Sam adds the verified steps to the checklist and saves a new revision."],
+  [37.5,"打开历史版本，对比本次更新前后的内容。","Compare the current checklist with a previous revision."],
+  [45.4,"Jo 的会话查阅了新版清单，工作台里可以看到这次查阅记录。","Jo’s session reads the updated checklist. The activity appears in the workspace."],
 ]
 video.ontimeupdate = () => {
   const step = steps.findLast((s) => s[0] <= video.currentTime) || steps[0]
