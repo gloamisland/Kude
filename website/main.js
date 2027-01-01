@@ -220,23 +220,32 @@ for (const button of document.querySelectorAll('.zoom'))
   button.onclick = () => {
     const img = button.querySelector('img')
     const clip = button.querySelector('video')
-    if (clip?.readyState >= 2 && button.parentElement.classList.contains('ready')) {
-      video.src = clip.currentSrc
-      video.currentTime = clip.ended ? 0 : clip.currentTime
-      openViewer(img.alt, true)
-      caption.hidden = credit.hidden = true
-      if (!clip.paused || clip.ended) video.play().catch(() => {})
-      return
-    }
+    const state = button.parentElement.dataset.state
     photo.src = img.src
     photo.alt = img.alt
-    openViewer(img.alt, false)
+    if (!clip || motion.matches || clip.error || state === 'error') {
+      openViewer(img.alt, false)
+      return
+    }
+    // A user can enlarge a clip before the inline player has decoded its first frame.
+    video.poster = img.src
+    video.onerror = () => {
+      video.hidden = true
+      photo.hidden = false
+    }
+    video.src = button.dataset.clip
+    video.currentTime = clip.ended ? 0 : clip.currentTime
+    openViewer(img.alt, true)
+    caption.hidden = credit.hidden = true
+    if (state !== 'paused') video.play().catch(() => {})
   }
 viewer.querySelector('button').onclick = () => viewer.close()
 viewer.onclick = (e) => {
   if (e.target === viewer) viewer.close()
 }
 viewer.onclose = () => {
+  video.onerror = null
+  video.removeAttribute('poster')
   if (video.hasAttribute('src')) {
     video.pause()
     video.removeAttribute('src')

@@ -156,12 +156,27 @@ test('双语官网、协作路径、主题、子目录、离线手册与键盘�
       await awaitState('playing')
       await playback.click()
       await awaitState('paused')
+      await scene.locator('.zoom').click()
+      const pausedClip = page.locator('dialog[open] video')
+      await pausedClip.waitFor()
+      assert.equal(await pausedClip.evaluate((v) => v.paused), true)
+      await page.keyboard.press('Escape')
+      await awaitState('paused')
       await playback.click()
       await awaitState('playing')
-      await scene.locator('.zoom').click()
+      if (await scene.evaluate((el) => el.closest('article').classList.contains('f0'))) {
+        // Open in the same turn as a new load, before the first frame can arrive.
+        await scene.evaluate((el) => {
+          el.querySelector('video').load()
+          el.querySelector('.zoom').click()
+        })
+      } else await scene.locator('.zoom').click()
       await awaitState('away')
       await page.locator('dialog[open] video').waitFor()
+      await page.waitForFunction(() => document.querySelector('dialog[open] video')?.currentTime > 0)
       assert.equal(await page.locator('#caption').isVisible(), false)
+      await page.locator('dialog[open] video').dispatchEvent('error')
+      await page.locator('dialog[open] img').waitFor()
       await page.keyboard.press('Escape')
       await awaitState('playing')
       await scene.locator('video').evaluate(async (v) => {
