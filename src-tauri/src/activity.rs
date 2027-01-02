@@ -542,8 +542,8 @@ fn preview(c: &Core, pid: &str, d: &Value) -> Reply {
         cards.push(card);
     }
     let mut result = json!({"projectId":pid,"projectName":c.projects.get(pid).map(|p| &p["name"]),"items":cards});
-    // The expanded Notch gets a live draft reference, never the contents,
-    // change explanation or full path. The library rechecks it when opened.
+    // Passive refreshes get only the reference. An explicit preview can
+    // request a bounded explanation, never the draft body or full path.
     if d["draftHint"] == true {
         let team = !c.projects[pid]["credentials"].is_null();
         if let Ok((id, actor, path)) = c.db.query_row(
@@ -705,6 +705,23 @@ pub fn notch(c: &mut Core, method: &str, d: &Value) -> Reply {
         return Err(STALE.into());
     }
     if method == "notchActivity" {
+        if !d["draft"].is_null() {
+            let request = &d["draft"];
+            if d["draftHint"] != true || request["scope"] != pid || !request["id"].is_string() {
+                return Err(STALE.into());
+            }
+            let team = !p["credentials"].is_null();
+            return c.db.query_row(
+                "SELECT id,base,substr(note,1,420),length(note)>420
+                 FROM library_drafts WHERE project=? AND team=? AND id=? AND status='pending'",
+                params![pid, team, name(&request["id"])],
+                |row| Ok(json!({
+                    "id":row.get::<_,String>(0)?, "base":row.get::<_,u64>(1)?,
+                    "note":row.get::<_,String>(2)?, "truncated":row.get::<_,bool>(3)?,
+                    "team":team
+                })),
+            ).map_err(|_| "草稿已变动，请重新查看".into());
+        }
         return preview(c, pid, d);
     }
     if method == "notchReply" {

@@ -2,6 +2,12 @@
 
 [Install or update](upgrade.md) · [Desktop and Island](desktop.md)
 
+## 0.81.1
+
+- The desktop overlay opens on the current task. Expand recent activity to see other conversations and document reads.
+- Check a recent document version while writing a reply. Closing the preview keeps your draft.
+- Preview a proposed change before opening the draft in Kude. Opening, closing and reversing the panel now follow one continuous motion.
+
 ## 0.81.0
 
 - Select a document in the desktop overlay to preview the version your Agent read. Copy a prompt to reuse that version in another session without sending the document text.

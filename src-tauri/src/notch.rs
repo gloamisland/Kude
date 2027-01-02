@@ -469,13 +469,23 @@ pub async fn notch_activity(
     window: WebviewWindow,
     preview: Option<bool>,
     reading: Option<Value>,
+    draft: Option<Value>,
 ) -> Result<Value, String> {
     let app = window.app_handle();
     let project = active_project(&window, false).ok_or("请展开悬浮窗")?;
     let gateway = app.state::<crate::Desktop>().gateway.clone();
-    let draft_hint = with(window.app_handle(), |s| s.indicator.action == "draft");
+    let draft_hint = with(app, |s| s.indicator.action == "draft");
+    if let Some(request) = &draft {
+        if !draft_hint
+            || reading.is_some()
+            || request["scope"] != project
+            || !request["id"].as_str().is_some_and(valid_id)
+        {
+            return Err("草稿已变动，请重新查看".into());
+        }
+    }
     let query = json!({"projectId":project,"previewText":preview.unwrap_or(false),
-        "draftHint":draft_hint, "reading":reading});
+        "draftHint":draft_hint, "reading":reading, "draft":draft});
     let data = tauri::async_runtime::spawn_blocking(move || gateway.call("notchActivity", query))
         .await
         .map_err(|_| "无法读取协作动态")??;

@@ -136,13 +136,122 @@ test('品牌动效只跟随当前请求，减少动态效果时保留文字', as
   assert.equal(await page.locator('.brand-motion').count(), 0)
 })
 
-test('Notch 只在加载及新增动态时转动，折叠或关闭动效后停止', async (t) => {
+async function notchSurface(t) {
   const page = await surface(t)
   await page.route('http://notch.test/**', (route) => {
     const file = new URL(route.request().url()).pathname.slice(1)
     if (!['index.html', 'theme.css', 'notch.js', 'status.js'].includes(file)) return route.abort()
     return route.fulfill({ path: join('src-tauri/notch', file) })
   })
+  return page
+}
+
+test('Notch 开合时保持标题和标志间距，更新不劫持已按下的操作，项目切换清除预览', async (t) => {
+  const page = await notchSurface(t)
+  await page.addInitScript(() => {
+    const summary = { hasProject: true, scope: 'a', count: 0, values: [0,0,0,0], activityRows: 2 }
+    window.items = [
+      { key: 'q', messageId: 'one', kind: 'ask', actorName: '订单助手', needsMe: true, at: Date.now() },
+      { key: 'ref', kind: 'file', file: '退款规则.md', version: '1', actorName: '订单助手', at: Date.now() },
+    ]
+    window.calls = []
+    window.__TAURI_INTERNALS__ = {
+      async invoke(cmd, { event: e, reading }) {
+        if (cmd === 'notch_activity' && reading) {
+          window.lookup = reading
+          return new Promise(resolve => { window.finishLookup = resolve })
+        }
+        if (cmd === 'notch_activity') return {projectId: 'a', projectName: '订单系统项目', items: window.items}
+        if (cmd === 'notch_reply') {
+          window.calls.push(cmd)
+          return {ticket:'a', sender:'订单助手', space:'部分退款需求', body:'保留这条规则吗？'}
+        }
+        if (e.kind === 'ready') return summary
+        if (e.kind === 'layout') return {
+          animate:e.animate, cx:200, cy:0, canvas:{width:400,height:320},
+          target:e.expanded ? { width:400,height:e.height,radius:23 } :
+            { width:document.querySelector('.compact').offsetWidth,height:30,radius:15 },
+        }
+        if (e.kind === 'activity') window.calls.push(e.key)
+        if (e.kind === 'presented') window.ready = true
+      },
+    }
+    window.switchProject = () => dispatchEvent(new CustomEvent('notch-count', {
+      detail:{ ...summary, scope:'b', activityRows:0 },
+    }))
+  })
+  await page.goto('http://notch.test/index.html')
+  await page.waitForFunction(() => window.ready)
+  await page.evaluate(() => {
+    const root = document.querySelector('main')
+    const observer = new MutationObserver(() => {
+      if (!root.matches('.moving.expanded')) return
+      observer.disconnect()
+      window.tracks = root.getAnimations({subtree:true}).filter(a=>a.effect.getTiming().fill==='both')
+      window.tracks.forEach(a=>a.pause())
+    })
+    observer.observe(root,{attributes:true,attributeFilter:['class']})
+    document.querySelector('.compact').click()
+  })
+  await page.waitForFunction(() => window.tracks?.length)
+  for (const progress of [.26,.36,.48,.62,.8,1]) {
+    const frame = await page.evaluate(p => {
+      for (const a of window.tracks) a.currentTime = p * a.effect.getTiming().duration
+      const rect = s => document.querySelector(s).getBoundingClientRect()
+      return {gap:rect('h1').left-rect('.mark').right, scale:rect('.panel').width/400,
+        clearance:rect('footer button:last-child').top - rect('.flow .quick').bottom,
+        clip:getComputedStyle(document.querySelector('.flow')).clipPath,
+        opacity:Number(getComputedStyle(document.querySelector('.panel')).opacity)}
+    },progress)
+    assert.ok(frame.gap > 3 && frame.gap < 18, JSON.stringify(frame))
+    assert.ok(frame.scale > .975 && frame.scale <= 1.001)
+    if (progress >= .36) {
+      assert.ok(frame.clearance >= 2, JSON.stringify(frame))
+      assert.equal(frame.clip, 'inset(0px)')
+    }
+    if (progress > .48) assert.ok(frame.opacity > .95)
+  }
+  await page.evaluate(() => window.tracks.forEach(a=>a.finish()))
+  await page.locator('main.expanded:not(.moving)').waitFor()
+  const row = page.locator('[data-row-key=q]')
+  await row.hover()
+  await page.mouse.down()
+  await page.evaluate(() => {
+    window.items[0] = {key:'answer',questionKey:'q',messageId:'two',kind:'reply',actorName:'订单助手',at:Date.now()}
+    dispatchEvent(new CustomEvent('notch-refresh',{detail:{activityRows:2}}))
+  })
+  await page.locator('[data-event-key=answer]').waitFor()
+  await page.mouse.up()
+  assert.deepEqual(await page.evaluate(()=>window.calls),[])
+  await page.evaluate(() => {
+    window.items[0] = {key:'q',messageId:'three',kind:'ask',actorName:'订单助手',spaceName:'部分退款需求',needsMe:true,at:Date.now()}
+    dispatchEvent(new CustomEvent('notch-refresh',{detail:{activityRows:2}}))
+  })
+  const request = page.locator('[data-event-key=q]')
+  await request.waitFor()
+  assert.equal(await request.locator('.subject').innerText(), '部分退款需求')
+  assert.equal(await request.locator('.detail').isVisible(), false)
+  assert.equal(await page.locator('[data-event-key=ref] .subject').isVisible(), false)
+  await request.click()
+  await page.locator('textarea').fill('仅属于项目 A')
+  assert.equal(await page.locator('.identity .source').innerText(), '部分退款需求')
+  assert.equal(await page.evaluate(() => window.lookup), undefined)
+  await page.locator('.reference button').click()
+  assert.deepEqual(await page.evaluate(() => window.lookup), {scope:'a',key:'ref',version:'1'})
+  await page.evaluate(() => {
+    window.switchProject()
+    window.finishLookup({path:'退款规则.md',version:'1',excerpt:'旧项目资料'})
+  })
+  assert.equal(await page.locator('#reference-text').textContent(), '')
+  assert.equal(await page.locator('.reference').isVisible(), false)
+  await page.locator('textarea').waitFor({state:'hidden'})
+  assert.equal(await page.locator('textarea').inputValue(),'')
+  assert.doesNotMatch(await page.locator('main').textContent(),/保留这条规则|订单系统项目/)
+  assert.deepEqual(await page.evaluate(()=>window.calls),['notch_reply'])
+})
+
+test('Notch 只在加载及新增动态时转动，折叠或关闭动效后停止', async (t) => {
+  const page = await notchSurface(t)
   await page.addInitScript(() => {
     const model = { width: 354, radius: 23 }
     window.panelSize = model
@@ -319,6 +428,7 @@ test('Notch 只在加载及新增动态时转动，折叠或关闭动效后停�
     await show()
     const row = page.locator('.flow button').first()
     await row.locator('.question').waitFor()
+    assert.equal(await page.locator('.flow button:visible').count(), 1)
     assert.equal(await row.locator('.question').innerText(), '问 · 窄屏也支持键盘快捷键吗？')
     await page.waitForFunction(() => document.querySelector('.panel').offsetHeight === 224)
     await page.getByRole('button', { name: '查看回复' }).waitFor()
@@ -394,6 +504,8 @@ test('Notch 只在加载及新增动态时转动，折叠或关闭动效后停�
     assert.equal(await page.locator('section').isVisible(), true)
     await replyCount(0)
     await row.hover()
+    await page.locator('.recent').click()
+    assert.equal(await page.locator('.flow button:visible').count(), 3)
     await page.waitForFunction(() => document.querySelector('.panel').offsetHeight === 264)
     assert.ok(await page.locator('.flow').evaluate((n) => n.scrollHeight <= n.clientHeight + 1))
     await page.locator('.panel').screenshot({ path: 'artifacts/notch-flow.png', animations: 'disabled' })
@@ -565,6 +677,10 @@ test('Notch 只在加载及新增动态时转动，折叠或关闭动效后停�
     const shape = () => read.locator('svg.eventGlyph:visible .shape').getAttribute('d')
     const path = await shape()
     assert.equal(await page.locator('.preview').isVisible(), false)
+    assert.equal(await page.locator('.flow button:visible').count(), 1)
+    await page.locator('.flow').hover()
+    await page.mouse.wheel(0, 80)
+    await page.locator('.recent[aria-expanded="true"]').waitFor()
     await page.locator('.flow').evaluate((el) => (el.scrollTop = 175))
     const anchor = page.locator('[data-event-key="file:4"]')
     const before = (await anchor.boundingBox()).y
@@ -746,7 +862,9 @@ test('Notch 只在加载及新增动态时转动，折叠或关闭动效后停�
       if (action === 'backlog')
         await page.locator('.panel').screenshot({ path: 'artifacts/notch-backlog.png', animations: 'disabled' })
     }
+    await page.locator('.recent').click()
     await page.locator('[data-event-key="trailing"]').waitFor()
+    await page.locator('.recent').click()
     await page.evaluate(() =>
       window.dispatchEvent(
         new CustomEvent('notch-count', {

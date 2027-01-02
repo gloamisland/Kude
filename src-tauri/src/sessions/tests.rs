@@ -299,7 +299,18 @@ fn notch_renderer() {
                 for field in ["content", "note", "path"] {
                     assert!(hint.get(field).is_none());
                 }
+                let mut preview = json!({"projectId":"p","draftHint":true,
+                    "draft":{"scope":"p","id":hint["id"]}});
+                let read = |c: &mut Core, d: &Value| crate::activity::notch(c, "notchActivity", d);
+                let info = read(c, &preview).unwrap();
+                assert_eq!(info["note"], "调整分享设置");
+                assert_eq!(info["base"], 1);
+                assert!(info.get("content").is_none() && info.get("path").is_none());
+                preview["draft"]["scope"] = json!("other");
+                assert!(read(c, &preview).is_err());
+                preview["draft"]["scope"] = json!("p");
                 c.projects.get_mut("p").unwrap()["credentials"] = json!({});
+                assert!(read(c, &preview).is_err());
                 assert!(draft(c).is_null());
                 c.projects.get_mut("p").unwrap()["credentials"] = Value::Null;
                 change["id"].clone()

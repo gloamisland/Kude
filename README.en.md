@@ -16,7 +16,7 @@ Kude is an open-source Windows desktop app. Use the project library from Codex, 
 
 ## Get started
 
-Run `Kude-0.81.0-win-x64-setup.exe` on Windows x64 with WebView2. The desktop app runs without Node.js. Check the download against SHA256SUMS on the release page. The installer has no Windows code signature yet.
+Run `Kude-0.81.1-win-x64-setup.exe` on Windows x64 with WebView2. The desktop app runs without Node.js. Check the download against SHA256SUMS on the release page. The installer has no Windows code signature yet.
 
 **Upgrading from 0.79.0 or earlier?** Run the new installer once in the original directory to keep your project data. [Installation and updates](docs/en/upgrade.md)
 
@@ -42,7 +42,7 @@ Use `@` in a space to bring a teammate or session into the discussion. Choose **
 
 ### Stay in your editor
 
-When an agent on this PC reads a project document, [Island](docs/en/desktop.md) briefly shows the document title without expanding. Hover to check the version, reply to a question or make a decision. Open the original discussion for more context. [Troubleshoot a missing reply](docs/en/troubleshooting.md)
+When an agent on this PC reads a project document, [Island](docs/en/desktop.md) briefly shows the document title without expanding. Hover to check the version, reply to a question or make a decision. Check a recent document while writing a reply without losing your draft. [Troubleshoot a missing reply](docs/en/troubleshooting.md)
 
 <br clear="both">
 
