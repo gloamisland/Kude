@@ -20,6 +20,8 @@ To hide titles while collapsed, enable **收起时隐藏文档名** in **应用�
 
 New replies briefly appear as a count when no personal action takes priority. Question and answer text stays hidden by default. Select the eye to preview each question and its answer together. Select the eye again or collapse Island to hide the text. Project names, session names and filenames can still appear while you share your screen.
 
+The panel opens on the current task and any directly linked documents. Select **最近动态** to see other activity. While writing a reply, select **最近查阅** when available to check a recent document. Press Esc to return to your draft. The document is never attached automatically.
+
 Select an activity to inspect the participant, recipient, file or pending action. A question marked delivered can still be waiting for the host to retrieve it. Open the inbox for the complete thread.
 
 ## Review a decision

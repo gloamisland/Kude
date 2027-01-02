@@ -72,22 +72,13 @@
         max-height: 100vh;
         border-radius: 0;
         overflow: clip;
-        background: linear-gradient(163deg,#121216,#08080a 64%,#09090c);
+        /* Paint the tint with the surface from the first frame. Creating
+           a separate gradient layer on first hover can stall the reveal. */
+        background:
+          radial-gradient(ellipse 204px 146px at 48px 70px, color-mix(in srgb,var(--halo,#9695bc) 7%,transparent),transparent),
+          linear-gradient(163deg,#121216,#08080a 64%,#09090c);
         background-clip: padding-box;
         isolation: isolate;
-      }
-      main::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        opacity: 0;
-        background:
-          radial-gradient(ellipse 204px 146px at 48px 70px, color-mix(in srgb,var(--halo,#9695bc) 7%,transparent),transparent);
-        transition: opacity 150ms var(--ease);
-      }
-      main.expanded::before {
-        opacity: 1;
       }
       svg {
         width: 16px;
@@ -118,9 +109,7 @@
         max-width: 306px;
         transition: background 110ms;
       }
-      .compact:hover {
-        background: transparent;
-      }
+      main:not(.expanded,.moving):hover .compact { background: #ffffff09 }
       .compact .brand {
         width: 16px;
         height: 16px;
@@ -280,10 +269,7 @@
       .preview { display: none; margin-left: auto; flex-shrink: 0 }
       .activity-mode:not(.reviewing) .preview:enabled { display: inline-flex }
       .activity-mode:not(.reviewing) .preview:enabled + .pin { margin-left: 0 }
-      .panel header .preview {width:auto;border-radius:8px;padding:0 8px;gap:5px;font-size:12px}
       .preview svg {width:15px;height:15px}
-      @media (max-width:365px) { .preview span {display:none} }
-      .panel:has(section.inline:not(.represented)) .preview span {display:none}
       .preview[aria-pressed="true"] { color: var(--ink, #fff); background: #ffffff14 }
 
       .pin {
@@ -774,22 +760,17 @@
       [data-tone="declined"] {--tone:#f0a2a2}
       .symbol {
         display:grid;place-items:center;flex:none;
-        width:34px;height:34px;color:var(--tone,#bdbdc7);pointer-events:none;
+        width:40px;height:40px;color:var(--tone,#bdbdc7);pointer-events:none;
       }
       .symbol .eventGlyph {width:17px;height:17px;color:inherit;stroke-width:1.75}
       .symbol .eventGlyph[data-symbol] path {fill:none;stroke:currentColor;stroke-width:inherit}
-      .identity .symbol,.flow > button:first-of-type .symbol {
-        border-radius:50%;
-        background:color-mix(in srgb,currentColor 10%,transparent);
-      }
-      .identity .eventGlyph,.flow > button:first-of-type .eventGlyph {width:20px;height:20px}
       .flow > button:has(+ button[data-linked])::after {
-        content:"";position:absolute;left:calc(var(--row-inset) + 16.5px);top:calc(50% + 13px);height:calc(50% - 13px);
+        content:"";position:absolute;left:calc(var(--row-inset) + 19.5px);top:calc(50% + 13px);height:calc(50% - 13px);
         width:1px;background:#ffffff18;pointer-events:none;
       }
-      .flow > button:first-of-type:has(+ button[data-linked])::after {top:calc(50% + 21px);height:calc(50% - 21px)}
+      .flow > button:first-of-type:has(+ button[data-linked])::after {top:calc(50% + 23px);height:calc(50% - 23px)}
       .flow > button[data-linked]::before {
-        content:"";position:absolute;left:calc(var(--row-inset) + 16.5px);top:0;height:calc(50% - 13px);
+        content:"";position:absolute;left:calc(var(--row-inset) + 19.5px);top:0;height:calc(50% - 13px);
         width:1px;background:#ffffff18;pointer-events:none;
       }
       .copy {min-width:0;flex:1}
@@ -806,7 +787,6 @@
       .flow > button:first-of-type .detail {margin-top:3px;font-size:12.5px;line-height:18px;color:#bdbdc7}
       .flow > button:first-of-type .route {line-height:22px;gap:6px}
       .flow > button:first-of-type .route bdi {font-size:14px;font-weight:600;color:#fafafd}
-      .flow > button:first-of-type .route:has(bdi:last-child:empty) bdi {font-size:16px}
       .flow > button:first-of-type .owner,.sender .owner {color:#d5d4dc}
       .flow .detail.excerpt,.flow .detail.excerpt :is(.question,.answer) {
         white-space:normal;overflow-wrap:anywhere;text-wrap:pretty;line-height:19px;
@@ -897,14 +877,48 @@
       }
       .flow > button[data-linked] .detail {color:#b5cce6;margin:0}
       .flow > button[data-linked] .eventGlyph {width:15px;height:15px}
+      /* Leading actions name the document or space. Rows can be promoted
+         from history without rebuilding their content or losing focus. */
+      .subject,.focus-meta {display:none}
+      .flow > button:first-of-type .subject:not(:empty) {
+        display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+        color:#fafafd;font-size:17px;line-height:24px;font-weight:600;
+      }
+      .flow > button:first-of-type .subject:not(:empty) ~ .detail:not(.excerpt),
+      .flow > button:first-of-type .route:has(.focus-meta:not(:empty)) i {display:none}
+      .flow > button:first-of-type .subject:not(:empty) + .route {
+        margin-top:3px;line-height:18px;gap:5px;color:#bdbdc7;
+      }
+      .flow > button:first-of-type .subject:not(:empty) + .route :is(bdi,i,.owner) {
+        color:inherit;font-size:12.5px;font-weight:400;
+      }
+      .flow > button:first-of-type .focus-meta:not(:empty) {
+        display:block;flex:none;color:var(--tone);font-size:12.5px;
+      }
+      .flow > button[data-material]:first-of-type .quick {display:flex;background:#ffffff12;color:#e0e7f5}
+      .flow > button[data-material]:first-of-type:hover .quick {background:#ffffff20}
+      .flow > button[data-material] .quick svg {display:none}
+      @media(min-width:321px) {
+        .flow > button:not(:first-of-type)[data-material]:not([data-linked]) {
+          min-height:36px;padding-block:4px;
+        }
+        .flow > button:not(:first-of-type)[data-material]:not([data-linked]) .copy {
+          display:flex;gap:7px;align-items:baseline;
+        }
+        .flow > button:not(:first-of-type)[data-material]:not([data-linked]) .route {max-width:55%;min-width:0}
+        .flow > button:not(:first-of-type)[data-material] .route bdi {font-size:12px;font-weight:400;color:#c4c4cd}
+        .flow > button:not(:first-of-type)[data-material] .detail {min-width:0;flex:1;margin:0;color:#c4d7ec}
+      }
+      @media(max-width:320px) {
+        .flow > button:first-of-type .subject:not(:empty) {font-size:15px}
+        .flow > button[data-material]:first-of-type .quick {display:none}
+      }
       .flow.scrolling > button, .flow.scrolling :is(time,.jump,.quick) {transition:none}
       .flow.scrolling > button:hover:not(:focus-visible) {background:none}
       .flow.scrolling > button:hover time {opacity:1}
       .flow.scrolling > button:hover .jump {opacity:0}
       .panel footer .latest[data-new] {color:#bcd5fa}
       .panel article .identity {min-height:70px}
-      .panel article .identity .source {margin-top:3px;font-size:12.5px}
-      .panel article .identity .sender {font-size:16px;line-height:22px}
       .flow {mask-image:linear-gradient(to bottom,#000 calc(100% - var(--fade,0px)),transparent)}
       .flow.more {--fade:14px}
       .reviewing article .result {padding-right:4px}
@@ -924,8 +938,24 @@
       .panel .choice .reuse:hover:enabled {background:white}
       .panel .choice .reuse svg {width:14px;height:14px}
       .panel.reading article .body {font-size:13.5px;line-height:1.7;overflow-wrap:anywhere}
-      .panel.reading .identity .sender {font-size:15px}
       .panel.reading article .context {user-select:text;white-space:pre-wrap;overflow-wrap:anywhere}
+      .panel .draft-state {
+        flex: 1;
+        min-width: 0;
+        color: #bdbdc7;
+        font-size: 12px;
+        line-height: 18px;
+      }
+      .panel .draft-state:not([hidden]) ~ .full {
+        order: 1;
+        margin: 0;
+        border-radius: 18px;
+        padding-inline: 14px;
+        color: var(--onSolid);
+        background: var(--solid);
+        font-weight: 600;
+      }
+      .panel .draft-state:not([hidden]) ~ .full:hover:enabled {background: white}
       .identity .full {
         flex:none; margin-right:-7px; padding:0 7px; min-height:30px;
         font-size:12px; color:#bdd5f5; border-radius:8px;
@@ -1108,10 +1138,10 @@
         }
       }
       @media (max-width: 290px) {
-        footer span {
+        footer > span {
           font-size: 0;
         }
-        footer span::before {
+        footer > span::before {
           content: '当前项目';
           font-size: 11px;
         }
@@ -1131,10 +1161,82 @@
           animation: none !important;
         }
       }
-      .instant *,
-      .instant::before {
+      .instant * {
         transition: none !important;
       }
+      /* The active item and the editor share the same two baselines. */
+      .panel .recent {margin:0 auto 0 -6px;color:#b4b5c0;gap:4px;font-size:12px}
+      .panel .recent svg {width:14px;height:14px}
+      .panel .recent[aria-expanded="true"] svg {transform:rotate(180deg)}
+      .panel .recent.scrolled {display:none}
+      .browsing footer button:last-child {display:none}
+      .browsing footer .history {margin:0 -6px 0 auto}
+      .browsing footer .latest {margin-right:auto}
+      .panel article .identity:not(:has(.source:not(:empty))) .symbol {top:calc(50% - 9px)}
+      .panel header .preview {width:29px;padding:0;border-radius:50%}
+      .flow > button:first-of-type,.panel article .identity {
+        gap:0;position:relative;
+      }
+      .flow > button:first-of-type .symbol,.panel article .identity .symbol {
+        position:absolute;top:calc(50% - 23px);width:17px;height:18px;
+        background:none;box-shadow:none;border-radius:0;
+      }
+      .flow > button:first-of-type .eventGlyph,.panel article .identity .eventGlyph {
+        width:16px;height:16px;stroke-width:1.85;
+      }
+      .flow > button:first-of-type .copy,.panel article .identity .who {
+        display:flex;flex-direction:column;gap:5px;
+      }
+      .flow > button:first-of-type .copy {margin-right:10px}
+      .flow > button:first-of-type .copy .route {
+        margin:0;padding-left:23px;font-size:12px;line-height:18px;
+      }
+      .flow > button:first-of-type .copy .route :is(bdi,i,.owner),.panel article .identity .who .sender {
+        color:#c4c5cf;font-size:12.5px;font-weight:400;line-height:18px;
+      }
+      .flow > button:first-of-type .subject:not(:empty) {order:1}
+      .flow > button:first-of-type .copy .detail:not(.excerpt),.panel article .identity .who .source {
+        font-size:16px;font-weight:600;line-height:23px;color:#f5f5f8;margin:0;
+      }
+      .flow > button:first-of-type .copy .detail.excerpt {order:2;margin:0}
+      .flow > button:first-of-type:has(.excerpt) {align-items:flex-start}
+      .flow > button:first-of-type:has(.excerpt) .symbol {top:9px}
+      .flow > button:first-of-type.task:not(:has(.subject:not(:empty))) .detail:not(.excerpt) {
+        color:#c4c5cf;font-size:12px;line-height:18px;font-weight:400;
+      }
+      .flow > button:first-of-type.task:has(.subject:empty) .copy .route bdi {font-size:15px;font-weight:600;color:white}
+      .flow > button:first-of-type.task:has(.subject:empty) .symbol {top:calc(50% - 20px)}
+      .panel article .identity .byline {padding-left:23px;height:18px}
+      .panel article .identity .who .source:empty {display:none}
+      .panel.reading article .identity .who {flex-direction:column-reverse}
+      .panel.reading article .identity .who .sender {font-size:16px;font-weight:600;color:#f5f5f8;line-height:23px}
+      .panel.reading article .identity .who .source {font-size:12.5px;font-weight:400;color:#c4c5cf;line-height:18px;padding-left:23px}
+      .panel.reading article .identity .byline {height:23px;padding-left:0}
+      .panel article .identity .full {color:#b9bfce;margin-left:6px}
+      .flow > button:first-of-type:has(+button[data-linked])::after {display:none}
+      .flow > button:nth-of-type(2)[data-linked]::before {display:none}
+      .flow > button:nth-of-type(2)[data-linked] .symbol {width:17px}
+      .flow > button:nth-of-type(2)[data-linked] {gap:6px}
+      .flow > button:first-of-type[data-material] .quick {background:#d8e8ff;color:#121820}
+      .flow > button:first-of-type[data-material]:hover .quick {background:white}
+      .panel:not(.browsing) .flow > button:first-of-type {background:none}
+      .panel:not(.browsing) .flow > button:first-of-type:hover .subject {color:white}
+      .flow > button:first-of-type .quick {height:32px;padding-inline:14px}
+      .flow > button:first-of-type .focus-meta:not(:empty) {font-size:12px}
+      .panel.replying article .identity {min-height:62px}
+      .panel.replying article {padding-bottom:4px}
+      .panel.replying article .body {margin:4px 0 0;font-size:14px;line-height:21px}
+      .panel.replying .replyBox small {margin-top:5px}
+      .replyBox textarea {field-sizing:content;min-height:20px;max-height:40px}
+      .reference {margin-top:3px}
+      .reference button {width:100%;height:28px;color:#a7afbe;gap:6px;font-size:12px;white-space:nowrap;border-radius:5px}
+      .reference button:hover {color:white}
+      .reference button svg {width:14px;height:14px}
+      .reference button svg:last-child {margin-left:auto;transition:transform .2s var(--ease)}
+      .reference button[aria-expanded="true"] svg:last-child {transform:rotate(180deg)}
+      .reference button bdi {overflow:hidden;text-overflow:ellipsis;color:#c4daef}
+      #reference-text {font-size:13px;line-height:21px;overflow-wrap:anywhere;white-space:pre-wrap;user-select:text;
+        margin:5px 0 0;padding:0 10px;border-left:2px solid #96bde454;color:#dadde5}
       @media (forced-colors: active) {
         main {
           background: Canvas;
@@ -1194,7 +1296,7 @@
             </button>
           </div>
           <button class="preview" disabled type="button" aria-label="显示问答预览" title="显示问答预览（仅本次展开）" aria-pressed="false">
-            <svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span aria-hidden="true">预览问答</span>
+            <svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
           </button>
           <button class="pin" type="button" aria-label="固定展开" aria-pressed="false">
             <svg viewBox="0 0 24 24"><path d="m14 3 7 7-3 1-4 5v3L5 10h3l5-4 1-3ZM9.5 14.5 4 20" /></svg>
@@ -1237,7 +1339,7 @@
             ><span>暂无需要你处理的事项</span>
           </p>
         </section>
-        <div class="flow" role="group" aria-label="协作动态" hidden>
+        <div id="activity" class="flow" role="group" aria-label="协作动态" hidden>
           <div class="placeholder" role="status" aria-label="正在加载动态" hidden></div>
         </div>
         <template id="event">
@@ -1248,7 +1350,8 @@
                 <path class="trace" pathLength="1" /></svg
             ></span>
             <span class="copy">
-              <span class="route"><bdi></bdi><i></i><bdi></bdi></span>
+              <bdi class="subject"></bdi>
+              <span class="route"><bdi></bdi><i></i><span class="focus-meta"></span><bdi></bdi></span>
               <bdi class="detail"></bdi>
             </span>
             <time></time>
@@ -1261,6 +1364,14 @@
             <div class="identity"><div class="who"><div class="byline"><bdi class="sender"></bdi><time class="stamp"></time></div>
             <bdi class="source"></bdi></div></div>
             <div class="body"></div>
+            <div class="reference" hidden>
+              <button type="button" aria-expanded="false" aria-controls="reference-text">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 3 5v14q4-2 9 1 5-3 9-1V5q-4-2-9 1v14"/></svg>
+                最近查阅<bdi></bdi><span></span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg>
+              </button>
+              <div id="reference-text" role="status" hidden></div>
+            </div>
             <div class="context" aria-live="polite"></div>
             <div class="result" role="status"></div>
           </article>
@@ -1272,6 +1383,7 @@
           <button class="sendReply" aria-label="发送回复" title="发送回复 (Ctrl + Enter)" hidden><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
         </div>
         <div class="choice" hidden>
+          <span class="draft-state" hidden></span>
           <button type="button" class="full">在 Kude 中查看</button>
           <button type="button" class="reuse" title="复制给 Agent 的查阅指令，仅含项目、路径和版本，不复制正文" hidden>
             <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></svg>
@@ -1287,6 +1399,9 @@
         <footer>
           <svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6Z M9 12l2 2 4-4" /></svg>
           <button class="latest" type="button" aria-label="回到顶部" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>回到顶部</button>
+          <button type="button" class="recent" aria-controls="activity" aria-expanded="false" hidden>
+            <span>最近动态</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg>
+          </button>
           <button class="history" aria-label="查看全部动态" title="查看全部动态" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11h4l3-7 4 16 3-9h4" /></svg>全部动态</button>
           <button type="button">
             打开待办与跟进<svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>

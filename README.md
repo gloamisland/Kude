@@ -16,7 +16,7 @@ Kude 是一款开源的 Windows 桌面应用。你可以在 Codex、Claude Code 
 
 ## 开始使用
 
-[Windows x64 预览版](docs/upgrade.md) · 运行 `Kude-0.81.0-win-x64-setup.exe`，需要 WebView2，无需另装 Node.js。安装程序尚未做 Windows 代码签名，请对照发布页的 SHA256SUMS 核验文件。
+[Windows x64 预览版](docs/upgrade.md) · 运行 `Kude-0.81.1-win-x64-setup.exe`，需要 WebView2，无需另装 Node.js。安装程序尚未做 Windows 代码签名，请对照发布页的 SHA256SUMS 核验文件。
 
 **从 0.79.0 或更早版本升级？** 请手动运行一次新版安装程序，选择原安装目录，保留项目数据。[安装与更新](docs/upgrade.md)
 
@@ -42,7 +42,7 @@ Kude 是一款开源的 Windows 桌面应用。你可以在 Codex、Claude Code 
 
 ### 在编辑器里跟进
 
-本机 Agent 查阅项目资料时，[悬浮窗](docs/desktop.md)会短暂显示文档名，保持收起。移入鼠标可查看版本，或打开原文。简单问题可以直接回复或做决定，需要上下文时再打开原讨论。[没有收到答复？](docs/troubleshooting.md)
+本机 Agent 查阅项目资料时，[悬浮窗](docs/desktop.md)会短暂显示文档名，保持收起。移入鼠标可查看版本，或打开原文。回复时可以展开最近查阅的资料，核对内容后继续写，需要上下文时再打开原讨论。[没有收到答复？](docs/troubleshooting.md)
 
 <br clear="both">
 

@@ -1,6 +1,6 @@
-# Install or update Kude 0.81.0
+# Install or update Kude 0.81.1
 
-[Download the Windows x64 preview](https://github.com/gloamisland/Kude/releases). Choose `Kude-0.81.0-win-x64-setup.exe` for a new installation. No separate Node.js or Git installation is needed.
+[Download the Windows x64 preview](https://github.com/gloamisland/Kude/releases). Choose `Kude-0.81.1-win-x64-setup.exe` for a new installation. No separate Node.js or Git installation is needed.
 
 If Kude reports a missing WebView2 runtime on startup, [download the WebView2 Runtime from Microsoft](https://developer.microsoft.com/en-us/microsoft-edge/webview2/), install it and open Kude again.
 

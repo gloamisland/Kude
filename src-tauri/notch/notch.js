@@ -11,7 +11,6 @@ window.addEventListener('DOMContentLoaded', () => {
   function setPreview(value) {
     previewOn = value
     preview.setAttribute('aria-pressed', String(value))
-    preview.querySelector('span').textContent = value ? '隐藏问答' : '预览问答'
     preview.setAttribute('aria-label', value ? '隐藏问答预览' : '显示问答预览')
     preview.title = value ? '隐藏问答预览' : '显示问答预览（仅本次展开）'
   }
@@ -40,7 +39,15 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   function syncScope(detail) {
     if (typeof detail?.hasProject !== 'boolean') return
-    if (reading && (!detail.hasProject || (detail.scope && detail.scope !== reading.scope))) stopReview()
+    // A switch can arrive while a reply, document or decision is still loading.
+    // Drop the visible context immediately. Drafts remain keyed by project and message.
+    const scope = replying?.scope || reading?.scope || projectId || previous?.scope
+    if ((!detail.hasProject && hasProject) || (scope && detail.scope && scope !== detail.scope)) {
+      stopReview(false)
+      forget()
+      activityHint = detail.activityRows || 0
+      if (expanded) refreshTimer = setTimeout(refreshActivity, 0)
+    }
     hasProject = detail.hasProject
     if (previous && detail.scope !== undefined) previous.scope = detail.scope
     primaryAction()
@@ -70,6 +77,7 @@ window.addEventListener('DOMContentLoaded', () => {
     hovered = false,
     reversing = false,
     manualFold = false,
+    fastFold = false,
     presented = false,
     pendingReveal = null,
     keyboard = false,
@@ -87,6 +95,7 @@ window.addEventListener('DOMContentLoaded', () => {
     list = get('section'),
     footer = get('footer')
   const nav = get('.reviewNav'),
+    draftState = get('.draft-state'),
     reuse = get('.reuse'),
     article = get('article'),
     choice = get('.choice')
@@ -392,6 +401,7 @@ window.addEventListener('DOMContentLoaded', () => {
   function mode() {
     const active = showing()
     updateTask()
+    focusTrail()
     root.classList.toggle('activity-mode', active)
     flow.hidden = !active
     updateScrollActions()
@@ -410,7 +420,9 @@ window.addEventListener('DOMContentLoaded', () => {
       previous.count === 1 &&
       highlight?.kind === 'ask' &&
       highlight.needsMe &&
-      highlight.quickReply === true &&
+      highlight.quickReply !== false &&
+      !!highlight.messageId &&
+      highlight.status !== 'referred' &&
       !rows[2].hidden &&
       available().length === 1
     const singleDecision =
@@ -454,6 +466,27 @@ window.addEventListener('DOMContentLoaded', () => {
     if (list.scrollWidth > list.clientWidth) list.classList.add('stacked')
   }
   const decisionOwners = new Map()
+  // A refresh can re-use a question row for its answer between press and
+  // release. Never let the release activate a different item or project.
+  let press
+  function destination(node) {
+    return [previous?.scope, node.dataset.eventKey, node.dataset.action, node.dataset.quick,
+      node.dataset.decide, node === task ? draftHint?.id : null].join('|')
+  }
+  flow.addEventListener('pointerdown', (event) => {
+    const node = event.target.closest('button')
+    press = node && { node, key: destination(node) }
+  })
+  flow.addEventListener('pointercancel', () => { press = null })
+  flow.addEventListener('click', (event) => {
+    const node = event.target.closest('button')
+    if (event.detail && press && (node !== press.node || press.key !== destination(node))) {
+      event.stopImmediatePropagation()
+      event.preventDefault()
+      reader.textContent = '动态已更新，请重新选择'
+    }
+    press = null
+  }, true)
   let highlight = null,
     draftHint = null
   function forget() {
@@ -467,6 +500,9 @@ window.addEventListener('DOMContentLoaded', () => {
     turn?.cancel()
     ++loadId
     clearTimeout(refreshTimer)
+    browsing = false
+    returnUntil = 0
+    recentRead = null
     projectId = null
     preview.disabled = true
     setScope()
@@ -584,6 +620,10 @@ window.addEventListener('DOMContentLoaded', () => {
                   : 'message'
       const glyph = activitySymbol(item)
       const decision = item.kind === 'decision'
+      const material = item.kind === 'file' && !!item.version
+      // The same row can move between the lead and history. Keep its
+      // non-private subject separate from temporary question previews.
+      const subject = material ? item.file.replace(/\.md$/i, '') || item.file : (quick || (decision && item.needsMe)) ? item.spaceName : ''
       const peer = item.file || decision || quick ? '' : item.peerName || item.spaceName
       const action = item.file
         ? item.kind === 'attachment'
@@ -630,6 +670,8 @@ window.addEventListener('DOMContentLoaded', () => {
       const at = new Date(item.at)
       const stamp = at.toDateString() === now ? clock.format(at) : day.format(at)
       const sig = JSON.stringify([
+        !!item.linked,
+        subject,
         glyph.name,
         draft,
         summary,
@@ -652,14 +694,21 @@ window.addEventListener('DOMContentLoaded', () => {
       if (node.dataset.signature !== sig) {
         const isUpdate = !!node.dataset.signature
         node.dataset.signature = sig
+        node.toggleAttribute('data-question', item.kind === 'ask' || !!item.questionKey)
         node.dataset.tone = tone
         node.dataset.draft = String(draft)
         node.dataset.decide = String(decision && !!item.needsMe)
-        node.querySelector('.quick').lastChild.nodeValue = decision ? '查看' : draft ? '继续回复' : '回复'
+        node.toggleAttribute('data-material', material)
+        node.querySelector('.subject').textContent = subject || ''
+        node.querySelector('.quick').lastChild.nodeValue =
+          material ? '预览' : decision ? '查看' : draft ? '继续回复' : '回复'
         const changed = paintSymbol(node, glyph)
         if (changed) animateSymbol(node, index)
         identity(node.querySelector('.route bdi'), item.actorName, item.actorOwner)
-        node.querySelector('i').textContent = action
+        node.querySelector('i').textContent = material && !item.linked ? '查阅' : action
+        node.querySelector('.focus-meta').textContent = material
+          ? '查阅了 v' + item.version + (item.visits > 1 ? ' · ' + item.visits + ' 次' : '')
+          : quick && subject ? '等你回复' : decision && subject ? '等你决定' : ''
         identity(node.querySelector('.route bdi:last-child'), peer, item.peerOwner)
         const detail = node.querySelector('.detail')
         detail.classList.toggle('excerpt', !!question)
@@ -704,26 +753,63 @@ window.addEventListener('DOMContentLoaded', () => {
         }
       }
     }
+    focusTrail()
     if (!reviewing) syncHalo()
     if (anchor) flow.scrollTop = anchor.offsetTop - anchorY
-    const canPreview = items.some((item) => item.kind === 'ask' || item.questionKey)
-    preview.disabled = !canPreview && !previewOn
-    preview.title = preview.disabled
-      ? '暂无可预览的问答'
-      : previewOn
-        ? '隐藏问答预览'
-        : '显示问答预览（仅本次展开）'
     if (keyboard && focused && !focused.isConnected) (flow.querySelector('button') || inbox).focus()
     else if (keyboard && focused && flow.contains(focused) && document.activeElement !== focused)
       focused.focus()
   }
+  // Start with one conversation and its actual references. Other activity
+  // stays in the same scroll view, so returning doesn't lose a reading position.
+  const recent = get('.recent')
+  let browsing = false
+  let returnUntil = 0
+  function focusTrail() {
+    let related = true
+    let extra = 0
+    const first = flow.querySelector('button')
+    for (const row of flow.querySelectorAll('button[data-row-key]')) {
+      if (row !== first && !row.hasAttribute('data-linked')) related = false
+      if (!related) extra++
+      row.hidden = !browsing && !related
+    }
+    if (!extra) browsing = false
+    recent.hidden = !extra
+    recent.setAttribute('aria-expanded', String(browsing))
+    recent.firstElementChild.textContent = browsing ? '收起动态' : '最近动态'
+    panel.classList.toggle('browsing', browsing)
+    preview.disabled = !previewOn && !flow.querySelector('[data-question]:not([hidden])')
+    preview.title = previewOn ? '隐藏问答预览' : '显示问答预览（仅本次展开）'
+  }
+  function browse(show) {
+    if (!expanded || reviewing || recent.hidden || browsing === show) return
+    returnUntil = show ? 0 : performance.now() + 1700
+    browsing = show
+    flow.scrollTop = 0
+    focusTrail()
+    updateScrollActions()
+    if (show) {
+      for (const row of flow.querySelectorAll('button:not(:first-of-type):not([data-linked])'))
+        effect(row, { opacity: [0, 1], translate: ['0 -5px', '0 0'] }, 175)
+    }
+    resize()
+  }
+  recent.onclick = () => browse(!browsing)
+  flow.addEventListener('wheel', (e) => {
+    if (!browsing && e.deltaY > 0 && !motion && flow.scrollHeight <= flow.clientHeight + 1) {
+      e.preventDefault()
+      browse(true)
+    }
+  }, { passive: false })
   function updateScrollActions() {
     const reading = !!projectId && flow.scrollTop > 3
     const label = reading && latest.dataset.new ? '有新动态' : '回到顶部'
     if (latest.lastChild.nodeValue !== label) latest.lastChild.nodeValue = label
     if (!reading) delete latest.dataset.new
     if (latest.hidden === reading) latest.hidden = !reading
-    if (history.hidden !== (!projectId || reading)) history.hidden = !projectId || reading
+    history.hidden = !projectId || reading || (!recent.hidden && !browsing)
+    recent.classList.toggle('scrolled', reading)
   }
   latest.onclick = () => {
     if (keyboard) flow.querySelector('button')?.focus({ preventScroll: true })
@@ -751,7 +837,10 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   function applyActivity(data) {
     if (!expanded) return
-    if (reading && reading.scope !== data?.projectId) stopReview()
+    if (data?.projectId && previous?.scope && previous.scope !== data.projectId) return
+    if ((reading && reading.scope !== data?.projectId) ||
+        (replying && data?.projectId && replying.scope !== data.projectId))
+      stopReview()
     if (
       projectId &&
       projectId === data?.projectId &&
@@ -765,7 +854,17 @@ window.addEventListener('DOMContentLoaded', () => {
     activityHint = Math.min(4, data?.items?.length || 0)
     hint.hidden = true
     draftHint = previous?.action === 'draft' && data?.projectId === previous.scope ? data?.draft : null
+    if (reading?.draftId && reading.draftId !== draftHint?.id) stopReview()
     const trail = activityTrail(data?.items || [])
+    recentRead = trail.filter(row => row.kind === 'file' && row.file && row.version)
+      .sort((a, b) => b.at - a.at)[0] || null
+    if (replying?.reference && !trail.some(row =>
+      row.key === replying.reference.key && row.version === replying.reference.version && row.kind === 'file'
+    )) {
+      replying.reference = null
+      setReference(null)
+      resize()
+    }
     highlight = trail[0] || null
     drawActivity(trail)
     fadeOverflow()
@@ -810,17 +909,75 @@ window.addEventListener('DOMContentLoaded', () => {
     if (visible) heading.textContent = '项目决策'
     else mode()
     if (expanded && !motion) {
-      effect(
-        heading,
-        { opacity: [0.25, 1], transform: ['translateX(' + (visible ? 5 : -5) + 'px)', 'none'] },
-        185,
-      )
-      if (!visible) effect(flow, { opacity: [0.32, 1], transform: ['translateX(-6px)', 'none'] }, 205)
+      // Keep the project and the outer shell stationary during navigation.
+      // Only the incoming content moves. Never retain an outgoing private view.
+      effect(visible ? body : flow, {
+        opacity: [0.35, 1],
+        translate: [visible ? '16px 0' : '-16px 0', '0 0'],
+      }, 210)
     }
   }
+  // A recent read is a convenience, not evidence for the question. Pin
+  // the version at entry so an incoming event can't redirect a click.
+  const reference = get('.reference')
+  const lookup = get('.reference button')
+  const excerpt = get('#reference-text')
+  let recentRead = null
+  let lookupToken = 0
+  function closeExcerpt() {
+    lookupToken++
+    excerpt.hidden = true
+    excerpt.textContent = ''
+    lookup.setAttribute('aria-expanded', 'false')
+  }
+  function setReference(item) {
+    closeExcerpt()
+    reference.hidden = !item
+    lookup.title = item ? item.actorName + ' 查阅了 ' + item.file + ' · v' + item.version : ''
+    lookup.querySelector('bdi').textContent = item ? item.file.replace(/\.md$/i, '') : ''
+    lookup.querySelector('span').textContent = item ? 'v' + item.version : ''
+  }
+  lookup.onclick = async () => {
+    if (!replying?.ticket || !expanded || saving || reference.hidden) return
+    if (!excerpt.hidden) {
+      closeExcerpt()
+      resize()
+      article.scrollTop = 0
+      return
+    }
+    const { scope, reference: item } = replying
+    const token = ++lookupToken
+    lookup.setAttribute('aria-expanded', 'true')
+    excerpt.hidden = false
+    progressLabel(excerpt, '正在读取此版本')
+    resize()
+    try {
+      const text = await readExcerpt(scope, item)
+      if (token !== lookupToken || !expanded || projectId !== scope) return
+      excerpt.textContent = text.excerpt.trim() || '此版本没有文字内容。'
+      if (text.truncated) excerpt.append('\n仅显示开头部分。')
+    } catch {
+      if (token !== lookupToken || !expanded) return
+      excerpt.textContent = '这个版本暂时无法预览，请到资料库查看。'
+    }
+    await resize()
+    if (token !== lookupToken || !expanded) return
+    effect(excerpt, { opacity: [0.3, 1], translate: ['0 -4px', '0 0'] }, 160)
+    const bottom = excerpt.offsetTop + excerpt.offsetHeight
+    const top = Math.max(0, Math.min(reference.offsetTop, bottom - article.clientHeight + 6))
+    article.scrollTo({ top, behavior: reduced.matches ? 'instant' : 'smooth' })
+    if (keyboard) replyInput.focus({ preventScroll: true })
+  }
+  async function readExcerpt(scope, item) {
+    const reading = { scope, key: item.key, version: item.version }
+    const doc = await window.__TAURI_INTERNALS__.invoke('notch_activity', { reading })
+    if (!doc?.path || String(doc.version) !== item.version || typeof doc.excerpt !== 'string') throw Error()
+    return doc
+  }
   function wipe() {
+    setReference(null)
     reading = null
-    panel.classList.remove('reading')
+    panel.classList.remove('reading', 'replying')
     reuse.hidden = true
     reuse.disabled = false
     reuse.querySelector('span').textContent = '复制查阅指令'
@@ -847,7 +1004,9 @@ window.addEventListener('DOMContentLoaded', () => {
     sheet.classList.remove('above', 'below')
     read.hidden = yes.hidden = no.hidden = cancel.hidden = true
     prev.hidden = next.hidden = true
-    if (full.parentElement !== choice) choice.prepend(full)
+    draftState.hidden = true
+    draftState.textContent = ''
+    if (full.parentElement !== choice) draftState.after(full)
     full.textContent = '在 Kude 中查看'
     full.title = '在 Kude 中查看决策'
     full.hidden = false
@@ -886,6 +1045,7 @@ window.addEventListener('DOMContentLoaded', () => {
       return
     }
     if (replying) {
+      lookup.disabled = saving || !replying.ticket
       scrollState()
       sendReply.disabled = !replying.ticket || saving || !replyInput.value.trim()
       full.disabled = back.disabled = saving
@@ -932,11 +1092,52 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!replyBox.hidden) replyInput.focus({ preventScroll: true })
   }
   replyInput.addEventListener('pointerdown', compose)
+  async function previewDraft(scope, draft) {
+    if (!expanded || reviewing || previous?.scope !== scope || draftHint?.id !== draft.id) return
+    wipe()
+    const token = sequence
+    reading = { scope, draftId: draft.id }
+    reviewVisible(true)
+    panel.classList.add('reading')
+    heading.textContent = scopeTitle || '资料草稿'
+    article.setAttribute('aria-label', '草稿说明')
+    paintSymbol(portrait, reminderSymbol('draft'))
+    portrait.dataset.tone = 'read'
+    sender.textContent = draft.file.replace(/\.md$/i, '')
+    source.textContent = draft.actorName || '资料草稿'
+    full.hidden = true
+    result.hidden = false
+    progressLabel(result, '正在查看修改说明')
+    resize()
+    try {
+      const info = await window.__TAURI_INTERNALS__.invoke('notch_activity', {
+        draft: { scope, id: draft.id },
+      })
+      if (token !== sequence || !expanded) return
+      if (info?.id !== draft.id || draftHint?.id !== draft.id || !info.note) throw Error()
+      result.hidden = true
+      result.replaceChildren()
+      source.textContent = [draft.actorName, info.base ? '基于 v' + info.base : '新文档'].filter(Boolean).join(' · ')
+      body.textContent = info.note.trim() + (info.truncated ? '…' : '')
+      draftState.textContent = info.team ? '尚未共享给团队' : '本机草稿'
+      draftState.hidden = false
+      full.textContent = '打开草稿'
+      full.title = '在资料库中查看完整草稿'
+      full.hidden = false
+    } catch {
+      if (token !== sequence || !expanded) return
+      result.textContent = '暂时无法查看说明，请在资料库中核对。'
+      full.textContent = full.title = '在资料库中查看'
+      full.hidden = false
+    }
+    await resize()
+    if (token === sequence && keyboard) article.focus({ preventScroll: true })
+  }
   async function loadMaterial(item) {
     if (!expanded || !projectId || reviewing) return
     wipe()
     const token = sequence
-    const ref = { scope: projectId, key: item.key, version: item.version }
+    const scope = projectId
     reading = { item, scope: projectId }
     reviewVisible(true)
     panel.classList.add('reading')
@@ -946,15 +1147,14 @@ window.addEventListener('DOMContentLoaded', () => {
     portrait.dataset.tone = 'read'
     root.style.setProperty('--halo', '#a7c9fa')
     sender.textContent = item.file.replace(/\.md$/i, '')
-    source.textContent = 'v' + item.version + ' · ' + item.actorName + ' 查阅'
+    source.textContent = item.actorName + ' 查阅了 v' + item.version
     full.textContent = full.title = '打开资料'
     result.hidden = false
     progressLabel(result, '正在读取此版本')
     resize()
     try {
-      const doc = await window.__TAURI_INTERNALS__.invoke('notch_activity', { reading: ref })
-      if (token !== sequence || !expanded || ref.scope !== projectId) return
-      if (!doc?.path || String(doc.version) !== ref.version || typeof doc.excerpt !== 'string') throw Error()
+      const doc = await readExcerpt(scope, item)
+      if (token !== sequence || !expanded || scope !== projectId) return
       result.hidden = true
       result.textContent = ''
       body.textContent = doc.excerpt.trim() || '此版本没有文字内容。'
@@ -1013,6 +1213,7 @@ window.addEventListener('DOMContentLoaded', () => {
     wipe()
     reviewVisible(true)
     heading.textContent = scopeTitle || '回复'
+    panel.classList.toggle('replying', !!item.spaceName)
     focusIdentity(item)
     full.hidden = true
     article.setAttribute('aria-label', '原问题')
@@ -1022,6 +1223,11 @@ window.addEventListener('DOMContentLoaded', () => {
     progressLabel(result, '正在打开问题')
     const token = sequence
     replying = { item, scope }
+    // Fast native replies should go straight to the editor. Only grow for
+    // the progress message if the request actually stalls.
+    const pending = setTimeout(() => {
+      if (token === sequence && expanded && !replying?.ticket) resize()
+    }, 180)
     try {
       const [question] = await Promise.all([
         window.__TAURI_INTERNALS__.invoke('notch_reply', {
@@ -1030,12 +1236,13 @@ window.addEventListener('DOMContentLoaded', () => {
           ticket: null,
           text: null,
         }),
-        resize(),
         compose(),
       ])
       if (token !== sequence || !expanded) return
       if (!question.ticket) throw Error()
       replying.ticket = question.ticket
+      replying.reference = recentRead
+      setReference(recentRead)
       result.hidden = true
       result.replaceChildren()
       identity(sender, question.sender, item.actorOwner)
@@ -1050,8 +1257,8 @@ window.addEventListener('DOMContentLoaded', () => {
       full.hidden = false
       replyBox.hidden = sendReply.hidden = false
       resize()
-      effect(body, { opacity: [0.55, 1], transform: ['translateY(3px)', 'none'] }, 190)
-      effect(replyBox, { opacity: [0, 1], transform: ['translateY(9px)', 'none'] }, 235, 35)
+      effect(body, { opacity: [0.4, 1], translate: ['0 9px', '0 0'] }, 210)
+      effect(replyBox, { opacity: [0, 1], translate: ['0 -8px', '0 0'] }, 205)
       replyHint.textContent = '仅回复提问者  ·  Ctrl + Enter 发送'
       controls()
       if (keyboard) replyInput.focus({ preventScroll: true })
@@ -1068,8 +1275,13 @@ window.addEventListener('DOMContentLoaded', () => {
       result.textContent = '这里无法直接回复，请回到原讨论查看最新消息。'
       resize()
       autoFold()
+    } finally {
+      clearTimeout(pending)
     }
   }
+  new ResizeObserver(() => {
+    if (expanded && replying?.ticket && !replyBox.hidden && requestedHeight !== contentHeight()) resize()
+  }).observe(replyInput)
   replyInput.oninput = () => {
     if (!replying) return
     const key = draftKey(replying.scope, replying.item.messageId)
@@ -1136,7 +1348,7 @@ window.addEventListener('DOMContentLoaded', () => {
     result.setAttribute('aria-label', message + ' · ' + from)
     result.hidden = false
     resize()
-    effect(result, { opacity: [0, 1], transform: ['translateY(8px) scale(.97)', 'none'] }, 215)
+    effect(result, { opacity: [0, 1] }, 160)
     full.hidden = true
     refreshActivity()
     lifetime = setTimeout(() => {
@@ -1192,7 +1404,7 @@ window.addEventListener('DOMContentLoaded', () => {
       await resize()
       if (sequence !== token) return
       controls()
-      if (!motion) effect(body, { opacity: [0.55, 1], transform: ['translateY(4px)', 'translateY(0)'] }, 180)
+      if (!motion) effect(body, { opacity: [0.55, 1] }, 150)
       if (keyboard) article.focus({ preventScroll: true })
     } catch {
       if (sequence === token) outcome('无法打开这项请求，请在待办与跟进查看最新状态。')
@@ -1243,6 +1455,13 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   back.onclick = () => stopReview()
   full.onclick = () => {
+    if (reading?.draftId) {
+      const { scope, draftId } = reading
+      stopReview(false)
+      if (draftHint?.id === draftId) openTask(scope, 'draft', draftId)
+      if (pinned) resize()
+      return
+    }
     if (replying || reading) {
       const item = (replying || reading).item
       stopReview(false)
@@ -1266,7 +1485,10 @@ window.addEventListener('DOMContentLoaded', () => {
   no.onclick = (e) => decide(e, false)
   window.addEventListener('notch-clear', () => {
     replyDrafts.clear()
-    if (previous) previous.action = null
+    if (previous) {
+      previous.action = null
+      previous.scope = null
+    }
     activityHint = 0
     forget()
     stopReview()
@@ -1295,7 +1517,7 @@ window.addEventListener('DOMContentLoaded', () => {
       0,
     )
     if (hasTask() && !projectId) return 124
-    const estimate = 70 + 50 * Math.max(0, activityHint - 1)
+    const estimate = 70
     return Math.min(320, 82 + toolbar + (measured || estimate))
   }
   async function resize(animate = true, opening = false) {
@@ -1310,7 +1532,9 @@ window.addEventListener('DOMContentLoaded', () => {
       rows: requestedRows,
       answers: requestedAnswers,
       review: reviewing && !result.classList.contains('success'),
-      start: current ? Object.fromEntries(Object.entries(current).map(([k, v]) => [k, Math.round(v)])) : null,
+      start: current ? {
+        width: Math.round(current.width), height: Math.round(current.height), radius: Math.round(current.radius),
+      } : null,
       expanded,
       animate: animate && !reduced.matches,
       ratio: window.devicePixelRatio,
@@ -1349,10 +1573,11 @@ window.addEventListener('DOMContentLoaded', () => {
     keyboard = false
     native({ kind: 'release', restore })
   }
-  async function expand(next, automatic = false) {
+  async function expand(next, automatic = false, quick = false) {
     clearTimeout(timer)
     if (expanded === next || (!next && replying && saving)) return
     manualFold = !next && !automatic
+    fastFold = !next && quick
     reversing = !next && automatic
     expanded = next
     if (!next) {
@@ -1369,7 +1594,7 @@ window.addEventListener('DOMContentLoaded', () => {
       mode()
       hint.hidden = !showing() || !!projectId || hasTask()
       if (!hint.hidden) {
-        hint.replaceChildren(...Array.from({ length: Math.min(4, activityHint) }, () => {
+        hint.replaceChildren(...Array.from({ length: 1 }, () => {
           const row = document.createElement('span')
           row.className = 'skeleton'
           return row
@@ -1382,7 +1607,9 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     await resize(true, next)
   }
-  function autoFold(delay = reviewing ? 750 : 315) {
+  // When a control folds away under the pointer, give it time to return
+  // to the active item. An intentional leave on a settled panel stays brisk.
+  function autoFold(delay = reviewing ? 750 : Math.max(315, returnUntil - performance.now())) {
     clearTimeout(timer)
     if (expanded && !drag && !seek && !hovered && !pinned && !keyboard)
       timer = setTimeout(() => expand(false, true), delay)
@@ -1398,6 +1625,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   root.addEventListener('mouseenter', () => {
     hovered = true
+    returnUntil = 0
     clearTimeout(timer)
     if (!expanded && !drag && !manualFold) {
       // If the pointer slips off the panel during an automatic fold,
@@ -1452,6 +1680,7 @@ window.addEventListener('DOMContentLoaded', () => {
     root.classList.toggle('task-only', visible && !projectId)
     if (!visible) {
       task.onclick = null
+      task.querySelector('.subject').textContent = ''
       task.querySelector('.route bdi').textContent = ''
       task.querySelector('.detail').textContent = ''
       task.remove()
@@ -1465,14 +1694,15 @@ window.addEventListener('DOMContentLoaded', () => {
         ? 'waiting'
         : action === 'draft' || action === 'offers' ? 'read' : 'attention'
     const draft = action === 'draft' && draftHint?.id && draftHint.file ? draftHint : null
+    task.querySelector('.subject').textContent = draft?.actorName ? draft.file : ''
     const count = Number(label.match(/\d+$/)?.[0] || 0)
     const summary = count > 1 ? label.replace(/\s+\d+$/, '') + ' · ' + count : label.replace(/\s+1$/, '')
     identity(task.querySelector('.route bdi'), draft?.actorName || summary, draft?.actorOwner)
     task.querySelector('.route i').textContent = draft?.actorName ? '拟好草稿' : ''
     task.querySelector('.detail').textContent = draft?.file || explanation
-    task.querySelector('.quick').textContent = verb
-    task.title = verb + ' · 在 Kude 中打开'
-    task.onclick = () => openTask(scope, action, draft?.id)
+    task.querySelector('.quick').textContent = draft ? '查看说明' : verb
+    task.title = draft ? '查看这份草稿的修改说明' : verb + ' · 在 Kude 中打开'
+    task.onclick = () => draft ? previewDraft(scope, draft) : openTask(scope, action)
     if (!task.isConnected) flow.prepend(task)
     if (paintSymbol(task, reminderSymbol(action))) animateSymbol(task, 0)
   }
@@ -1535,9 +1765,15 @@ window.addEventListener('DOMContentLoaded', () => {
     if (event.isComposing || (event.target === replyInput && !['Tab', 'Escape'].includes(event.key))) return
     if (event.key === 'Escape') {
       event.preventDefault()
-      if (chosen !== null && !saving) cancel.click()
+      if (!excerpt.hidden && !saving) {
+        lookup.click()
+        replyInput.focus({ preventScroll: true })
+      } else if (chosen !== null && !saving) cancel.click()
       else if (reviewing && !saving) stopReview()
-      else if (!saving) expand(false)
+      else if (browsing && !reviewing) {
+        browse(false)
+        if (keyboard) firstAction().focus({ preventScroll: true })
+      } else if (!saving) expand(false, false, true)
       return
     }
     if (event.repeat && ['Enter', ' '].includes(event.key)) {
@@ -1717,6 +1953,7 @@ window.addEventListener('DOMContentLoaded', () => {
       (previous?.action !== action || previous.label !== label || previous.scope !== scope)
     if (newDraft || action !== 'draft') draftHint = null
     previous = { count, values, label, compactWidth, action, scope }
+    if (reading?.draftId && action !== 'draft') stopReview()
     if (newDraft && expanded) {
       clearTimeout(refreshTimer)
       refreshTimer = setTimeout(refreshActivity, 75)
@@ -1743,7 +1980,9 @@ window.addEventListener('DOMContentLoaded', () => {
       h = size.height
     const n = (v) => Number(v.toFixed(2))
     const r = Math.min(size.radius, h / 2)
-    const wing = view.floating ? 0 : 7 + 4 * progress(size)
+    // The native clip never grows beyond the destination. Let the shoulder
+    // settle inside that envelope, including next to a monitor edge.
+    const wing = view.floating ? 0 : 7 + 4 * progress(size) - (size.give || 0)
     const left = x + wing,
       right = x + w - wing,
       bottom = y + h
@@ -1796,13 +2035,21 @@ window.addEventListener('DOMContentLoaded', () => {
   const translate = (x, y) => 'translate(' + x.toFixed(3) + 'px,' + y.toFixed(3) + 'px)'
   function layers() {
     // Align the visible paths, including the mark's transparent viewBox rim.
-    const headerLeft = parseFloat(getComputedStyle(get('header')).paddingLeft) - 2
+    const header = get('header')
+    const headerLeft = parseFloat(getComputedStyle(header).paddingLeft) - 2
+    const scaleAt = (p) => 0.978 + 0.022 * smooth((p - 0.26) / 0.6)
+    const inset = (f, p) => (expandedWidth * scaleAt(p) - f.width) / 2
+    // Reveal from the centre. Only the title can ride the moving left
+    // shoulder. Fit all other controls inside both shoulders until settled.
+    const fit = (f) => Math.min(1, f.width / expandedWidth)
+    const room = (f) => smooth(1 - (expandedWidth - f.width) / 160)
+    const lift = (f, p) => Math.min(17, (1 - p) * 54, Math.max(0, expandedHeight - f.height) * .42)
     return [
       [root, (f) => ({ clipPath: outline(f) })],
       [
         collapsed,
         (f, p) => ({
-          opacity: 1 - smooth(p / 0.36),
+          opacity: 1 - smooth(p / 0.55),
           // Keep the label beside the moving mark while the strip grows.
           transform: translate(bounds(f).x, bounds(f).y),
           clipPath: 'inset(0 ' + (Math.max(0, folded.width - f.width) + 16) + 'px 0 0)',
@@ -1824,21 +2071,45 @@ window.addEventListener('DOMContentLoaded', () => {
       [
         panel,
         (f, p) => {
-          // One transform for header, rows and actions. The same shape
-          // drives a reversal, including when anchored at a screen edge.
           const { x, y } = bounds(f)
-          const scale = Math.max(0.76, p)
+          const scale = scaleAt(p)
           return {
-            opacity: smooth((p - 0.18) / 0.68),
-            transform: translate(x + (f.width - expandedWidth * scale) / 2, y) + ' scale(' + scale + ')',
+            opacity: smooth((p - 0.36) / 0.41),
+            transform: translate(x - inset(f, p), y) + ' scale(' + scale + ')',
           }
         },
       ],
       [
-        footer,
+        header,
         (f, p) => ({
-          translate: '0 ' + (p === 1 ? f.height - expandedHeight : 0).toFixed(2) + 'px',
+          transform: translate(inset(f, p) / scaleAt(p), 0),
         }),
+      ],
+      ...[...header.children].filter(node => !node.matches('h1,.brand'))
+        .map(node => [node, (f, p) => ({
+          opacity: room(f),
+          translate: (-2 * inset(f, p) / scaleAt(p)).toFixed(2) + 'px 0',
+        })]),
+      ...[flow, list, sheet, replyBox, choice].map(node => [node, (f, p) => ({
+        ...(node === flow ? {
+          // Keep the moving action shelf clear when revealing history.
+          clipPath: 'inset(0 0 ' + Math.max(0, p === 1 && browsing ? expandedHeight - f.height - 4 : 0).toFixed(1) + 'px)',
+        } : {}),
+        opacity: room(f),
+        transform: translate(0, -lift(f, p) + (f.give || 0) * 0.42) +
+          ' scale(' + fit(f) / scaleAt(p) + ')',
+      })]),
+      [
+        footer,
+        (f, p) => {
+          const gap = expandedHeight - f.height / scaleAt(p)
+          // Never let the shelf slide over the last row during a reveal.
+          return {
+            opacity: p === 1 ? 1 : Math.min(room(f), smooth(1 - gap / 48)),
+            transform: 'scale(' + fit(f) / scaleAt(p) + ')',
+            translate: '0 ' + (-gap).toFixed(2) + 'px',
+          }
+        },
       ],
     ]
   }
@@ -1860,6 +2131,10 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   function layout({ generation, target, animate }) {
     const start = sample() || target
+    const elapsed = motion?.lead.currentTime || 0
+    const prior = motion?.at(Math.max(0, elapsed - 4) / motion.duration)
+    const velocity = (key) =>
+      prior && elapsed > 0 ? (start[key] - prior[key]) / Math.min(4, elapsed) : 0
     // Late content may correct the native row estimate mid-reveal. Keep
     // the original timeline and continue the remaining curve from here.
     const tail = expanded && !reviewing && motion?.revealing
@@ -1893,6 +2168,7 @@ window.addEventListener('DOMContentLoaded', () => {
       motion = null
       frame = target
       manualFold = false
+      fastFold = false
       paint()
       if (done) for (const a of done.animations) a.cancel()
       root.classList.remove('moving')
@@ -1910,22 +2186,42 @@ window.addEventListener('DOMContentLoaded', () => {
       finish()
       return
     }
-    const duration = remaining ? Math.max(130, remaining)
+    const duration = remaining ? Math.max(115, remaining)
       : start.height === folded.height && !opening
-        ? 245
-        : (sameWidth ? 255 : opening ? 365 : 280) * (0.48 + 0.52 * Math.sqrt(clamp(distance)))
-    // Top stays fixed. The sides lead, the lower curve follows. Use a
-    // monotone settle for reversal and the native bounds (no overshoot).
-    const ease = (t) => 1 - (1 + 3.2 * t) * (1 - t) ** 3.4
-    const mix = (k, t) => start[k] + (target[k] - start[k]) * t
-    function at(t) {
-      const x = remaining ? 1 - (1 - t) ** 2.4
-        : !opening && start.height === folded.height ? 1 - (1 - t) ** 3
-        : opening ? ease(t) : smooth(t * 1.025)
-      const y = sameWidth ? ease(t) : x
-      return { width: mix('width', x), height: mix('height', y), radius: mix('radius', x) }
+        ? 205
+        : (fastFold ? 165 : sameWidth ? 245 : opening ? 375 : 250) *
+          (0.42 + 0.58 * Math.sqrt(clamp(distance)))
+    const reveal = opening && !sameWidth && !reviewing
+    // Independent damped axes. Stop at the first peak and normalise
+    // inside the native hit mask. A follow-up measurement inherits velocity.
+    function axis(key, rate, damping = 1) {
+      const delta = target[key] - start[key]
+      if (!delta) return () => target[key]
+      const speed = Math.max(0, Math.min(rate, velocity(key) * duration / delta))
+      const decay = damping * rate
+      const w = rate * Math.sqrt(1 - damping * damping)
+      const peak = w ? Math.atan2(w * speed, rate * rate - decay * speed) : 0
+      const curve = (t) => {
+        if (!w) return 1 - (1 + (rate - speed) * t) * Math.exp(-rate * t)
+        const x = Math.min(t, (Math.PI - peak) / w)
+        return 1 - Math.exp(-decay * x) * (Math.cos(w * x) + (decay - speed) * Math.sin(w * x) / w)
+      }
+      const end = curve(1)
+      return (t) => start[key] + delta * curve(t) / end
     }
-    const samples = Array.from({ length: 33 }, (_, i) => at(i / 32))
+    const width = reveal ? axis('width', 7.25, .85) : axis('width', 6.5)
+    const height = reveal ? axis('height', 7.1, .88) : axis('height', 6.15)
+    const radius = axis('radius', 6.5)
+    const give = reveal && !remaining && !view.floating ? Math.min(2.8, distance * 3) : 0
+    function at(t) {
+      if (t === 1) return target
+      return {
+        width: width(t), height: height(t), radius: radius(t),
+        give: (start.give || 0) * (1 - smooth(t * 2)) +
+          give * smooth((t - 0.35) / 0.33) * smooth((1 - t) / 0.32),
+      }
+    }
+    const samples = Array.from({ length: 49 }, (_, i) => at(i / 48))
     const animations = layers()
       .map(([node, style]) => {
         const keys = samples.map((f) => style(f, progress(f)))
@@ -1939,7 +2235,7 @@ window.addEventListener('DOMContentLoaded', () => {
       return
     }
     const lead = animations[0]
-    motion = { lead, animations, duration, at, revealing: opening && !sameWidth && !reviewing }
+    motion = { lead, animations, duration, at, revealing: reveal }
     lead.finished.then(
       () => {
         if (motion?.lead === lead) finish()
